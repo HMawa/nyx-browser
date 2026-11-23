@@ -134,7 +134,12 @@ function describeFullshot(plan) {
   return `已保存整页长图（${size}）。`;
 }
 
-/** 文件名：`整页-2026-11-23-10-00-00-1440x3200.png` */
+/**
+ * 文件名：`整页-2026-11-23-10-00-00.png`
+ *
+ * 只带时间戳，不带尺寸：尺寸在保存前才定下来（可能被上限截断），
+ * 写进文件名会让"文件名说 3200、图其实 2000"这种事发生。状态提示里另说尺寸。
+ */
 function fullshotFilename(now) {
   const when = now instanceof Date ? now : new Date();
   const pad = (value) => String(value).padStart(2, '0');

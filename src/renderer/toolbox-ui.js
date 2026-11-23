@@ -1168,17 +1168,32 @@
     });
     row.appendChild(box);
 
-    // 缩略图：先占位，滚到可见处再取（一次最多 3 个并发，别把下载队列压死）
+    // 缩略图：先是占位方块，**点一下才去取图**（不在列表里自动联网取几十张）
     const thumb = document.createElement('img');
     thumb.className = 'media-thumb is-empty';
     thumb.alt = '';
     thumb.dataset.thumbUrl = item.url;
-    thumb.title = '点一下看大图';
-    thumb.addEventListener('click', () => {
+    thumb.title = '点一下看大图（会去取这张图）';
+    thumb.addEventListener('click', async () => {
       const state = tb.mediaThumbs.get(item.url);
-      if (state && state.dataUrl) showMediaPreview(item, state.dataUrl);
-      else if (state && state.status === 'error') toast(`没有预览：${state.error}`, 'err');
-      else toast('预览还在取，一秒后再点', 'err');
+      if (state && state.status === 'ok' && state.dataUrl) {
+        showMediaPreview(item, state.dataUrl);
+        return;
+      }
+      if (state && state.status === 'error') {
+        toast(`没有预览：${state.error}`, 'err');
+        return;
+      }
+      setMediaNote(`正在取「${item.name}」的预览…`);
+      const res = await requestThumb(item.url);
+      if (res && res.ok && res.dataUrl) {
+        setMediaNote('');
+        showMediaPreview(item, res.dataUrl);
+      } else {
+        const reason = (res && res.error) || '取不到';
+        setMediaNote(`没有预览：${reason}`);
+        toast(`没有预览：${reason}`, 'err');
+      }
     });
     row.appendChild(thumb);
 
@@ -1203,13 +1218,9 @@
 
   /** 一次最多同时取几张：再多会把下载队列和网络栈一起压死 */
   const MEDIA_THUMB_CONCURRENCY = 3;
-  /** 同一次扫描最多自动取多少张预览（列表可以很长，全取等于把整页图再下一次） */
-  const MEDIA_THUMB_AUTO_MAX = 60;
 
   let thumbActive = 0;
   const thumbQueue = [];
-  let thumbAutoLeft = MEDIA_THUMB_AUTO_MAX;
-  let thumbObserver = null;
 
   function applyThumb(url, state) {
     const nodes = els.mediaList ? els.mediaList.querySelectorAll(`img[data-thumb-url="${cssEscapeAttr(url)}"]`) : [];
@@ -1239,13 +1250,17 @@
       (async () => {
         let res = null;
         try {
-          res = await window.nyx.mediaThumb({ url });
+          // userInitiated: 主进程只认用户点过才取图，不接"界面自己决定去取"的请求
+          res = await window.nyx.mediaThumb({ url, userInitiated: true });
         } catch (err) {
           res = { ok: false, error: err && err.message ? err.message : String(err) };
         }
         thumbActive -= 1;
         // 重新扫描会把 map 清空：这条回包已经过期，直接丢掉（否则旧图会贴到新列表上）
         if (tb.mediaThumbs.get(url) !== state) {
+          if (typeof state.resolve === 'function') {
+            state.resolve({ ok: false, error: '这一批预览已经作废（重新扫描过了）' });
+          }
           pumpThumbs();
           return;
         }
@@ -1258,17 +1273,32 @@
           state.error = (res && res.error) || '取不到';
           applyThumb(url, state);
         }
+        if (typeof state.resolve === 'function') state.resolve(res || { ok: false, error: '取不到' });
         pumpThumbs();
       })();
     }
   }
 
+  /**
+   * 取一张预览（只在用户点缩略图时调）。
+   *
+   * 返回 Promise：点一下就能拿到"取了/没取到 + 原因"，
+   * 界面不用再靠 1 秒后重试这种手感判断。
+   */
   function requestThumb(url) {
     const known = tb.mediaThumbs.get(url);
-    if (known) return;
-    tb.mediaThumbs.set(url, { status: 'waiting' });
+    if (known && known.status === 'ok') return Promise.resolve({ ok: true, dataUrl: known.dataUrl });
+    if (known && known.status === 'error') return Promise.resolve({ ok: false, error: known.error });
+    if (known && known.promise) return known.promise;
+
+    const state = { status: 'waiting' };
+    state.promise = new Promise((resolve) => {
+      state.resolve = resolve;
+    });
+    tb.mediaThumbs.set(url, state);
     thumbQueue.push(url);
     pumpThumbs();
+    return state.promise;
   }
 
   function showMediaPreview(item, dataUrl) {
@@ -1286,37 +1316,6 @@
     if (els.mediaPreviewMeta) els.mediaPreviewMeta.textContent = '';
   }
 
-  /** 列表重渲染时重建观察器：看不到的行不取预览 */
-  function observeThumbs() {
-    if (thumbObserver) thumbObserver.disconnect();
-    if (!els.mediaList) return;
-    if (typeof IntersectionObserver !== 'function') {
-      // 老内核没有观察器：退化成"前 N 张全取"
-      for (const row of Array.from(els.mediaList.children).slice(0, 20)) {
-        if (row.dataset.url) requestThumb(row.dataset.url);
-      }
-      return;
-    }
-    thumbObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const url = entry.target.dataset.url;
-          if (!url) continue;
-          if (thumbAutoLeft <= 0) {
-            thumbObserver.unobserve(entry.target);
-            continue;
-          }
-          thumbAutoLeft -= 1;
-          requestThumb(url);
-          thumbObserver.unobserve(entry.target);
-        }
-      },
-      { root: els.mediaList, rootMargin: '80px 0px' },
-    );
-    for (const row of Array.from(els.mediaList.children)) thumbObserver.observe(row);
-  }
-
   function renderMediaList() {
     if (!els.mediaList) return;
     els.mediaList.textContent = '';
@@ -1330,7 +1329,6 @@
     els.mediaList.appendChild(frag);
     els.mediaList.hidden = false;
     syncMediaButtons();
-    observeThumbs();
   }
 
   async function scanMedia() {
@@ -1365,7 +1363,6 @@
     // 换了页面就是新的一批图：旧预览连同队列一起作废（in-flight 的回包会因为状态被删而自动忽略）
     tb.mediaThumbs.clear();
     thumbQueue.length = 0;
-    thumbAutoLeft = MEDIA_THUMB_AUTO_MAX;
     resetMediaPreview();
 
     const bits = [res.summary || ''];

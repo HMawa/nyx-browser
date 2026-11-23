@@ -231,37 +231,103 @@ check('保存这条路的三条硬约束都在代码里：选目录、隐私模�
   const main = fs.readFileSync(path.join(path.resolve(__dirname, '..'), 'src/main.js'), 'utf8');
   const start = main.indexOf('function downloadSelectedMedia(');
   assert(start > 0, '找不到 downloadSelectedMedia');
-  const body = main.slice(start, start + 4000);
+  const body = main.slice(start, start + 6000);
 
   assert(/showSaveDialogSync\(/.test(body), '必须弹目录选择框，不许偷偷丢进下载目录');
   assert(/openDirectory/.test(body), '必须是选目录，不是选文件');
   assert(/sessions\.getMode\(\) === 'private'/.test(body), '隐私模式必须拒绝写盘');
   assert(/failed\.push\(/.test(body), '每条失败都要记原因，不许静默跳过');
   assert(/uniqueSavePath\(dir, name\)/.test(body), '重名要自增，别覆盖用户已有的文件');
-  assert(!/pendingDownloadPaths\.push\(savePath\)[\s\S]{0,40}wc\.downloadURL/.test(''), '占位');
-  const pushAt = body.indexOf('pendingDownloadPaths.push(savePath)');
+
+  // 审计复核 P2：落点必须按 URL 绑定、并且只在 done 之后才算"存好了"
+  const regAt = body.indexOf('registerPendingDownloadPath(url, savePath)');
   const dlAt = body.indexOf('wc.downloadURL(url)');
-  assert(pushAt > 0 && dlAt > pushAt, '落点必须先登记再触发下载（下载中心的配对靠这个顺序）');
-  console.log('    {"dir":true,"private":true,"reasons":true}');
+  assert(regAt > 0 && dlAt > regAt, '落点必须先按 URL 登记，再触发下载');
+  assert(/waitForDownload\(/.test(body), '要等下载落定再回报，不能"发出去了"就算成功');
+  assert(/DOWNLOAD_STATES\.completed/.test(body), '只有 completed 才算保存成功');
+  assert(!/saved\.push\(\{ url, path: savePath \}\);\s*\n\s*\}\s*catch/.test(body), '不能在 downloadURL 之后直接记成功');
+  assert(/markPendingDownloadDone\(/.test(main), '主进程要有按 URL 清账的函数');
+  assert(!/pendingDownloadPaths\.push\(/.test(main), '全局落点队列必须已经删掉（它会偷别人的落点）');
+  console.log('    {"dir":true,"private":true,"reasons":true,"boundByUrl":true}');
 });
 
-check('预览走主进程取图：隐私模式不预览、有大小与超时上限、只收图片', () => {
+check('取图前必须过地址安检：私网、回环、元数据、重定向到私网一律拒绝', () => {
+  const path = require('node:path');
+  const safety = require(path.join(path.resolve(__dirname, '..'), 'src/core/net-safety.js'));
+
+  const blocked = [
+    ['http://127.0.0.1/a.png', 'loopback'],
+    ['http://localhost:8080/a.png', 'loopback'],
+    ['http://127.1/a.png', 'loopback'],
+    ['http://0x7f000001/a.png', 'loopback'],
+    ['http://2130706433/a.png', 'loopback'],
+    ['http://192.168.1.1/a.png', 'private'],
+    ['http://10.0.0.5/a.png', 'private'],
+    ['http://172.20.1.1/a.png', 'private'],
+    ['http://169.254.169.254/latest/meta-data/', 'metadata'],
+    ['http://100.64.1.1/a.png', 'cgnat'],
+    ['http://[::1]/a.png', 'loopback'],
+    ['http://[::ffff:127.0.0.1]/a.png', 'loopback'],
+    ['http://[fc00::1]/a.png', 'private'],
+    ['http://[fe80::1]/a.png', 'linklocal'],
+    ['http://printer.local/a.png', 'localname'],
+    ['ftp://example.com/a.png', 'protocol'],
+    ['javascript:void(0)', 'protocol'],
+  ];
+  for (const [url, kind] of blocked) {
+    const verdict = safety.classifyFetchTarget(url);
+    assert(verdict.ok === false, `${url} 必须被拦`);
+    assert(verdict.kind === kind, `${url} 的拦截原因应为 ${kind}，实得 ${verdict.kind}`);
+    assert(/本页只允许取公网图片|不能取/.test(safety.describeBlockedFetch(verdict)), '拦截文案要给人话');
+  }
+  for (const [url, host] of [
+    ['https://example.com/a.png', 'example.com'],
+    ['https://cdn.example.org/pic.jpg', 'cdn.example.org'],
+    ['http://172.32.0.1/a.png', '172.32.0.1'],
+    ['http://11.0.0.1/a.png', '11.0.0.1'],
+  ]) {
+    const verdict = safety.classifyFetchTarget(url);
+    assert(verdict.ok === true, `${url} 是公网地址，不该被拦（实得 ${verdict.kind}）`);
+    assert(verdict.host === host, `主机名应解析成 ${host}，实得 ${verdict.host}`);
+  }
+  console.log(`    {"blocked":${blocked.length},"allowed":4}`);
+});
+
+check('主进程取图带齐四条纪律：逐跳安检、不带 cookie、自己跟跳、只收图片', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const main = fs.readFileSync(path.join(path.resolve(__dirname, '..'), 'src/main.js'), 'utf8');
-  const start = main.indexOf('async function loadMediaThumb(');
-  assert(start > 0, '找不到 loadMediaThumb');
-  const body = main.slice(start, start + 3000);
+  const start = main.indexOf('async function fetchImageBytes(');
+  assert(start > 0, '找不到 fetchImageBytes');
+  const body = main.slice(start, start + 4000);
 
-  assert(/sessions\.getMode\(\) === 'private'/.test(body), '隐私模式必须拒绝预览（net.fetch 走默认链路，会绕开代理）');
-  assert(/MEDIA_THUMB_MAX_BYTES/.test(body), '要有大小上限');
-  assert(/MEDIA_THUMB_TIMEOUT_MS/.test(body), '要有超时');
+  assert(/assertFetchTargetAllowed\(/.test(body), '每一跳都要重新安检');
+  assert(/credentials: 'omit'/.test(body), '取图不许带 cookie');
+  assert(/redirect: 'manual'/.test(body), '重定向要自己跟，才能逐跳校验');
+  assert(/MAX_REDIRECT_HOPS/.test(body), '要限制跳转次数');
   assert(/\^image\\\//.test(body), '只收 image/*');
   assert(/AbortController/.test(body), '要有可中断的请求');
-  const expr = (main.match(/const MEDIA_THUMB_MAX_BYTES = ([^;]+);/) || [])[1] || '';
-  const maxBytes = expr ? Number(new Function(`return (${expr});`)()) : 0;
-  assert(maxBytes > 0 && maxBytes <= 4 * 1024 * 1024, `上限要合理，实得 ${expr || '空'}`);
-  console.log(`    {"maxBytes":${maxBytes}}`);
+  assert(/const dns = require\('node:dns'\)/.test(main), '要解析域名，再判一遍解析结果');
+  assert(/netSafety\.classifyResolvedAddress/.test(main), '解析结果也要过安检');
+  console.log('    {"hops":true,"omitCookies":true,"dnsCheck":true}');
+});
+
+check('预览只在用户点击时取图：界面不自动联网扫缩略图', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.resolve(__dirname, '..');
+  const ui = fs.readFileSync(path.join(root, 'src/renderer/toolbox-ui.js'), 'utf8');
+  const main = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
+
+  assert(!/IntersectionObserver/.test(ui), '界面不许用观察器自动取图（会把整页地址批量交给主进程）');
+  assert(/userInitiated: true/.test(ui), '界面请求预览时要显式标 userInitiated');
+  assert(/userInitiated !== true/.test(main), '主进程必须要求 userInitiated');
+
+  const start = main.indexOf('async function loadMediaThumb(');
+  const body = main.slice(start, start + 2000);
+  assert(/userInitiated !== true/.test(body), 'loadMediaThumb 自己也要挡一道');
+  assert(/不自动联网/.test(body), '挡下来时要给中文原因');
+  console.log('    {"observer":false,"userInitiated":true}');
 });
 
 if (failures.length) {

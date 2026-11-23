@@ -541,9 +541,17 @@ async function main() {
     const fetchAt = main.indexOf('async function fetchImageToFile(');
     assert.ok(fetchAt > 0, '缺少 fetchImageToFile');
     const fetchBody = main.slice(fetchAt, fetchAt + 2200);
-    assert.ok(/electronNet\.fetch\(/.test(fetchBody), '取图要走 electronNet（跟随已配置代理）');
+    // 加固后取图统一走 fetchImageBytes（里面才发请求）：这里要证明"没有绕开它自己发"
+    assert.ok(/fetchImageBytes\(/.test(fetchBody), '取图必须走统一的 fetchImageBytes');
+    assert.ok(!/electronNet\.fetch\(/.test(fetchBody), '不许在 fetchImageToFile 里自己发请求（会绕开地址安检）');
+    const bytesAt = main.indexOf('async function fetchImageBytes(');
+    assert.ok(bytesAt > 0, '缺少 fetchImageBytes');
+    const bytesBody = main.slice(bytesAt, bytesAt + 4000);
+    assert.ok(/electronNet\.fetch\(/.test(bytesBody), '取图要走 electronNet（跟随已配置代理）');
+    assert.ok(/credentials: 'omit'/.test(bytesBody), '取图不许带 cookie');
+    assert.ok(/assertFetchTargetAllowed\(/.test(bytesBody), '每一跳都要过地址安检');
     assert.ok(/MAX_ASSET_BYTES/.test(fetchBody), '单张要有上限');
-    assert.ok(/content-type/.test(fetchBody), '要检查返回类型');
+    assert.ok(/\^image\\\//.test(bytesBody), '要检查返回类型');
     const dataAt = fetchBody.indexOf('data:image');
     const httpAt = fetchBody.indexOf('^https?');
     assert.ok(dataAt > 0, '内联矢量图要有本地分支');

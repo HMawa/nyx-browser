@@ -15,6 +15,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const dns = require('node:dns');
 // 设置页要从"窗口"改成"标签"，标签加载本地页面必须给 file:// URL（loadFile 只有 BrowserWindow 有）
 const { pathToFileURL } = require('node:url');
 const crypto = require('node:crypto');
@@ -65,6 +66,8 @@ const privacyBaseline = require('./core/privacy-baseline');
 const mediaCollector = require('./core/media-collector');
 const digestAssets = require('./core/digest-assets');
 const fullshot = require('./core/fullshot');
+// 主进程取图的目标地址安检：页面给的地址先过这里，别拿"图省事"换一次内网探测
+const netSafety = require('./core/net-safety');
 // 设备权限的默认档位：自检里的 D3 要看"普通模式默认放行了什么"
 const { baselineFor } = require('./core/permissions');
 const { PrivacyHardening } = require('./core/privacy-hardening');
@@ -2668,15 +2671,14 @@ function downloadResource(url) {
     savePath = path.join(dir, `${stem}-${Date.now()}${ext}`);
   }
 
-  // 落点先登记再触发下载：常驻 will-download 处理器会按序取用这个路径，
-  // 不会再弹第二个保存框；进度与结果统一由它记账并推到下载中心。
-  pendingDownloadPaths.push(savePath);
+  // 落点按 URL 登记再触发下载：常驻 will-download 处理器只认这个 URL 的登记，
+  // 不会再弹第二个保存框，也不会把别的下载的落点抢走；进度与结果统一由它记账。
+  registerPendingDownloadPath(target, savePath);
   try {
     wc.downloadURL(target);
   } catch (err) {
-    // 启动失败必须把预登记落点收回，否则会污染下一次下载
-    const idx = pendingDownloadPaths.indexOf(savePath);
-    if (idx >= 0) pendingDownloadPaths.splice(idx, 1);
+    // 启动失败必须撤销登记，否则这个 URL 永远等不到结论
+    releasePendingDownloadPath(target, `下载启动失败：${err.message}`);
     return { ok: false, error: `下载启动失败：${err.message}` };
   }
 
@@ -2718,6 +2720,12 @@ async function scanPageMedia() {
 const MEDIA_BATCH_MAX = 120;
 
 /**
+ * 等一批下载落定的上限：单张图 60 秒足够，超时的按"没完成"如实报，
+ * 不把"我发出去了"当成"已经存好了"。
+ */
+const MEDIA_DOWNLOAD_WAIT_MS = 60000;
+
+/**
  * 把用户勾选的那几条存到本地。
  *
  * 三条硬约束：
@@ -2725,7 +2733,7 @@ const MEDIA_BATCH_MAX = 120;
  *   2. 隐私模式一律拒绝——隐私模式不落盘是产品红线，扫出来的清单只能看；
  *   3. 每条都要有结果：存成功的给落点，失败的给中文原因，不许静默跳过。
  */
-function downloadSelectedMedia(payload) {
+async function downloadSelectedMedia(payload) {
   const list = payload && Array.isArray(payload.items) ? payload.items : [];
   if (!list.length) return { ok: false, error: '没有选中任何内容' };
 
@@ -2751,6 +2759,7 @@ function downloadSelectedMedia(payload) {
   const batch = list.slice(0, MEDIA_BATCH_MAX);
   const saved = [];
   const failed = [];
+  const waiting = [];
 
   for (const item of batch) {
     const url = String((item && item.url) || '');
@@ -2766,14 +2775,34 @@ function downloadSelectedMedia(payload) {
       /* 取名失败用兜底名 */
     }
     const savePath = uniqueSavePath(dir, name);
-    pendingDownloadPaths.push(savePath);
+    // 落点按 URL 登记：只有这一条 URL 的下载会用这个路径
+    const record = registerPendingDownloadPath(url, savePath);
     try {
       wc.downloadURL(url);
-      saved.push({ url, path: savePath });
     } catch (err) {
-      const idx = pendingDownloadPaths.indexOf(savePath);
-      if (idx >= 0) pendingDownloadPaths.splice(idx, 1);
+      releasePendingDownloadPath(url, err.message || '下载启动失败');
       failed.push({ url, reason: err.message || '下载启动失败' });
+      continue;
+    }
+    // 触发成功不等于存成功：要等 done（completed 才算），否则会报"已保存"但其实没落盘
+    waiting.push({ url, savePath, record });
+  }
+
+  // 等这批落定再回报（画面上的"已保存 N 个"必须是真的）
+  const results = await Promise.all(
+    waiting.map(async (entry) => {
+      const result = await waitForDownload(entry.record, MEDIA_DOWNLOAD_WAIT_MS);
+      return Object.assign({ url: entry.url, savePath: entry.savePath }, result || {});
+    })
+  );
+  for (const result of results) {
+    if (result.ok && result.state === DOWNLOAD_STATES.completed) {
+      saved.push({ url: result.url, path: result.savePath });
+    } else {
+      const reason =
+        result.error ||
+        (result.state === DOWNLOAD_STATES.cancelled ? '下载被取消' : `下载没完成（${result.state || '未知'}）`);
+      failed.push({ url: result.url, reason });
     }
   }
 
@@ -2805,16 +2834,125 @@ const MEDIA_THUMB_MAX_BYTES = 2 * 1024 * 1024;
 const MEDIA_THUMB_TIMEOUT_MS = 8000;
 
 /**
+ * 取图前的最后一道门：**页面给的地址不许打到本机与内网**。
+ *
+ * 这是 SSRF 面：页面可以放 `<img src="http://192.168.1.1/">` 或指向云元数据
+ * `169.254.169.254`；主进程取图没有渲染层的 CORS / Private Network Access 限制，
+ * 默认还会带上 session 的 cookie。`net-safety` 判字面量（含 `127.1`、
+ * `0x7f000001`、`2130706433` 这些写法），这里再补一次域名解析的结果。
+ */
+async function assertFetchTargetAllowed(rawUrl) {
+  const verdict = netSafety.classifyFetchTarget(rawUrl);
+  if (!verdict.ok) return verdict;
+
+  let addresses = [];
+  try {
+    addresses = await dns.promises.lookup(verdict.host, { all: true, verbatim: true });
+  } catch (err) {
+    return {
+      ok: false,
+      kind: 'unresolvable',
+      host: verdict.host,
+      reason: `域名解析不到地址（${err && err.code ? err.code : '未知错误'}）`,
+    };
+  }
+
+  for (const entry of addresses || []) {
+    const kind = netSafety.classifyResolvedAddress(entry.address);
+    if (!kind) continue;
+    return {
+      ok: false,
+      kind,
+      host: verdict.host,
+      reason: `${netSafety.BLOCK_KINDS[kind] || kind}（解析到 ${entry.address}）`,
+    };
+  }
+
+  return verdict;
+}
+
+/**
+ * 取一张图的字节：所有"页面地址 → 主进程发请求"都走这条路。
+ *
+ * 四条纪律（缺一条就重新变成 SSRF）：
+ *   1. 每一跳都重新安检（重定向跳到内网是最常见的绕过手法）；
+ *   2. `credentials: 'omit'` —— 不带任何 cookie 出去；
+ *   3. `redirect: 'manual'` —— 自己跟跳，最多 MAX_REDIRECT_HOPS 跳；
+ *   4. 只收 `image/*`，且有字节上限与 8 秒超时。
+ */
+async function fetchImageBytes(rawUrl, maxBytes) {
+  let current = String(rawUrl || '').trim();
+  if (!current) return { ok: false, error: '没有地址' };
+
+  for (let hop = 0; hop <= netSafety.MAX_REDIRECT_HOPS; hop += 1) {
+    const verdict = await assertFetchTargetAllowed(current);
+    if (!verdict.ok) {
+      diagnostics.warn('MEDIA_FETCH_BLOCKED', netSafety.describeBlockedFetch(verdict), {
+        host: verdict.host,
+        kind: verdict.kind,
+      });
+      return { ok: false, blocked: true, error: netSafety.describeBlockedFetch(verdict) };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), MEDIA_THUMB_TIMEOUT_MS);
+    let response = null;
+    try {
+      response = await electronNet.fetch(current, {
+        signal: controller.signal,
+        credentials: 'omit',
+        redirect: 'manual',
+        headers: { accept: 'image/*' },
+      });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return { ok: false, error: '取图超时（8 秒），可以直接保存' };
+      return { ok: false, error: `取图失败：${err.message}` };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (netSafety.REDIRECT_STATUS.has(response.status)) {
+      const location = response.headers.get('location');
+      if (!location) return { ok: false, error: '重定向没有给出目标地址，放弃' };
+      try {
+        current = new URL(location, current).toString();
+      } catch {
+        return { ok: false, error: '重定向目标地址不合法，放弃' };
+      }
+      continue;
+    }
+
+    if (!response.ok) return { ok: false, error: `取图失败：HTTP ${response.status}` };
+
+    const type = String(response.headers.get('content-type') || '').toLowerCase();
+    if (!/^image\//.test(type)) return { ok: false, error: `这个地址返回的不是图片（${type || '未知类型'}）` };
+
+    const length = Number(response.headers.get('content-length') || 0);
+    if (length > maxBytes) {
+      return { ok: false, error: `图太大（${Math.round(length / 1024)} KB），可以直接保存` };
+    }
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (!buffer.length) return { ok: false, error: '取回来的图是空的' };
+    if (buffer.length > maxBytes) {
+      return { ok: false, error: `图太大（${Math.round(buffer.length / 1024)} KB），可以直接保存` };
+    }
+    return { ok: true, bytes: buffer, mime: type };
+  }
+
+  return { ok: false, error: `重定向超过 ${netSafety.MAX_REDIRECT_HOPS} 次，放弃` };
+}
+
+/**
  * 给列表里的一条媒体取一张预览图（返回 data: URL，界面直接用）。
  *
  * 为什么要经过主进程：界面页面的 CSP 是 `img-src 'self' data:`，
  * 直接写远程地址会被拦下（而且隐私模式下那样也绕过了代理）。
- * 这里用 electronNet.fetch —— 走 Chromium 网络栈，跟随已配置的代理。
  *
  * 三条边界：
- *   1. 隐私模式一律拒绝：net.fetch 走的是默认 session，拿不到隐私分区那条链路，
- *      与其冒险发一次可能带真实 IP 的请求，不如明说"这里不预览"；
- *   2. 只取图片，最大 2 MB，8 秒超时；
+ *   1. 隐私模式一律拒绝：默认链路可能拿到隐私分区之外的身份；
+ *   2. **只在用户点缩略图时取**（必须带 `userInitiated: true`）：列表里几十张图
+ *      自动取等于把页面上的地址批量交给主进程去请求，谁都不想有这种默认行为；
  *   3. 内联矢量图（data:）不需要联网，直接原样回。
  */
 async function loadMediaThumb(payload) {
@@ -2823,54 +2961,36 @@ async function loadMediaThumb(payload) {
 
   if (/^data:image\/svg\+xml/i.test(url)) return { ok: true, dataUrl: url, inline: true };
 
+  if (payload && payload.userInitiated !== true) {
+    return { ok: false, error: '预览只在点击缩略图时取图（不自动联网）' };
+  }
+
   if (!/^https?:\/\//i.test(url)) {
+    if (/^blob:/i.test(url)) return { ok: false, error: '页面内临时地址取不到预览，只能直接保存' };
     return { ok: false, error: '这个地址不能预览（不是 http/https 链接）' };
   }
-  if (/^blob:/i.test(url)) return { ok: false, error: '页面内临时地址取不到预览，只能直接保存' };
 
   if (sessions.getMode() === 'private') {
     return {
       ok: false,
-      error: '隐私模式下不额外取图预览：预览要单独发一次请求，走的是默认网络链路，可能绕开代理。需要看就直接保存。',
+      error: '隐私模式下不额外取图预览：预览要单独发一次请求，可能绕开代理。需要看就直接保存。',
     };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), MEDIA_THUMB_TIMEOUT_MS);
-  try {
-    const response = await electronNet.fetch(url, {
-      signal: controller.signal,
-      headers: { accept: 'image/*' },
-    });
-    if (!response.ok) return { ok: false, error: `取图失败：HTTP ${response.status}` };
-
-    const type = String(response.headers.get('content-type') || '').toLowerCase();
-    if (!/^image\//.test(type)) return { ok: false, error: `这个地址返回的不是图片（${type || '未知类型'}）` };
-
-    const length = Number(response.headers.get('content-length') || 0);
-    if (length > MEDIA_THUMB_MAX_BYTES) {
-      return { ok: false, error: `图太大（${Math.round(length / 1024)} KB），不在这里预览，可以直接保存` };
-    }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > MEDIA_THUMB_MAX_BYTES) {
-      return { ok: false, error: `图太大（${Math.round(buffer.length / 1024)} KB），不在这里预览，可以直接保存` };
-    }
-    if (!buffer.length) return { ok: false, error: '取回来的图是空的' };
-
-    return { ok: true, dataUrl: `data:${type};base64,${buffer.toString('base64')}`, bytes: buffer.length };
-  } catch (err) {
-    if (err && err.name === 'AbortError') return { ok: false, error: '取图超时（8 秒），可以直接保存' };
-    return { ok: false, error: `取图失败：${err.message}` };
-  } finally {
-    clearTimeout(timer);
-  }
+  const result = await fetchImageBytes(url, MEDIA_THUMB_MAX_BYTES);
+  if (!result.ok) return { ok: false, error: result.error };
+  return {
+    ok: true,
+    dataUrl: `data:${result.mime};base64,${result.bytes.toString('base64')}`,
+    bytes: result.bytes.length,
+  };
 }
 
 /**
  * 取一张图并写到指定文件（摘要导出连图时用）。
  *
- * 与预览的差别只有一个：这里要**落到磁盘**，所以额外做长度上限与"取回来是空的"检查，
+ * 与预览共用 fetchImageBytes（同一套地址安检与重定向纪律），
+ * 差别只有一个：这里要**落到磁盘**，所以额外做"取回来是空的"检查，
  * 任何一步失败都返回中文原因，由调用方按张记进 Markdown（不静默吞掉）。
  */
 async function fetchImageToFile(url, filePath) {
@@ -2892,32 +3012,13 @@ async function fetchImageToFile(url, filePath) {
   }
   if (!/^https?:\/\//i.test(target)) return { ok: false, error: '不是 http/https 地址，取不到' };
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), MEDIA_THUMB_TIMEOUT_MS);
+  const result = await fetchImageBytes(target, digestAssets.MAX_ASSET_BYTES);
+  if (!result.ok) return { ok: false, error: result.error };
   try {
-    const response = await electronNet.fetch(target, {
-      signal: controller.signal,
-      headers: { accept: 'image/*' },
-    });
-    if (!response.ok) return { ok: false, error: `取图失败：HTTP ${response.status}` };
-    const type = String(response.headers.get('content-type') || '').toLowerCase();
-    if (!/^image\//.test(type)) return { ok: false, error: `返回的不是图片（${type || '未知类型'}）` };
-    const length = Number(response.headers.get('content-length') || 0);
-    if (length > digestAssets.MAX_ASSET_BYTES) {
-      return { ok: false, error: `图太大（${Math.round(length / 1024)} KB）` };
-    }
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (!buffer.length) return { ok: false, error: '取回来的图是空的' };
-    if (buffer.length > digestAssets.MAX_ASSET_BYTES) {
-      return { ok: false, error: `图太大（${Math.round(buffer.length / 1024)} KB）` };
-    }
-    fs.writeFileSync(filePath, buffer);
-    return { ok: true, bytes: buffer.length };
+    fs.writeFileSync(filePath, result.bytes);
+    return { ok: true, bytes: result.bytes.length };
   } catch (err) {
-    if (err && err.name === 'AbortError') return { ok: false, error: '取图超时（8 秒）' };
-    return { ok: false, error: `取图失败：${err.message}` };
-  } finally {
-    clearTimeout(timer);
+    return { ok: false, error: `写不进磁盘：${err.message}` };
   }
 }
 
@@ -3020,17 +3121,86 @@ function redactUrlForLog(url) {
 }
 
 /**
- * 工具箱「下载此资源」预登记的落点队列。
+ * 工具箱/媒体面板「存这个」预登记的落点：**按 URL 绑定**，不是一个全局队列。
  *
- * 常驻 will-download 处理器与 downloadResource() 会先后收到同一个事件，
- * 谁先设落点谁生效；用队列把「我已经替用户决定好了保存路径」这件事传过去，
- * 避免常驻处理器再弹一次保存框。
+ * 历史 bug（审计复核 P2）：这里原本是一个 `pendingDownloadPaths` 数组 + `shift()`，
+ * 谁先到事件谁拿第一个落点。后果是两条：
+ *   1. 页面自己触发的下载、或另一个标签的下载，会**偷走**刚登记的那个落点，
+ *      用户看到文件存到了别的名字下；
+ *   2. 落点已被别的事件拿走时，原主仍然认为「保存成功」，因为调用方只看
+ *      `downloadURL()` 有没有抛错——它当然不会抛错。
+ *
+ * 现在的规则：
+ *   1. 键是 URL，只按 URL 取用；同名不同址的两条下载互不干扰；
+ *   2. 取用后不立刻删除，等 `done` 落定，调用方才能拿到真实结果；
+ *   3. 每条登记都带一个可 await 的 settles，超时/启动失败都有明确结论。
  */
-const pendingDownloadPaths = [];
+const pendingDownloads = new Map();
 
-/** 取出（并移除）一个预登记落点；没有则返回空串 */
-function takePendingDownloadPath() {
-  return pendingDownloadPaths.length ? pendingDownloadPaths.shift() : '';
+/** 登记一条「我替用户决定好了落点」，返回可等待的记录 */
+function registerPendingDownloadPath(url, savePath) {
+  const key = String(url || '');
+  const record = { savePath, settled: false };
+  record.promise = new Promise((resolve) => {
+    record.settle = (result) => {
+      if (record.settled) return;
+      record.settled = true;
+      resolve(result);
+    };
+  });
+  if (key) pendingDownloads.set(key, record);
+  return record;
+}
+
+/** 撤销登记（下载没启动起来时用），并让等待方拿到失败结论 */
+function releasePendingDownloadPath(url, reason) {
+  const key = String(url || '');
+  const record = pendingDownloads.get(key);
+  if (!record) return;
+  pendingDownloads.delete(key);
+  record.settle({ ok: false, savePath: record.savePath, state: 'failed', error: reason || '下载启动失败' });
+}
+
+/** 取一条预登记记录（不删除：等 done 落定后再删，见 markPendingDownloadDone） */
+function takePendingDownloadPath(url) {
+  const key = String(url || '');
+  return pendingDownloads.get(key) || null;
+}
+
+/** 下载结束时清账并唤醒等待方 */
+function markPendingDownloadDone(url, result) {
+  const key = String(url || '');
+  const record = pendingDownloads.get(key);
+  if (!record) return;
+  pendingDownloads.delete(key);
+  record.settle(result);
+}
+
+/** 等一条下载落定（最多等 timeoutMs，超时也给出明确结论，不无限挂住） */
+function waitForDownload(record, timeoutMs) {
+  if (!record || !record.promise) return Promise.resolve({ ok: false, state: 'failed', error: '没有登记落点' });
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      resolve({ ok: false, savePath: record.savePath, state: 'timeout', error: `等了 ${Math.round(timeoutMs / 1000)} 秒还没结束` });
+    }, timeoutMs);
+    record.promise.then((result) => {
+      clearTimeout(timer);
+      resolve(result);
+    });
+  });
+}
+
+/**
+ * 弹框的父窗口。
+ *
+ * 审计复核 P3：有几处写成 `runtime.win`，而 runtime 上的字段叫 `mainWindow`，
+ * 于是 `runtime.win` 永远是 undefined，保存框没有父窗口（会跑到任务栏后面、
+ * 也不跟随主窗口的置顶状态）。这里收成一个函数，谁要父窗口都问它。
+ */
+function dialogParent() {
+  const win = runtime.mainWindow;
+  if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return undefined;
+  return win;
 }
 
 /** 下载目录：用户设置且仍然存在的目录优先，否则系统下载目录 */
@@ -3072,10 +3242,11 @@ function installDownloadHandler() {
   normal.on('will-download', (event, item) => {
     const filename = sanitizeFilename(item.getFilename ? item.getFilename() : '');
     const url = item.getURL ? item.getURL() : '';
-    const pinned = takePendingDownloadPath();
+    // 只按 URL 取预登记落点：别人的下载拿不走这一条的落点
+    const pinned = takePendingDownloadPath(url);
     const prefs = runtime.uiStore ? runtime.uiStore.get() : {};
 
-    let savePath = pinned;
+    let savePath = pinned ? pinned.savePath : '';
     if (!savePath && prefs.downloadAsk !== false) {
       const win = runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null;
       const picked = dialog.showSaveDialogSync(win, {
@@ -3093,6 +3264,8 @@ function installDownloadHandler() {
         if (runtime.diagnostics) {
           runtime.diagnostics.info('DOWNLOAD_CANCELLED_BY_DIALOG', { filename, url: redactUrlForLog(url) });
         }
+        // 登记过落点的（媒体批量保存）要立刻给结论，别让它白等 60 秒
+        releasePendingDownloadPath(url, '用户在保存框里取消了');
         return;
       }
       savePath = picked;
@@ -3106,6 +3279,7 @@ function installDownloadHandler() {
       if (runtime.diagnostics) {
         runtime.diagnostics.error('DOWNLOAD_SET_PATH_FAILED', { filename, savePath, message: err.message });
       }
+      releasePendingDownloadPath(url, `无法保存到「${savePath}」：${err.message}`);
       notifyNotice({
         level: 'error',
         code: 'DOWNLOAD_SET_PATH_FAILED',
@@ -3135,6 +3309,14 @@ function installDownloadHandler() {
     }
 
     item.once('done', (_event, state) => {
+      // 先给等结果的调用方一个明确结论（媒体批量保存就靠这句，不能只看"发出去了"）
+      const settledOk = state === DOWNLOAD_STATES.completed;
+      markPendingDownloadDone(url, {
+        ok: settledOk,
+        savePath,
+        state,
+        error: settledOk ? '' : (rec && rec.error) || (state === DOWNLOAD_STATES.cancelled ? '下载被取消' : `下载结束（${state}）`),
+      });
       const size = formatBytes(item.getReceivedBytes ? item.getReceivedBytes() : 0);
       // 清单 A3：把这一次的时长与平均速度写进诊断日志，用户说"慢"时能直接报数字
       if (runtime.diagnostics) {
@@ -9204,7 +9386,7 @@ function registerOfflineCacheIpc() {
     const privateSide = scope === 'private';
     try {
       const policy = privateSide ? privateSitePolicy() : cacheSitePolicy();
-      const target = dialog.showSaveDialogSync(runtime.win || undefined, {
+      const target = dialog.showSaveDialogSync(dialogParent(), {
         title: privateSide ? '导出隐私模式的站点名单' : '导出离线缓存的站点名单',
         defaultPath: path.join(
           app.getPath('documents'),
@@ -9235,7 +9417,7 @@ function registerOfflineCacheIpc() {
     const scope = input.scope === 'private' ? 'private' : 'normal';
     const privateSide = scope === 'private';
     try {
-      const picked = dialog.showOpenDialogSync(runtime.win || undefined, {
+      const picked = dialog.showOpenDialogSync(dialogParent(), {
         title: privateSide ? '导入隐私模式的站点名单' : '导入离线缓存的站点名单',
         properties: ['openFile'],
         filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -9306,7 +9488,7 @@ function registerOfflineCacheIpc() {
       if (!custom.length) {
         return { ok: false, code: 'NOTHING_TO_EXPORT', error: '还没有自定义模板，先把当前名单存成模板再导出。' };
       }
-      const target = dialog.showSaveDialogSync(runtime.win || undefined, {
+      const target = dialog.showSaveDialogSync(dialogParent(), {
         title: '导出自定义模板',
         defaultPath: path.join(app.getPath('documents'), `nyx-cache-templates-${new Date().toISOString().slice(0, 10)}.json`),
         filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -9328,7 +9510,7 @@ function registerOfflineCacheIpc() {
   ipcMain.handle('nyx:offline:private-templates-import', (_event, payload) => {
     const input = payload && typeof payload === 'object' ? payload : {};
     try {
-      const picked = dialog.showOpenDialogSync(runtime.win || undefined, {
+      const picked = dialog.showOpenDialogSync(dialogParent(), {
         title: '导入自定义模板',
         properties: ['openFile'],
         filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -12118,7 +12300,7 @@ function registerDigestIpc() {
     const manager = runtime.tabManager;
     const wc = manager && typeof manager.getActiveWebContents === 'function' ? manager.getActiveWebContents() : null;
     if (!wc) return { ok: false, code: 'NO_PAGE', error: '当前没有可截图的页面。' };
-    const win = runtime.win || undefined;
+    const win = dialogParent();
     const picked = dialog.showSaveDialogSync(win, {
       title: '保存页面截图',
       defaultPath: path.join(app.getPath('pictures'), screenshotFilename(Date.now())),
@@ -12170,7 +12352,7 @@ function registerDigestIpc() {
     const plan = fullshot.planFullshot(metrics);
     if (!plan.ok) return { ok: false, code: 'NO_METRICS', error: plan.error };
 
-    const win = runtime.win || undefined;
+    const win = dialogParent();
     // 验证旋钮：自动验收没法点模态保存框，允许用环境变量指定落点。
     // 与 NYX_TAB_SLEEP_MS 同一性质——只在跑探针时设，界面永远走保存框。
     const forcedPath = String(process.env.NYX_FULLSHOT_PATH || '');
