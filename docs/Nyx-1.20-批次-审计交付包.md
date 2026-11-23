@@ -13,7 +13,7 @@
 | 当前版本 | **1.19.2**（`package.json` 未改） |
 | 已发布 tag | `v1.19.2`（不动） |
 | 本地 HEAD | **`7d1806f`**（`feat(page): 整页长截图…`） |
-| 分支状态 | 本地领先远端 12 个提交（其中 3 个不是本批次的工作，见 §3） |
+| 分支状态 | 本批 12 个提交已在 `origin/main`（`7d1806f`）；本地领先 1 个（`3365414` 这份文档本身）。推送由使用者执行 |
 | 全量回归 | **55 个脚本 / 55 通过 / 0 失败 / 0 跳过 / 1255 项 / 579 秒** |
 | 打包产物 | **没有**（本轮不发版；`dist/` 里仍是 1.19.2 的包） |
 | 是否已推送 | **否**。按使用者指示「只负责开发，不负责 push」，推送由使用者本人执行 |
@@ -91,7 +91,7 @@
 | 界面体验 | 143/143 | `node scripts\verify-ui-polish.js` |
 | 整页长截图端到端 | PNG 1899×5400（CSS 1266×3600） | `node temp\probe-fullshot.js`（需先 `node_modules\.bin\electron`） |
 | 基准干净性 | 16 项、2,349 字节、无内网地址 | `node scripts\privacy-baseline.js --check` |
-| 文档真值扫描 | `docs/` 里内网段 0 命中 | `git grep -E "172\.|192\.168\.|10\.0\." -- docs/` |
+| 文档真值扫描 | 工作区当前内容零命中；但**历史提交里有**（见 §9.1，如实披露，不主张"从来没有"） | `git grep -E "172\.|192\.168\.|10\.0\." -- docs/` |
 
 各轮次的口径变化（同一套脚本，随新增步骤增长）：
 
@@ -174,9 +174,9 @@
 
 ## 6. 审计须知（七条）
 
-1. **计数只认 `scripts/verify-all.js`**：55 步、items 求和 1255。磁盘上 `verify-*.js` 比跑批多几个（`verify-all.js` 本身、`verify-integrity.js`、`verify-installer-retention.js`、`verify-extensions-startup.js` 之外的组合由 `runner: 'electron'` 驱动），多出来不等于漏跑。
+1. **计数只认 `scripts/verify-all.js`**：55 步、items 求和 **1257**（整改后：媒体收集 16 → 18）。磁盘上 `verify-*.js` 比跑批多几个（`verify-all.js` 本身、`verify-integrity.js`、`verify-installer-retention.js`，以及靠 `runner: 'electron'` 驱动的 electron 类脚本），多出来不等于漏跑。
 2. **这一版没打包**：`dist/` 里仍是 1.19.2 的产物，`package.json` 也是 1.19.2。要看安装包得先 `npm run dist`。
-3. **没有推送到 GitHub**：本地领先 12 个提交。按使用者要求「只负责开发，不负责 push」，推送由使用者本人执行。
+3. **没有推送到 GitHub**：本批 12 个提交已在 `origin/main`（`7d1806f`），本地领先 1 个（这份文档）。按使用者要求「只负责开发，不负责 push」，后续推送由使用者本人执行。
 4. **隐私自检的诚实边界**：DNS 在本机测不到（恒 `unknown`）、只有 `leak/suspect/unknown/masked/pass` 五档没有分数、基准只比 level 不比观察值。
 5. **自动化没覆盖"人眼点模态框"**：保存目录框、升级弹窗这类原生对话框没法在无人值守里点，靠静态契约断言 + 验证旋钮（`NYX_FULLSHOT_PATH`）覆盖，真机手点一次仍算残留人眼项。
 6. **全量首跑可能有一次环境抖动**：界面回归偶见 `CDP 调用超时`、地址栏偶见 51/53（下键高亮、浮层出现），跑批器会**在干净环境重试一次**并如实打印「首次失败…重试一次」，不是把失败说成通过。
@@ -195,10 +195,13 @@ node -e "console.log(require('./package.json').version)"
 node scripts\verify-all.js
 
 :: 3. 四个扩展脚本单独看（它们现在也在全量里）
+::    前三个可以直接 node 跑；e2e 必须走 electron，直接 node 会在
+::    app.disableHardwareAcceleration() 处崩（纯 Node 里没有 app）
 node scripts\verify-extensions.js
 node scripts\verify-extensions-wiring.js
 node scripts\verify-extensions-startup.js
-node scripts\verify-extensions-e2e.js
+:: e2e：靠全量跑批器按 runner: 'electron' 拉起，或自己用 electron.exe 跑
+node scripts\verify-all.js  :: 第 53 步就是它（输出里会写 EXIT / E2E: PASS）
 
 :: 4. 本批次新增的三套
 node scripts\verify-media-collector.js
@@ -233,7 +236,67 @@ git grep -E "172\.|192\.168\.|10\.0\." -- docs/
 
 ---
 
-## 9. 仍然开放的事项
+## 9. 审计复核后的整改（2026-11-24，第三轮）
+
+审计方对本文档 §1–§8 的复核给出四条阻断 + 三条 P3。逐条处置如下（**每一条都带可复验的证据**）：
+
+### 9.1 真值残留（P1）——披露口径已改正
+
+- **事实**：`docs/Nyx-1.18.2-脱敏补正.md` 当时正文里直接写了一个内网网段的具体地址实例，
+  而同一文件又说「`docs/` 0 命中」。这两句自相矛盾，且该文件已随 `origin/main`（`d87d5c1`）公开。
+- **改法**：正文改成网段形状描述；删掉「0 命中」的断言，改为如实披露
+  「这几处历史提交里含有构建机的内网网段实例，写入当时就随 `origin/main` 公开过；
+  当前工作区已改为形状描述，但删文档不等于删历史」。
+- **口径更正**：本文档 §5 的「文档真值扫描」不再主张「从来没有」，只主张「工作区当前内容零命中」。
+
+### 9.2 SSRF（P1）——取图统一过安检，预览改成点击才取
+
+- **事实**：`loadMediaThumb()` / `fetchImageToFile()` 只拦非 http(s) 与隐私模式，
+  内部地址照样 `electronNet.fetch`；而界面用 `IntersectionObserver` **自动**取缩略图（上限 60 张）
+  → 页面放一张 `http://192.168.x.x/…` 就能让主进程去 GET，默认 session 还带 cookie。
+- **改法（四层）**：
+  1. 新增 `src/core/net-safety.js`（纯逻辑）：拦 loopback / private / linklocal / metadata /
+     cgnat / reserved / `*.local` 这类本地名 / 带账号口令 / 非 http(s)；认 `127.1`、`0x7f000001`、
+     `2130706433`、`0177.0.0.1`、`[::ffff:127.0.0.1]` 这些写法；
+  2. `src/main.js` 新增 `assertFetchTargetAllowed()`（字面量 + `dns.promises.lookup` 解析结果各判一次）
+     与 `fetchImageBytes()`（**逐跳**安检、`credentials: 'omit'`、`redirect: 'manual'` 自己跟跳、
+     最多 3 跳、只收 `image/*`、8 秒超时、2 MB 上限）；
+  3. `loadMediaThumb()` 要求 `userInitiated === true` 才取图；界面删掉观察器，改成**点缩略图才取**，
+     点一下就能拿到「取了 / 没取到 + 原因」；
+  4. 摘要导出连图走同一条 `fetchImageBytes()`，保留地址一律拒绝并在 `_assets` 里逐张记原因。
+- **验证**：`node scripts\verify-media-collector.js` → **18/18**（新增 4 条：17 个地址拦截矩阵、
+  主进程四条纪律、界面无自动取图、`userInitiated` 双保险）。
+
+### 9.3 下载落点（P2）——按 URL 绑定，只在 `done` 后算成功
+
+- **事实**：`pendingDownloadPaths` 是全局 FIFO，`takePendingDownloadPath()` 对任何 `will-download`
+  都无条件 `shift()`；`downloadSelectedMedia()` 又把 `downloadURL()` 调用成功直接计入 `saved`。
+- **改法**：换成 `pendingDownloads: Map<url, record>`；`registerPendingDownloadPath(url, savePath)` /
+  `takePendingDownloadPath(url)` / `markPendingDownloadDone(url, result)` / `releasePendingDownloadPath(url, reason)`，
+  保存框取消与 `setSavePath` 失败都会立刻给结论；`downloadSelectedMedia()` 变成 `async`，
+  逐条 `await waitForDownload(record, 60000)`，**只有 `state === 'completed'` 才算保存成功**，
+  超时按「没完成」如实报。
+- **验证**：同一脚本里的「保存三约束」改判据 —— 落点必须先按 URL 登记再 `downloadURL`、
+  必须 `waitForDownload`、必须 `DOWNLOAD_STATES.completed`、且 `pendingDownloadPaths.push` 已从主进程消失。
+
+### 9.4 交付包口径（P2）——按现场改
+
+| 原来写的 | 实际 | 现在写的 |
+| --- | --- | --- |
+| 本地领先 12 个提交、未推送 | `git status -sb` 是 **ahead 1**（12 个批次提交已在 `origin/main` `7d1806f`） | 见 §0 表格与 §6.3 |
+| `docs/` 内网段 0 命中 | 被 §9.1 推翻 | 改成「工作区零命中 + 历史有残留，如实披露」 |
+| 第 3 步直接 `node scripts\verify-extensions-e2e.js` | 纯 Node 下 `app` 不存在，会崩 | 改成注明「e2e 靠 `verify-all` 的 `runner: 'electron'` 拉起」 |
+| items 求和 1255 | 整改后媒体收集 16 → 18 | **1257**（55 步） |
+
+### 9.5 P3 三处
+
+- `src/main.js` 的 `runtime.win`（6 处）→ 新增 `dialogParent()`，读真正的 `runtime.mainWindow`；
+- `src/core/fullshot.js` 的注释与实现对齐（文件名只带时间戳，尺寸在状态提示里说）；
+- `scripts/verify-all.js` 头注释「五十三个」→「五十五个」。
+
+---
+
+## 10. 仍然开放的事项
 
 1. **发版**：1.20.0 的包还没打（要不要把本批次一起发，由使用者定）。
 2. **人眼项**：升级弹窗、保存目录框、长截图真机手点。
@@ -244,7 +307,7 @@ git grep -E "172\.|192\.168\.|10\.0\." -- docs/
 
 ---
 
-## 10. 复验脚本与文档对照表
+## 11. 复验脚本与文档对照表
 
 | 问题 | 先看哪份 |
 | --- | --- |
