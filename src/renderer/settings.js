@@ -1869,7 +1869,42 @@
     // 设置页骨架换词（i18n-3）：带 data-i18n 的元素按语言包贴字。
     // 缺键一律保留页面上写的中文原文——不写空串，也不把键名漏到界面。
     // 换词层（net-terms）自己的豁免子树不碰，否则「订阅地址」这类会被翻掉。
-    const applySettingsLanguage = (dict) => {
+    /**
+   * 富文本段落的白名单清洗。
+   *
+   * 卡片正文里有的段落带 `<strong>`（强调）或 `<code>`（命令），整段用 textContent 替换
+   * 会把子元素吃掉、样式全丢，所以这类段落走 `data-i18n-html`：语言包里直接存带标签的
+   * 句子。语言包是本仓库的静态文件，但**仍然按白名单来**——只放行 strong / code / br，
+   * 其余尖括号先转义再回填，免得哪天真有一句带 `<img onerror=…>` 混进语言包。
+   */
+  const RICH_TAGS = new Set(['strong', 'code', 'br']);
+  const escapeHtml = (text) => String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const sanitizeRich = (html) => {
+    const source = String(html || '');
+    let out = '';
+    let index = 0;
+    const tagRe = /<\/?([a-zA-Z][\w-]*)\s*\/?>/g;
+    let match = tagRe.exec(source);
+    while (match) {
+      out += escapeHtml(source.slice(index, match.index));
+      const name = match[1].toLowerCase();
+      if (RICH_TAGS.has(name)) {
+        const selfClosing = name === 'br';
+        out += selfClosing ? '<br>' : (match[0].startsWith('</') ? `</${name}>` : `<${name}>`);
+      } else {
+        out += escapeHtml(match[0]);
+      }
+      index = tagRe.lastIndex;
+      match = tagRe.exec(source);
+    }
+    out += escapeHtml(source.slice(index));
+    return out;
+  };
+
+  const applySettingsLanguage = (dict) => {
       if (!dict) return 0;
       settingsDict = dict;
       let changed = 0;
@@ -1891,6 +1926,20 @@
           const value = key ? dict[key] : '';
           if (typeof value === 'string' && value && node.getAttribute(attr) !== value) {
             node.setAttribute(attr, value);
+            changed += 1;
+          }
+        }
+      }
+      // 富文本段落（带 <strong>/<code> 的句子）：语言包存带标签的整句，
+      // 按白名单清洗后再贴，免得子元素被 textContent 吃掉、也免得标签乱跑。
+      for (const node of document.querySelectorAll('[data-i18n-html]')) {
+        if (node.closest('[data-net-keep]')) continue;
+        const key = node.getAttribute('data-i18n-html');
+        const value = key ? dict[key] : '';
+        if (typeof value === 'string' && value) {
+          const safe = sanitizeRich(value);
+          if (node.innerHTML !== safe) {
+            node.innerHTML = safe;
             changed += 1;
           }
         }

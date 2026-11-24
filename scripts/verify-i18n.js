@@ -303,8 +303,10 @@ check('语言包里的扩展弹窗两条提示键都在（渲染层动态取词�
 const SETTINGS_TEXT_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n="([^"]+)"/g), (m) => m[1]);
 // 属性型：data-i18n-title / data-i18n-placeholder="key" → 贴 title / placeholder
 const SETTINGS_ATTR_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n-(title|placeholder)="([^"]+)"/g), (m) => m[2]);
+// 富文本型：data-i18n-html="key" → 语言包存带 <strong>/<code> 的整句，白名单清洗后贴
+const SETTINGS_HTML_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n-html="([^"]+)"/g), (m) => m[1]);
 // 死键检测与命名空间检测要连属性型一起算，否则属性型键会被当成"没人用"
-const SETTINGS_I18N_KEYS = [...SETTINGS_TEXT_KEYS, ...SETTINGS_ATTR_KEYS];
+const SETTINGS_I18N_KEYS = [...SETTINGS_TEXT_KEYS, ...SETTINGS_ATTR_KEYS, ...SETTINGS_HTML_KEYS];
 // 页面被折行排版，比对中文兜底字前先把连续空白压成一个空格
 const SETTINGS_HTML_FLAT = SETTINGS_HTML.replace(/\s+/g, ' ');
 // 中文句子可能被 HTML 折成两行，比对时报文里的空白一律不算数
@@ -459,6 +461,39 @@ check('设置页动态句子走 tr()，脚本里不许再拼死中文（拿标�
   // 反例守卫：这两句原来就是拼死的，谁改回去谁红。
   assert.doesNotMatch(SETTINGS_JS, /`\$\{minutes\} 分钟`/);
   assert.doesNotMatch(SETTINGS_JS, /`\$\{value\} 分钟`/);
+});
+
+check('富文本段落走 data-i18n-html：中文兜底与页面逐字一致、英文有标签、清洗按白名单', () => {
+  const zh = i18n.dictionaryFor('zh-CN');
+  const en = i18n.dictionaryFor('en-US');
+  assert.ok(SETTINGS_HTML_KEYS.length >= 3, `富文本段落只标了 ${SETTINGS_HTML_KEYS.length} 处，太少`);
+  // 逐段把页面里的 innerHTML 取出来（按标记切到该段的结束标签），压掉空白后与中文包比对；
+  // 标签顺序与文字一起比，才能抓到「中文改了、包没改」这种漂移。
+  for (const key of SETTINGS_HTML_KEYS) {
+    for (const [locale, dict] of [['zh-CN', zh], ['en-US', en]]) {
+      assert.strictEqual(typeof dict[key], 'string', `${locale} 缺富文本键 ${key}`);
+    }
+    assert.notStrictEqual(zh[key], en[key], `${key} 中英文一样，等于没翻`);
+    // 英文也要保留标签，否则切英文后强调与命令样式就没了
+    if (/<(strong|code)>/.test(zh[key])) {
+      assert.match(en[key], /<(strong|code)>/, `${key} 的英文丢了标签`);
+    }
+    const at = SETTINGS_HTML.indexOf(`data-i18n-html="${key}"`);
+    assert.ok(at >= 0, `页面里找不到 ${key}`);
+    const open = SETTINGS_HTML.lastIndexOf('<p', at);
+    const close = SETTINGS_HTML.indexOf('</p>', at);
+    const inner = SETTINGS_HTML.slice(SETTINGS_HTML.indexOf('>', open) + 1, close);
+    assert.strictEqual(
+      inner.replace(/\s+/g, ''),
+      zh[key].replace(/\s+/g, ''),
+      `${key} 的中文兜底与页面段落不一致（改了一处没改另一处）`,
+    );
+  }
+  // 清洗必须只放行 strong / code / br，其余标签转义：语言包虽是本仓库静态文件，
+  // 但贴 innerHTML 这件事本身要有闸门，否则哪天真混进 <img onerror> 就是执行面。
+  assert.match(SETTINGS_JS, /const RICH_TAGS = new Set\(\['strong', 'code', 'br'\]\);/);
+  assert.match(SETTINGS_JS, /const sanitizeRich = \(html\) => \{/);
+  assert.match(SETTINGS_JS, /out \+= escapeHtml\(match\[0\]\);/);
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);
