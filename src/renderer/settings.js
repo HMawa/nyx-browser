@@ -2601,7 +2601,11 @@
 
     const badge = byId('offline-badge');
     if (badge) {
-      badge.textContent = enabled ? (count ? `已保存 ${count} 页` : '已开启') : '已关闭';
+      badge.textContent = enabled
+        ? count
+          ? tr('settings.dynamic.cachePages', '已保存 {n} 页', { n: count })
+          : tr('settings.dynamic.cacheOn', '已开启')
+        : tr('settings.dynamic.cacheOff', '已关闭');
       badge.className = `badge ${enabled ? 'ok' : 'warn'}`;
     }
 
@@ -3868,8 +3872,12 @@
     const enabled = items.filter((item) => item.enabled).length;
     const loaded = items.filter((item) => item.loaded).length;
     byId('ext-count').textContent = items.length
-      ? `${items.length} 个（启用 ${enabled} · 已装载 ${loaded}）`
-      : '0 个';
+      ? tr('settings.dynamic.extCount', '{total} 个（启用 {enabled} · 已装载 {loaded}）', {
+          total: items.length,
+          enabled,
+          loaded,
+        })
+      : tr('settings.dynamic.extCountZero', '0 个');
   }
 
   /** 单个扩展卡片（全部用 DOM API 拼装：扩展名称/描述来自外部文件，不进 innerHTML） */
@@ -3896,8 +3904,12 @@
 
     const state = document.createElement('span');
     state.className = `ext-state ${item.loaded ? 'on' : 'off'}`;
-    if (!item.enabled) state.textContent = '已停用';
-    else state.textContent = item.loaded ? '已启用 · 已装载' : '已启用 · 未装载';
+    if (!item.enabled) state.textContent = tr('settings.dynamic.extOff', '已停用');
+    else {
+      state.textContent = item.loaded
+        ? tr('settings.dynamic.extOnLoaded', '已启用 · 已装载')
+        : tr('settings.dynamic.extOnIdle', '已启用 · 未装载');
+    }
 
     const actions = document.createElement('span');
     actions.className = 'ext-actions';
@@ -4051,7 +4063,12 @@
     for (const entry of items) {
       if (Array.isArray(entry.history)) versionCount += entry.history.length;
     }
-    if (countEl) countEl.textContent = `${items.length} 个扩展 · ${versionCount} 个版本`;
+    if (countEl) {
+      countEl.textContent = tr('settings.dynamic.extHistoryCount', '{exts} 个扩展 · {versions} 个版本', {
+        exts: items.length,
+        versions: versionCount,
+      });
+    }
 
     if (!items.length) {
       box.appendChild(hintLine('更新源里没有扩展清单（extensions.json 未配置）。'));
