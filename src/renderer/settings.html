@@ -68,7 +68,7 @@
 <header class="sec-head">
             <h2 data-i18n="settings.title.appearance">外观</h2>
             <p>控制主窗口顶栏显示哪些元素。浏览器级功能入口已统一收进设置中心，顶栏只保留导航、地址栏与设置。</p>
-          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
+          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open" data-i18n="settings.common.expandAll">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close" data-i18n="settings.common.collapseAll">全部收回</button></div></header>
 
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal">
@@ -399,7 +399,7 @@
 <header class="sec-head">
             <h2 data-i18n="settings.title.startup">启动与主页</h2>
             <p>配置新标签页打开什么、浏览器启动时打开哪些页面。地址改动即时保存、新标签立即生效；启动方式改动在下次启动生效。</p>
-          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
+          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open" data-i18n="settings.common.expandAll">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close" data-i18n="settings.common.collapseAll">全部收回</button></div></header>
 
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal" style="--fx-delay: 0s;">
@@ -469,7 +469,7 @@
 <header class="sec-head">
             <h2 data-i18n="settings.title.privacy">隐私与安全</h2>
             <p>隐私模式加固现状、站点授权决策轨迹，以及本机密码与表单记忆。这里只读展示与清理，不改动任何站点数据。</p>
-          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
+          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open" data-i18n="settings.common.expandAll">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close" data-i18n="settings.common.collapseAll">全部收回</button></div></header>
 
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal card-wide" id="privacy-check-card" style="--fx-delay: 0s;">
@@ -951,7 +951,7 @@
 <header class="sec-head">
             <h2 data-i18n="settings.title.downloads">下载</h2>
             <p>下载内容保存位置与下载行为设置。隐私模式下的下载始终被拦截，不在此列。</p>
-          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
+          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open" data-i18n="settings.common.expandAll">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close" data-i18n="settings.common.collapseAll">全部收回</button></div></header>
 
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal" style="--fx-delay: 0s;">
@@ -962,38 +962,38 @@
               <div class="info-body">
                 <div class="set-row">
                   <div class="set-row-main">
-                    <div class="set-row-title">保存位置</div>
-                    <div class="set-row-desc">
+                    <div class="set-row-title" data-i18n="settings.body.downloadDirTitle">保存位置</div>
+                    <div class="set-row-desc" data-i18n="settings.body.downloadDirDesc">
                       普通模式页面触发的下载默认保存到这里；留空时跟随系统下载目录。
                     </div>
                   </div>
                   <div class="set-row-ctl download-dir-ctl">
-                    <input type="text" id="download-dir" class="text-input download-dir-input" placeholder="留空 = 系统下载目录" spellcheck="false" readonly="">
-                    <button type="button" class="btn btn-mini" id="btn-download-pick">选择文件夹</button>
-                    <button type="button" class="btn btn-mini" id="btn-download-open">打开目录</button>
+                    <input type="text" id="download-dir" class="text-input download-dir-input" placeholder="留空 = 系统下载目录" spellcheck="false" readonly="" data-i18n-placeholder="settings.body.downloadDirPlaceholder">
+                    <button type="button" class="btn btn-mini" id="btn-download-pick" data-i18n="settings.common.pickFolder">选择文件夹</button>
+                    <button type="button" class="btn btn-mini" id="btn-download-open" data-i18n="settings.common.openFolder">打开目录</button>
                   </div>
                 </div>
 
                 <div class="set-row">
                   <div class="set-row-main">
-                    <div class="set-row-title">下载前询问保存位置</div>
-                    <div class="set-row-desc">
+                    <div class="set-row-title" data-i18n="settings.body.downloadAskTitle">下载前询问保存位置</div>
+                    <div class="set-row-desc" data-i18n="settings.body.downloadAskDesc">
                       开启后每次下载弹系统对话框确认落点；关闭后按上面设置的目录静默保存（重名自动追加序号）。
                     </div>
                   </div>
                   <div class="set-row-ctl">
                     <label class="set-switch">
                       <input type="checkbox" id="pref-download-ask">
-                      <span>询问</span>
+                      <span data-i18n="settings.body.downloadAskLabel">询问</span>
                     </label>
                   </div>
                 </div>
 
                 <div class="sec-actions">
-                  <button type="button" class="btn btn-primary" id="btn-download-apply">应用</button>
-                  <button type="button" class="btn" id="btn-download-reset">恢复默认</button>
+                  <button type="button" class="btn btn-primary" id="btn-download-apply" data-i18n="settings.common.apply">应用</button>
+                  <button type="button" class="btn" id="btn-download-reset" data-i18n="settings.common.reset">恢复默认</button>
                 </div>
-                <p class="hint" id="download-hint">改动即时保存：后续下载按新设置执行。</p>
+                <p class="hint" id="download-hint" data-i18n="settings.body.downloadHint">改动即时保存：后续下载按新设置执行。</p>
               </div>
             </section>
           <div class="fx-progress" style="--fx-progress: 0.0000;"></div></div>
@@ -1002,11 +1002,11 @@
             <section class="sec-panel" data-sec="extensions">
 <header class="sec-head">
             <h2 data-i18n="settings.title.extensions">扩展插件</h2>
-            <p>
+            <p data-i18n="settings.body.extensionsIntro">
               兼容 Edge / Chrome 扩展（同一套扩展格式，可直接导入已解压目录或 .crx 安装包）。
               扩展只装在普通模式分区：隐私模式下的页面不会被任何扩展读取或改写。
             </p>
-          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
+          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open" data-i18n="settings.common.expandAll">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close" data-i18n="settings.common.collapseAll">全部收回</button></div></header>
 
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal" style="--fx-delay: 0s;">
@@ -1095,7 +1095,7 @@
 <header class="sec-head">
             <h2 data-i18n="settings.title.diagnostics">诊断</h2>
             <p>版本、运行状态与最近的错误记录。遇到打不开、下不了、连不上的情况，先来这里看一眼，或直接导出诊断包发给维护者。</p>
-          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
+          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open" data-i18n="settings.common.expandAll">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close" data-i18n="settings.common.collapseAll">全部收回</button></div></header>
 
           <div class="sec-scroll" data-fx-progress="1">
             <!-- 外壳防护现值（清单 C3）：期望值写在代码里，这里显示这台机器上的实测值 -->
@@ -1184,7 +1184,7 @@
 <header class="sec-head">
             <h2 data-i18n="settings.title.agent">Agent 访问</h2>
             <p>agent 的每一次动作都会过同一条通道：先判权限、再问人、然后留痕、最后执行。这里是留痕的去处，也是刹车。</p>
-          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
+          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open" data-i18n="settings.common.expandAll">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close" data-i18n="settings.common.collapseAll">全部收回</button></div></header>
 
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0s;">
@@ -1505,7 +1505,7 @@
 <header class="sec-head">
             <h2 data-i18n="settings.title.about">关于与更新</h2>
             <p>版本信息与升级包安装。升级为覆盖安装：订阅、偏好、密码库都会保留。</p>
-          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
+          <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open" data-i18n="settings.common.expandAll">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close" data-i18n="settings.common.collapseAll">全部收回</button></div></header>
 
           <div class="sec-scroll" data-fx-progress="1">
             <!-- 使用许可（v1.17.8）：这条边界必须让用户在自己机器上看得到，而不只是躺在仓库某个文件里 -->

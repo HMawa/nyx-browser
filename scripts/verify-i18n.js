@@ -314,7 +314,12 @@ const SETTINGS_HTML_TIGHT = SETTINGS_HTML.replace(/\s+/g, '');
 
 check('设置页骨架带换词标记，且数量与分区数对得上', () => {
   assert.ok(SETTINGS_I18N_KEYS.length >= 20, `data-i18n 只有 ${SETTINGS_I18N_KEYS.length} 个，太少（至少要覆盖导航与分区标题）`);
-  assert.strictEqual(new Set(SETTINGS_I18N_KEYS).size, SETTINGS_I18N_KEYS.length, 'data-i18n 键有重复');
+  // 同一句话可以出现在多张卡上（「全部铺开 / 全部收回」「应用 / 恢复默认」「选择文件夹」这类
+  // 通用按钮每个分区各一份），所以 settings.common.* 允许重复；其余键重复说明标错了地方。
+  const sharedKeys = SETTINGS_I18N_KEYS.filter((key) => key.startsWith('settings.common.'));
+  const uniqueKeys = SETTINGS_I18N_KEYS.filter((key) => !key.startsWith('settings.common.'));
+  assert.strictEqual(new Set(uniqueKeys).size, uniqueKeys.length, '除 settings.common.* 外的 data-i18n 键不许重复');
+  assert.ok(sharedKeys.length >= 8, `通用按钮只标了 ${sharedKeys.length} 处，太少`);
   // 四组 + 十项导航 + 九个分区标题
   for (const group of ['appearance', 'privacy', 'tools', 'about']) {
     assert.ok(SETTINGS_I18N_KEYS.includes(`settings.group.${group}`), `缺分组 settings.group.${group}`);
