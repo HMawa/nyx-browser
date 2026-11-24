@@ -59,6 +59,7 @@
  * 53. scripts/verify-extensions-e2e.js（扩展注入 e2e：MV2/MV3 内容脚本真的注入页面、隐私分区零扩展且页面不被改写、停用后不再注入，7 项；必须由 Electron 二进制执行）
  * 54. scripts/verify-media-collector.js（本页媒体收集：采集脚本只读页面、地址补全与去重、drop 有理由、文件名能落 Windows、种类兜底、排序与截断、筛选与汇总、坏输入兜住、接线三条通道、保存按 URL 绑定落点且只在 done 后算成功、取图前的私网/元数据/重定向安检、预览只在用户点击时取「分」且要求 userInitiated，18 项；纯 Node）
  * 55. scripts/verify-fullshot.js（整页长截图：尺寸上限与截断交代、量不出就拒绝、总量超限按比例缩、文件名与提示、量尺寸脚本只读、主进程先弹框再截且只摘自己挂的调试通道、界面三处接线，11 项；纯 Node）
+ * 56. scripts/verify-page-tools.js（页面环境能力层：默认设置不发任何 CDP 命令、通道晚到仍能把视口下发下去、通道始终不就绪给结论不抛异常且等待有上限、限速与禁用 JS 也算需要 CDP、UA 走原生接口、旧 toolbox 不被钉死、实现顺序约束，27 项；纯 Node）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -443,6 +444,12 @@ const STEPS = [
     label: '整页长截图',
     script: 'verify-fullshot.js',
     items: '11 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: '页面环境能力层',
+    script: 'verify-page-tools.js',
+    items: '27 项',
     timeoutMs: 60000,
   },
 ];

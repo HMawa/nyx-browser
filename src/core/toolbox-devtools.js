@@ -18,6 +18,10 @@
 const CHROME_VER = '126.0.0.0';
 const DESKTOP_TAIL = 'Safari/537.36';
 
+/** 等调试通道就绪的上限与轮询间隔：实测新标签 200–1500ms 就能发命令 */
+const CHANNEL_WAIT_MS = 4000;
+const CHANNEL_POLL_MS = 250;
+
 /**
  * 内置 UA 预设。key 即界面选项值，group 用于界面分组。
  * 「移动版」不等于「伪装成手机」——给的是在线课堂、阅读、短视频这类站点最常见的几个真身。
@@ -678,7 +682,32 @@ class PageTools {
     return preset ? preset.ua : '';
   }
 
-  /** 把粘性设置应用到某个标签（新建标签时也会调用） */
+  /** 当前有没有任何需要 CDP 才能下发的覆盖项（默认设置下没有） */
+  needsEmulation() {
+    const s = this.sticky;
+    return s.devicePreset !== 'off' || s.throttle !== 'off' || s.disabledJs === true;
+  }
+
+  /**
+   * 等调试通道就绪（新标签的通道是异步挂上的）。
+   * @returns {Promise<boolean>} 就绪为 true；超时仍没挂上返回 false
+   */
+  async waitForChannel(wcId, timeoutMs) {
+    // 老的 toolbox 没有 hasChannel 时按「可用」处理，避免把能力层钉死在新接口上
+    if (typeof this.toolbox.hasChannel !== 'function') return true;
+    if (this.toolbox.hasChannel(wcId)) return true;
+    const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, CHANNEL_POLL_MS));
+      if (!this.toolbox.hasChannel(wcId)) continue;
+      return true;
+    }
+    return this.toolbox.hasChannel(wcId);
+  }
+
+  /**
+   * 把粘性设置应用到某个标签（新建标签时也会调用）
+   */
   async applySticky(wc) {
     if (!wc || wc.isDestroyed()) return { ok: true };
     const s = this.sticky;
@@ -690,6 +719,19 @@ class PageTools {
       wc.setUserAgent(ua || '');
     } catch (err) {
       console.warn('[Nyx] UA 应用失败：', err && err.message);
+    }
+
+    // 没有视口 / 限速 / 禁用 JS 要下发时，一条 CDP 命令都不发。
+    // 默认设置下每开一个标签都撞一次通道，日志里就会堆满「视口应用失败」的假故障。
+    if (!this.needsEmulation()) return { ok: true, skipped: 'default' };
+
+    // 通道是异步挂上的：新建标签时这里通常还没挂好，等一会儿而不是撞上去报错。
+    if (!(await this.waitForChannel(wc.id, CHANNEL_WAIT_MS))) {
+      const error = '标签的调试通道一直没就绪（可能被开发者工具占用）';
+      console.warn(
+        `[Nyx] 视口与限速没有应用：${error}。关掉开发者工具后，在工具箱里重新选一次设备或限速即可重试。`,
+      );
+      return { ok: false, error };
     }
 
     // 视口与触摸：走 CDP，失败不阻断（通道可能被 DevTools 占用）

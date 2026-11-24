@@ -571,6 +571,18 @@ class Toolbox {
     return collector.wc.debugger.sendCommand(method, params || {});
   }
 
+  /**
+   * 这个标签现在能不能下发 CDP 命令。
+   *
+   * 通道是异步挂上的：新建标签时 onTabCreated 里就要应用工具箱的视口/限速设置，
+   * 那时通常还没挂好。调用方应当「等到就绪再下发」，而不是撞上去再靠报错刷屏——
+   * 后者会让默认设置下每开一个标签都打一条「视口应用失败」的假故障日志。
+   */
+  hasChannel(wcId) {
+    const collector = this.collectorOf(wcId);
+    return Boolean(collector && collector.attached);
+  }
+
   /* ---------------------------- CDP 事件处理 ---------------------------- */
 
   onCdpMessage(collector, method, params) {
