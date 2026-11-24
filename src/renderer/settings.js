@@ -1840,6 +1840,75 @@
     });
   }
 
+  // 界面语言（i18n-2）：选项由主进程给（备选列表唯一来源是 src/core/i18n.js），
+  // 这里只管画下拉、写偏好、把结果如实说出来。
+  if (byId('pref-language')) {
+    const select = byId('pref-language');
+    let languageState = null;
+
+    const renderLanguage = () => {
+      if (!languageState) return;
+      select.textContent = '';
+      for (const choice of languageState.choices || []) {
+        const option = document.createElement('option');
+        option.value = choice.value;
+        option.textContent = choice.label;
+        select.appendChild(option);
+      }
+      select.value = languageState.resolved.locale;
+      if (byId('lang-state')) byId('lang-state').textContent = languageState.describe || '';
+    };
+
+    const loadLanguage = async () => {
+      if (!window.nyx || typeof window.nyx.languageState !== 'function') {
+        if (byId('lang-hint')) byId('lang-hint').textContent = '这个版本没有语言接口，界面固定简体中文。';
+        return;
+      }
+      const res = await window.nyx.languageState();
+      if (!res || !res.ok) {
+        if (byId('lang-hint')) {
+          byId('lang-hint').textContent = `语言读不出来：${(res && res.error) || '未知原因'}。界面暂时按中文显示。`;
+        }
+        return;
+      }
+      languageState = res;
+      renderLanguage();
+      if (byId('lang-hint')) {
+        byId('lang-hint').textContent =
+          res.resolved.source === 'preference'
+            ? '当前用的是你选的语言。语言偏好只存本机，重启后保持。'
+            : res.resolved.source === 'system'
+              ? '你还没选过，现在跟随系统语言；选一次之后就按你的选择来。'
+              : '系统和偏好里都没有支持的语言，先用简体中文。';
+      }
+    };
+
+    select.addEventListener('change', async (event) => {
+      const value = event.target.value;
+      const previous = languageState && languageState.resolved ? languageState.resolved.locale : '';
+      const res = await window.nyx.setLanguage(value);
+      if (!res || !res.ok) {
+        setStatus(`语言没改成：${(res && res.error) || '未知原因'}`);
+        if (previous) select.value = previous;
+        return;
+      }
+      languageState = res;
+      renderLanguage();
+      setStatus(`界面语言已改为${res.describe || value}（外壳立即生效）`);
+      if (byId('lang-hint')) {
+        byId('lang-hint').textContent = '已按你的选择保存。英文界面正在逐批覆盖，设置页其余分区与主进程提示暂时仍是中文。';
+      }
+    });
+
+    loadLanguage().catch(() => {});
+    if (typeof window.nyx.onLanguageChanged === 'function') {
+      window.nyx.onLanguageChanged((payload) => {
+        languageState = payload;
+        renderLanguage();
+      });
+    }
+  }
+
   // 模式切换动画开关：关掉就是"瞬时切换"，切换逻辑本身完全不变
   if (byId('pref-mode-transition')) {
     byId('pref-mode-transition').addEventListener('change', (event) => {

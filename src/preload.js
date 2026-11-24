@@ -47,6 +47,26 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 界面偏好（顶栏元素显隐等纯外观开关） */
   getUiPrefs: () => ipcRenderer.invoke('nyx:ui:prefs'),
 
+  /**
+   * 界面语言（i18n-2）。
+   *
+   * `languageState()` 回的是「这次该用哪种语言 + 该语言的整包文案 + 备选」，
+   * 语言包由主进程从 src/locales/*.json 读，不在渲染层另存一份——
+   * 两份文案迟早会不一致。
+   */
+  languageState: () => ipcRenderer.invoke('nyx:i18n:state'),
+
+  /** 切语言：主进程校验 + 落盘 + 广播，渲染层只管把结果画出来 */
+  setLanguage: (value) => ipcRenderer.invoke('nyx:i18n:set', { value }),
+
+  /** 订阅语言变化（外壳、设置页都可能需要立即重画） */
+  onLanguageChanged: (handler) => {
+    if (typeof handler !== 'function') return () => {};
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on('nyx:i18n:changed', listener);
+    return () => ipcRenderer.removeListener('nyx:i18n:changed', listener);
+  },
+
   /** 动效档位解析（清单 B2）：同步返回时长/缓动/按压，系统减少动效时自动降级 */
   motionResolve: (payload) => motionCore.resolveMotion(payload || {}),
 

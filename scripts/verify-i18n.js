@@ -212,6 +212,91 @@ check('偏好默认值里 language 与注释都写明了只做两种语言', () 
   assert.match(UI_STORE_SOURCE, /只做简体中文与英文两种/);
 });
 
+/* ------------------- 5. 外壳接线（i18n-2：真的贴到界面上） ------------------- */
+
+const MAIN_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
+const PRELOAD_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload.js'), 'utf8');
+const RENDERER_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'renderer.js'), 'utf8');
+const SHELL_HTML = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+const SETTINGS_HTML = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'settings.html'), 'utf8');
+const SETTINGS_JS = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'settings.js'), 'utf8');
+
+check('主进程：两条语言通道 + 取系统语言 + 变更广播', () => {
+  assert.match(MAIN_SOURCE, /ipcMain\.handle\('nyx:i18n:state'/);
+  assert.match(MAIN_SOURCE, /ipcMain\.handle\('nyx:i18n:set'/);
+  assert.match(MAIN_SOURCE, /app\.getPreferredSystemLanguages\(\)/);
+  // 必须按 webContents 全量广播：设置页是 WebContentsView，按窗口发收不到
+  assert.match(MAIN_SOURCE, /getAllWebContents\(\)/);
+  assert.match(MAIN_SOURCE, /\.send\('nyx:i18n:changed'/);
+  // 不支持的语言必须带中文原因拒绝，不许静默接受
+  assert.match(MAIN_SOURCE, /不支持的语言：/);
+});
+
+check('preload 暴露三个接口，且 onLanguageChanged 能退订', () => {
+  assert.match(PRELOAD_SOURCE, /languageState: \(\) => ipcRenderer\.invoke\('nyx:i18n:state'\)/);
+  assert.match(PRELOAD_SOURCE, /setLanguage: \(value\) => ipcRenderer\.invoke\('nyx:i18n:set'/);
+  assert.match(PRELOAD_SOURCE, /onLanguageChanged: \(handler\)/);
+  assert.match(PRELOAD_SOURCE, /removeListener\('nyx:i18n:changed'/);
+});
+
+check('映射表里的每个键都同时存在于两个语言包', () => {
+  const block = RENDERER_SOURCE.match(/const SHELL_I18N = \[([\s\S]*?)\n\];/);
+  assert.ok(block, '没找到 SHELL_I18N 映射表');
+  const keys = [...block[1].matchAll(/key: '([\w.-]+)'/g)].map((m) => m[1]);
+  assert.ok(keys.length >= 15, `映射表只有 ${keys.length} 条，太少`);
+  for (const locale of i18n.SUPPORTED_LOCALES) {
+    const dict = i18n.dictionaryFor(locale);
+    for (const key of keys) {
+      assert.ok(typeof dict[key] === 'string' && dict[key], `${locale} 缺 ${key}`);
+    }
+  }
+});
+
+check('映射表指向的元素在外壳 HTML 里确实存在', () => {
+  const block = RENDERER_SOURCE.match(/const SHELL_I18N = \[([\s\S]*?)\n\];/);
+  const selectors = [...block[1].matchAll(/selector: '([^']+)'/g)].map((m) => m[1]);
+  assert.ok(selectors.length >= 15, `选择器只有 ${selectors.length} 条`);
+  for (const selector of selectors) {
+    const id = selector.split(/\s+/)[0];
+    assert.ok(SHELL_HTML.includes(`id="${id.slice(1)}"`), `外壳 HTML 里没有 ${id}`);
+  }
+});
+
+check('取词缺失时回原文，不许回空串', () => {
+  assert.match(RENDERER_SOURCE, /function shellText\(key, fallback\)/);
+  assert.match(RENDERER_SOURCE, /return fallback;/);
+  // 每个 text 规则都必须给 fallback（否则缺键时按钮会变空白）
+  assert.doesNotMatch(RENDERER_SOURCE, /shellText\('[\w.-]+'\)/);
+});
+
+check('外壳启动时读语言并订阅变更', () => {
+  assert.match(RENDERER_SOURCE, /function loadShellLanguage\(\)/);
+  // 允许链式写法（window.nyx 换行后 .languageState()），但必须真的走 preload
+  assert.match(RENDERER_SOURCE, /\.languageState\(\)/);
+  assert.match(RENDERER_SOURCE, /window\.nyx\.onLanguageChanged\(/);
+  assert.match(RENDERER_SOURCE, /loadShellLanguage\(\);/);
+});
+
+check('设置页有语言下拉，且选项由主进程给的备选渲染', () => {
+  assert.match(SETTINGS_HTML, /id="pref-language"/);
+  assert.match(SETTINGS_HTML, /id="lang-state"/);
+  assert.match(SETTINGS_JS, /languageState\(\)/);
+  assert.match(SETTINGS_JS, /setLanguage\(value\)/);
+  assert.match(SETTINGS_JS, /for \(const choice of languageState\.choices/);
+  // 失败要回滚下拉，不许把界面停在"看起来改成了"的状态
+  assert.match(SETTINGS_JS, /select\.value = previous/);
+});
+
+check('语言包里的扩展弹窗两条提示键都在（渲染层动态取词）', () => {
+  for (const locale of i18n.SUPPORTED_LOCALES) {
+    const dict = i18n.dictionaryFor(locale);
+    assert.ok(dict['more.popupOpen'], `${locale} 缺 more.popupOpen`);
+    assert.ok(dict['more.popupOptions'], `${locale} 缺 more.popupOptions`);
+  }
+  assert.match(RENDERER_SOURCE, /shellText\('more\.popupOpen'/);
+  assert.doesNotMatch(RENDERER_SOURCE, /small\.textContent = item\.hasPopup \? '打开扩展弹窗'/);
+});
+
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);
 if (failures.length) {
   console.log('\n失败项：');

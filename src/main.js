@@ -56,6 +56,9 @@ const {
   safeStorage,
   // 工具箱「复制」用：写系统剪贴板，比在渲染层调 navigator.clipboard 稳
   clipboard,
+  // 界面语言变更广播：设置页是 WebContentsView（不是独立 BrowserWindow），
+  // 只给 getAllWindows() 发的话它收不到，所以按 webContents 全量发。
+  webContents: electronWebContents,
 } = require('electron');
 
 const sessions = require('./core/sessions');
@@ -68,6 +71,8 @@ const digestAssets = require('./core/digest-assets');
 const fullshot = require('./core/fullshot');
 // 主进程取图的目标地址安检：页面给的地址先过这里，别拿"图省事"换一次内网探测
 const netSafety = require('./core/net-safety');
+// 界面语言：语言包与判定都在纯逻辑模块里，主进程只负责"取系统语言、存偏好、广播"
+const i18n = require('./core/i18n');
 // 设备权限的默认档位：自检里的 D3 要看"普通模式默认放行了什么"
 const { baselineFor } = require('./core/permissions');
 const { PrivacyHardening } = require('./core/privacy-hardening');
@@ -7869,6 +7874,77 @@ function registerSettingsIpc() {
     if (runtime.tabManager) pushState(runtime.tabManager.snapshot());
 
     return { ok: true, ui: result.ui || currentUiPrefs() };
+  });
+
+  /* ---------------- 界面语言（i18n-2） ---------------- */
+
+  /**
+   * 这次该用哪种语言。
+   *
+   * 「偏好」是用户显式选择（ui-store 的 language 键），「系统语言」由这里从
+   * app.getPreferredSystemLanguages() 取——i18n 模块本身不读系统、不读文件，
+   * 这样判定逻辑能在纯 Node 里被断言覆盖。来源（preference/system/default）
+   * 一并回给界面，便于设置页如实显示「你现在看到的是哪种语言、为什么」。
+   */
+  function shellLanguagePayload() {
+    let preference = i18n.DEFAULT_LOCALE;
+    if (runtime.uiStore) {
+      // 注意：ui-store 的 get() 不带参数，返回整份偏好（带参数只会静默返回对象，
+      // 第一版就是这么"看起来取到了、其实一直是缺省语言"的）。
+      const prefs = runtime.uiStore.get();
+      if (prefs && typeof prefs.language === 'string' && prefs.language) preference = prefs.language;
+    }
+
+    const resolved = i18n.resolveLocale(preference, app.getPreferredSystemLanguages());
+    return {
+      ok: true,
+      preference,
+      resolved: { locale: resolved.locale, source: resolved.source },
+      describe: i18n.describeLocale(resolved.locale),
+      choices: i18n.localeChoices(),
+      dict: i18n.dictionaryFor(resolved.locale),
+    };
+  }
+
+  /**
+   * 语言变了要通知所有页面：外壳、设置页（WebContentsView）、工具箱窗口都可能显示文案。
+   *
+   * 用 webContents.getAllWebContents() 而不是 BrowserWindow.getAllWindows()：
+   * 标签页里的设置页不是独立窗口，只发窗口会漏掉它。
+   */
+  function broadcastLanguage(payload) {
+    for (const contents of electronWebContents.getAllWebContents()) {
+      if (!contents || contents.isDestroyed()) continue;
+      try {
+        contents.send('nyx:i18n:changed', payload);
+      } catch {
+        /* 单个页面发不出去不影响其它页面，下面的返回值仍是真实状态 */
+      }
+    }
+  }
+
+  ipcMain.handle('nyx:i18n:state', () => shellLanguagePayload());
+
+  ipcMain.handle('nyx:i18n:set', (_event, payload) => {
+    if (!runtime.uiStore) return { ok: false, error: '界面偏好存储未就绪' };
+
+    const value = payload && payload.value;
+    if (!i18n.isSupportedLocale(value)) {
+      return {
+        ok: false,
+        error: `不支持的语言：${String(value || '（空）')}。现在只有简体中文与英文两种。`,
+      };
+    }
+
+    const result = runtime.uiStore.set('language', value);
+    if (!result || result.ok === false) {
+      return { ok: false, error: (result && result.error) || '语言没能保存' };
+    }
+
+    const state = shellLanguagePayload();
+    broadcastLanguage(state);
+    diagnostics.info('UI_LANGUAGE_CHANGED', `界面语言切到 ${value}`, { locale: state.resolved.locale });
+    return state;
   });
 
   /**

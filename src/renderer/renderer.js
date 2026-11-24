@@ -1233,6 +1233,96 @@ function loadNetIdentityShell() {
   }
 }
 
+/* ---------------- 界面语言（i18n-2） ---------------- */
+
+/**
+ * 外壳上这些文案跟着语言走。
+ *
+ * 每条都是「元素 + 属性/文本 + 键」三件套，键必须同时存在于两个语言包
+ * （scripts/verify-i18n.js 会从这份源码里把键抠出来逐个比对，缺一条就红）。
+ * 只列外壳能立即生效的部分：工具栏、更多菜单、标签栏。设置页各分区与
+ * 主进程对话框按批次另外接，今天这里改了它们也不会变。
+ */
+const SHELL_I18N = [
+  { selector: '#btn-back', attr: 'title', key: 'toolbar.back' },
+  { selector: '#btn-forward', attr: 'title', key: 'toolbar.forward' },
+  { selector: '#btn-reload', attr: 'title', key: 'toolbar.reload' },
+  { selector: '#btn-bookmark', attr: 'title', key: 'toolbar.bookmark' },
+  { selector: '#btn-more', attr: 'title', key: 'toolbar.moreTitle' },
+  { selector: '#btn-toolbox', attr: 'title', key: 'toolbar.toolboxTitle' },
+  { selector: '#address', attr: 'placeholder', key: 'toolbar.addressPlaceholder' },
+  { selector: '#tabs', attr: 'aria-label', key: 'tab.list' },
+  { selector: '#more-label', text: true, key: 'toolbar.more' },
+  { selector: '#toolbox-label', text: true, key: 'toolbar.toolbox' },
+  { selector: '#more-screenshot strong', text: true, key: 'more.screenshot' },
+  { selector: '#more-screenshot-hint', text: true, key: 'more.screenshotHint' },
+  { selector: '#more-fullshot strong', text: true, key: 'more.fullshot' },
+  { selector: '#more-fullshot-hint', text: true, key: 'more.fullshotHint' },
+  { selector: '#more-digest strong', text: true, key: 'more.digest' },
+  { selector: '#more-digest-hint', text: true, key: 'more.digestHint' },
+  { selector: '#more-extensions strong', text: true, key: 'more.extensions' },
+  { selector: '#more-extensions small', text: true, key: 'more.extensionsHint' },
+  { selector: '#more-proxy strong', text: true, key: 'more.network' },
+  { selector: '#more-proxy small', text: true, key: 'more.networkHint' },
+];
+
+/** 当前语言包；拿不到就当空表，所有取词走原文兜底 */
+let shellDict = null;
+
+/**
+ * 取一条外壳文案。
+ *
+ * 语言包里没有这一条就返回 fallback（界面上的中文原文），
+ * **不回空串**——空白按钮比中文按钮更难排查。
+ */
+function shellText(key, fallback) {
+  if (shellDict && typeof shellDict[key] === 'string' && shellDict[key]) return shellDict[key];
+  return fallback;
+}
+
+/**
+ * 把语言包贴到外壳上。
+ *
+ * 注意 `#more-proxy` 这两条是「网络接入」换词层的属地：这里先按语言写成
+ * 代理中心 / Proxy center，之后 net-identity 的换词只会改中文词，英文原样留着。
+ */
+function applyShellLanguage(payload) {
+  const next = payload && payload.dict;
+  shellDict = next && typeof next === 'object' ? next : null;
+
+  for (const rule of SHELL_I18N) {
+    const el = document.querySelector(rule.selector);
+    if (!el) continue;
+    const value = shellDict && shellDict[rule.key];
+    if (typeof value !== 'string' || !value) continue;
+    if (rule.text) el.textContent = value;
+    else el.setAttribute(rule.attr, value);
+  }
+
+  // 文案长短会变（英文普遍更长），更多菜单的高度要重新量
+  if (els.moreMenu && !els.moreMenu.hidden) applyShellExtra(moreMenuHeight());
+}
+
+/**
+ * 启动时读一次语言。
+ *
+ * 失败不阻塞界面：保持 HTML 里的中文原文，并在控制台留一句原因——
+ * 语言读不到属于「可降级」，不该把窗口弄白。
+ */
+function loadShellLanguage() {
+  if (!window.nyx || typeof window.nyx.languageState !== 'function') return;
+  window.nyx
+    .languageState()
+    .then((payload) => applyShellLanguage(payload))
+    .catch((err) => {
+      console.warn('[Nyx] 界面语言读取失败，先按中文显示：', err && err.message ? err.message : err);
+    });
+
+  if (typeof window.nyx.onLanguageChanged === 'function') {
+    window.nyx.onLanguageChanged((payload) => applyShellLanguage(payload));
+  }
+}
+
 /* ---------------- 初始化 ---------------- */
 
 window.nyx.onState(applyState);
@@ -1240,6 +1330,7 @@ window.nyx.onNotice(showNotice);
 // 先读「横幅看过没」，再拉状态：否则首次进隐私模式会先闪一下横幅又被收回去
 loadPrivacyBannerPref();
 loadNetIdentityShell();
+loadShellLanguage();
 window.nyx.getState().then(applyState);
 
 /* ---------------- 下载中心（清单 A1） ---------------- */
@@ -1949,7 +2040,9 @@ async function renderMoreExtensions() {
     const strong = document.createElement('strong');
     strong.textContent = item.title || item.name || '扩展';
     const small = document.createElement('small');
-    small.textContent = item.hasPopup ? '打开扩展弹窗' : '没有弹窗，打开选项页';
+    small.textContent = item.hasPopup
+      ? shellText('more.popupOpen', '打开扩展弹窗')
+      : shellText('more.popupOptions', '没有弹窗，打开选项页');
     text.append(strong, small);
 
     btn.append(icon, text);

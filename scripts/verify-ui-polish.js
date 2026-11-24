@@ -4542,6 +4542,76 @@ async function main() {
       } catch (err) {
         check('接入外壳端到端检查未中断', false, err && err.message);
       }
+
+      /* ---------- 界面语言切换（i18n-2） ---------- */
+
+      /**
+       * 真切一次语言，看外壳有没有变脸。
+       *
+       * 走真实 IPC（`window.nyx.setLanguage`）而不是直接改数组：主进程要校验、
+       * 落盘、再广播。**页面里不做长轮询**——设置页可能是后台标签，定时器会被
+       * 节流到秒级，40 次轮询能把 CDP 拖过 60 秒（第一版就是这么红的）。
+       * 下拉控件本身绑定什么，由 verify-i18n 的静态断言负责。
+       */
+      try {
+        const languageFlow = await settings.eval(`(async () => {
+          const select = document.getElementById('pref-language');
+          const before = select ? { value: select.value, options: select.options.length } : null;
+          const res = await window.nyx.setLanguage('en-US');
+          const badge = document.getElementById('lang-state');
+          return {
+            before,
+            ok: !!(res && res.ok),
+            describe: (res && res.describe) || '',
+            locale: (res && res.resolved && res.resolved.locale) || '',
+            badge: badge ? badge.textContent.trim() : '',
+          };
+        })()`);
+
+        await sleep(600);
+        const englishShell = await shell.eval(`(() => ({
+          back: document.getElementById('btn-back').title,
+          screenshot: (document.querySelector('#more-screenshot strong') || {}).textContent || '',
+          placeholder: document.getElementById('address').placeholder,
+        }))()`);
+
+        const restoreFlow = await settings.eval(`(async () => {
+          const res = await window.nyx.setLanguage('zh-CN');
+          const select = document.getElementById('pref-language');
+          const badge = document.getElementById('lang-state');
+          return {
+            ok: !!(res && res.ok),
+            locale: (res && res.resolved && res.resolved.locale) || '',
+            select: select ? select.value : '',
+            badge: badge ? badge.textContent.trim() : '',
+          };
+        })()`);
+
+        await sleep(600);
+        const chineseShell = await shell.eval(`(() => ({
+          back: document.getElementById('btn-back').title,
+          screenshot: (document.querySelector('#more-screenshot strong') || {}).textContent || '',
+        }))()`);
+
+        check(
+          '界面语言可切换：切英文后外壳立即变、设置页徽标同步、切回中文能还原（i18n-2）',
+          languageFlow.ok &&
+            languageFlow.locale === 'en-US' &&
+            /English/.test(languageFlow.describe) &&
+            /English/.test(languageFlow.badge) &&
+            englishShell.back === 'Back' &&
+            englishShell.screenshot === 'Page screenshot' &&
+            restoreFlow.ok &&
+            restoreFlow.locale === 'zh-CN' &&
+            restoreFlow.select === 'zh-CN' &&
+            /简体中文/.test(restoreFlow.badge) &&
+            chineseShell.back === '后退' &&
+            chineseShell.screenshot === '页面截图',
+          JSON.stringify({ languageFlow, englishShell, restoreFlow, chineseShell }),
+        );
+      } catch (err) {
+        check('界面语言切换端到端检查未中断', false, err && err.message);
+      }
     }
 
     if (settings) {
