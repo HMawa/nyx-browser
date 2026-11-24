@@ -386,10 +386,14 @@ check('设置页按语言包贴字：缺键保留中文原文，换词豁免子�
 check('设置页只取 settings.* 命名空间的键，外壳的键不许混进来', () => {
   const foreign = SETTINGS_I18N_KEYS.filter((key) => !key.startsWith('settings.'));
   assert.deepStrictEqual(foreign, [], `设置页用了非 settings.* 的键：${foreign.join('、')}`);
-  // 反过来：settings.* 的键必须在设置页里真的被用到，否则就是死键
+  // 反过来：settings.* 的键必须在设置页里真的被用到，否则就是死键。
+  // 「用到」有两种：HTML 的 data-i18n* 标记（静态句子），或脚本里的 tr('键', …)（动态句子）。
+  // 只查前者会把 tabSleepOff / tabSleepMinutes 这类动态句子的键误判成死键。
   const dict = i18n.dictionaryFor('zh-CN');
+  const scriptKeys = [...SETTINGS_JS.matchAll(/'(settings\.[a-zA-Z0-9_.]+)'/g)].map((m) => m[1]);
+  const usedKeys = new Set([...SETTINGS_I18N_KEYS, ...scriptKeys]);
   const orphans = Object.keys(dict).filter(
-    (key) => key.startsWith('settings.') && !SETTINGS_I18N_KEYS.includes(key),
+    (key) => key.startsWith('settings.') && !usedKeys.has(key),
   );
   assert.deepStrictEqual(orphans, [], `语言包里有设置页没用的死键：${orphans.join('、')}`);
 });
@@ -419,6 +423,42 @@ check('属性型文案（title / placeholder）在两边都齐，且中文与页
       assert.notStrictEqual(zh[key], en[key], `${key} 中英文取值相同`);
     }
   }
+});
+
+check('占位符：带数字的句子用 {n} 模板，两种语言都渲染，且漏传变量时保留占位符而不是吞掉', () => {
+  // 中英语序不同（「30 分钟」/「30 minutes」），所以这类句子不能拼死中文，
+  // 必须走模板 + 变量。这里直接调 i18n.translate 验行为，不依赖界面。
+  const zh = i18n.dictionaryFor('zh-CN');
+  const en = i18n.dictionaryFor('en-US');
+  for (const key of ['settings.body.tabSleepMinutes']) {
+    assert.ok(zh[key].includes('{n}'), `zh-CN 的 ${key} 少了 {n} 占位符`);
+    assert.ok(en[key].includes('{n}'), `en-US 的 ${key} 少了 {n} 占位符`);
+    assert.strictEqual(i18n.translate('zh-CN', key, { n: 30 }).text, '30 分钟');
+    assert.strictEqual(i18n.translate('en-US', key, { n: 30 }).text, '30 minutes');
+    // 漏传变量时必须原样留 `{n}`：宁可让人看见没填的坑，也不许静默变成空串。
+    assert.strictEqual(i18n.translate('en-US', key, {}).text, '{n} minutes');
+  }
+  // 不带占位符的短句也要两边都有，否则切英文时这一格会留在中文。
+  for (const key of ['settings.body.tabSleepOff', 'settings.body.tabSleepNever']) {
+    assert.strictEqual(typeof zh[key], 'string', `zh-CN 缺 ${key}`);
+    assert.strictEqual(typeof en[key], 'string', `en-US 缺 ${key}`);
+    assert.notStrictEqual(zh[key], en[key], `${key} 中英文一样，等于没翻`);
+  }
+});
+
+check('设置页动态句子走 tr()，脚本里不许再拼死中文（拿标签休眠当样板）', () => {
+  // tr() 的定义与「语言包存在哪个变量里」是这批的约定，缺了就等于动态句子翻不了。
+  assert.match(SETTINGS_JS, /let settingsDict = null;/);
+  assert.match(SETTINGS_JS, /const tr = \(key, fallback, vars\) => \{/);
+  assert.match(SETTINGS_JS, /settingsDict = dict;/);
+  // 标签休眠的状态徽标与候选文字必须走 tr()，否则切英文后这一格仍是中文。
+  assert.match(SETTINGS_JS, /tr\('settings\.body\.tabSleepOff', '已关闭'\)/);
+  assert.match(SETTINGS_JS, /tr\('settings\.body\.tabSleepMinutes', '\{n\} 分钟', \{ n: minutes \}\)/);
+  assert.match(SETTINGS_JS, /tr\('settings\.body\.tabSleepNever', '不自动休眠'\)/);
+  assert.match(SETTINGS_JS, /tr\('settings\.body\.tabSleepMinutes', '\{n\} 分钟', \{ n: value \}\)/);
+  // 反例守卫：这两句原来就是拼死的，谁改回去谁红。
+  assert.doesNotMatch(SETTINGS_JS, /`\$\{minutes\} 分钟`/);
+  assert.doesNotMatch(SETTINGS_JS, /`\$\{value\} 分钟`/);
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);

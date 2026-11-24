@@ -10,6 +10,26 @@
  * 用 IIFE 包裹，避免与 proxy-center.js 的顶层标识符相互覆盖。
  */
 (function () {
+  /**
+   * 当前语言包。`applySettingsLanguage()` 每次贴字时更新它。
+   *
+   * 静态句子靠 HTML 上的 data-i18n 标记贴，动态句子（带数字、带状态的）没法用标记，
+   * 只能由脚本拼。中英语序不同（「已关闭」/「Off」、「30 分钟」/「30 minutes」），
+   * 所以这类句子一律走 tr()：语言包里有模板就用模板 + 变量，没有就回落到调用处给的
+   * 中文兜底。**不许在脚本里直接拼死中文**，否则切到英文界面时这些句子会单独留在中文。
+   */
+  let settingsDict = null;
+  const TR_PLACEHOLDER = /\{([a-zA-Z][\w.-]*)\}/g;
+
+  const tr = (key, fallback, vars) => {
+    const dict = settingsDict || {};
+    const template = typeof dict[key] === 'string' && dict[key] ? dict[key] : '';
+    const text = template || fallback || '';
+    if (!vars || typeof vars !== 'object') return text;
+    return text.replace(TR_PLACEHOLDER, (whole, name) => (
+      Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole
+    ));
+  };
   const SEC_LABELS = {
     appearance: '外观',
     // 「主题与显示」这一页一直打不开就是这个原因：面板和导航项都在，但这里漏了它，
@@ -1851,6 +1871,7 @@
     // 换词层（net-terms）自己的豁免子树不碰，否则「订阅地址」这类会被翻掉。
     const applySettingsLanguage = (dict) => {
       if (!dict) return 0;
+      settingsDict = dict;
       let changed = 0;
       for (const node of document.querySelectorAll('[data-i18n]')) {
         if (node.closest('[data-net-keep]')) continue;
@@ -3290,7 +3311,7 @@
 
     const minutes = Number(tabSleepState.minutes);
     const off = minutes === 0;
-    badge.textContent = off ? '已关闭' : `${minutes} 分钟`;
+    badge.textContent = off ? tr('settings.body.tabSleepOff', '已关闭') : tr('settings.body.tabSleepMinutes', '{n} 分钟', { n: minutes });
     badge.className = `badge ${off ? 'warn' : 'ok'}`;
 
     // 候选按钮按 payload 给的候选来渲染，选中项与真实值一致（自定义值不选中任何一项）
@@ -3306,7 +3327,9 @@
       input.checked = value === minutes;
       const span = document.createElement('span');
       const strong = document.createElement('strong');
-      strong.textContent = value === 0 ? '不自动休眠' : `${value} 分钟`;
+      strong.textContent = value === 0
+        ? tr('settings.body.tabSleepNever', '不自动休眠')
+        : tr('settings.body.tabSleepMinutes', '{n} 分钟', { n: value });
       span.appendChild(strong);
       label.appendChild(input);
       label.appendChild(span);
