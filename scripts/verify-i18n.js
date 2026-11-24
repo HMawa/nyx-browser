@@ -1,0 +1,220 @@
+'use strict';
+
+/**
+ * i18n 骨架回归（纯 Node，不启动 Electron）。
+ *
+ * 覆盖四件事：
+ * 1. 语言标识归一与选择顺序（偏好 → 系统 → 缺省）；
+ * 2. 文案取值与占位符（缺键必须可见，不许静默变空）；
+ * 3. 两个语言包的键集合必须对齐、英文包里不许混中文；
+ * 4. 偏好接线（`ui-store` 里真有 language 这个键与枚举）。
+ */
+
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const i18n = require('../src/core/i18n');
+const { UI_PREF_DEFAULTS, UI_PREF_ENUMS } = require('../src/core/ui-store');
+
+const LOCALE_DIR = path.join(__dirname, '..', 'src', 'locales');
+const I18N_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'i18n.js'), 'utf8');
+const UI_STORE_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ui-store.js'), 'utf8');
+
+const CJK = /[\u4e00-\u9fff]/;
+const ALLOWED_NAMESPACES = ['app', 'toolbar', 'tab', 'more', 'start', 'status', 'common'];
+
+let passed = 0;
+const failures = [];
+
+function check(label, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`  ✔ ${label}`);
+  } catch (error) {
+    failures.push({ label, message: error.message });
+    console.log(`  ✘ ${label}\n      ${error.message}`);
+  }
+}
+
+console.log('i18n 骨架回归');
+
+/* ------------------------- 1. 语言标识与选择顺序 ------------------------- */
+
+check('支持的语言固定是简体中文与英文，缺省简体中文', () => {
+  assert.deepStrictEqual([...i18n.SUPPORTED_LOCALES], ['zh-CN', 'en-US']);
+  assert.strictEqual(i18n.DEFAULT_LOCALE, 'zh-CN');
+});
+
+check('语言标识归一：中文各种写法都认', () => {
+  for (const raw of ['zh', 'zh-CN', 'zh_CN', 'zh-Hans-CN', 'zh-hans-cn', 'ZH-cn']) {
+    assert.strictEqual(i18n.normalizeLocale(raw), 'zh-CN', `应该认出 ${raw}`);
+  }
+});
+
+check('语言标识归一：英文各种写法都认，带权重与备选也能取到第一个', () => {
+  for (const raw of ['en', 'en-US', 'en_GB', 'en-Latn-US', 'en-US,en;q=0.9']) {
+    assert.strictEqual(i18n.normalizeLocale(raw), 'en-US', `应该认出 ${raw}`);
+  }
+});
+
+check('认不出的语言返回空串（空串 = 没明确偏好，不等于不支持）', () => {
+  for (const raw of ['ja-JP', 'fr', 'de-DE', '', '   ', null, undefined, 42, {}, []]) {
+    assert.strictEqual(i18n.normalizeLocale(raw), '', `不该认出 ${String(raw)}`);
+  }
+  assert.strictEqual(i18n.isSupportedLocale('ja-JP'), false);
+  assert.strictEqual(i18n.isSupportedLocale('en-US'), true);
+  assert.strictEqual(i18n.isSupportedLocale('zh-CN'), true);
+});
+
+check('选择顺序：用户选择优先于系统语言', () => {
+  const picked = i18n.resolveLocale('en-US', ['zh-CN', 'en-US']);
+  assert.strictEqual(picked.locale, 'en-US');
+  assert.strictEqual(picked.source, 'preference');
+});
+
+check('选择顺序：没有用户选择时看系统语言，第一个认得为准', () => {
+  const picked = i18n.resolveLocale('', ['ja-JP', 'en-GB', 'zh-CN']);
+  assert.strictEqual(picked.locale, 'en-US');
+  assert.strictEqual(picked.source, 'system');
+});
+
+check('选择顺序：系统语言也不认得时回缺省，并如实说来源是 default', () => {
+  const picked = i18n.resolveLocale('', ['ja-JP', 'fr-FR']);
+  assert.strictEqual(picked.locale, 'zh-CN');
+  assert.strictEqual(picked.source, 'default');
+  const broken = i18n.resolveLocale(undefined, undefined);
+  assert.strictEqual(broken.locale, 'zh-CN');
+  assert.strictEqual(broken.source, 'default');
+});
+
+/* --------------------------- 2. 文案取值与格式化 --------------------------- */
+
+check('占位符替换：认得 {name}、同一个占位符出现多次都换', () => {
+  assert.strictEqual(i18n.formatMessage('{n} 张 / 共 {n} 张', { n: 3 }), '3 张 / 共 3 张');
+  assert.strictEqual(i18n.formatMessage('你好，{who}', { who: 'world' }), '你好，world');
+});
+
+check('占位符替换：没给的名字原样留在文案里，不许静默变空', () => {
+  assert.strictEqual(i18n.formatMessage('共 {count} 项', {}), '共 {count} 项');
+  assert.strictEqual(i18n.formatMessage('共 {count} 项', { count: null }), '共 {count} 项');
+  assert.strictEqual(i18n.formatMessage('共 {count} 项', null), '共 {count} 项');
+  assert.strictEqual(i18n.formatMessage('', {}), '');
+  assert.strictEqual(i18n.formatMessage(undefined, {}), '');
+});
+
+check('取文案：两种语言各自命中，且都做了占位符替换', () => {
+  const zh = i18n.translate('zh-CN', 'toolbar.more');
+  const en = i18n.translate('en-US', 'toolbar.more');
+  assert.strictEqual(zh.ok, true);
+  assert.strictEqual(en.ok, true);
+  assert.strictEqual(zh.text, '更多');
+  assert.strictEqual(en.text, 'More');
+  assert.strictEqual(zh.missing, false);
+  assert.strictEqual(en.missing, false);
+});
+
+check('取文案：缺键必须可见（ok:false、text 是键名），不许回空串', () => {
+  const missing = i18n.translate('en-US', 'no.such.key');
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.missing, true);
+  assert.strictEqual(missing.text, 'no.such.key');
+});
+
+check('取文案：不认识的语种回简体中文，并标出 fallback', () => {
+  const fallback = i18n.translate('ja-JP', 'toolbar.more');
+  assert.strictEqual(fallback.ok, true);
+  assert.strictEqual(fallback.text, '更多');
+  assert.strictEqual(fallback.locale, 'zh-CN');
+  assert.strictEqual(fallback.fallback, false);
+});
+
+/* ------------------------- 3. 语言包文件本身的约束 ------------------------- */
+
+check('两个语言包的键集合完全对齐（缺哪个键就点名）', () => {
+  const diff = i18n.compareDictionaries();
+  assert.deepStrictEqual(diff.missing['zh-CN'], [], `简体中文缺键：${diff.missing['zh-CN'].join(', ')}`);
+  assert.deepStrictEqual(diff.missing['en-US'], [], `英文缺键：${diff.missing['en-US'].join(', ')}`);
+  assert.deepStrictEqual(diff.extra['zh-CN'], [], `简体中文独有的键：${diff.extra['zh-CN'].join(', ')}`);
+  assert.deepStrictEqual(diff.extra['en-US'], [], `英文独有的键：${diff.extra['en-US'].join(', ')}`);
+});
+
+check('英文语言包里不许出现中文', () => {
+  const dict = i18n.dictionaryFor('en-US');
+  const bad = Object.entries(dict).filter(([, value]) => CJK.test(String(value)));
+  assert.deepStrictEqual(bad.map(([key]) => key), []);
+});
+
+check('文案不许是空串，也不许出现 undefined / null 字样', () => {
+  for (const locale of i18n.SUPPORTED_LOCALES) {
+    const dict = i18n.dictionaryFor(locale);
+    for (const [key, value] of Object.entries(dict)) {
+      assert.strictEqual(typeof value, 'string', `${locale} 的 ${key} 必须是字符串`);
+      assert.notStrictEqual(value.trim(), '', `${locale} 的 ${key} 是空串`);
+      assert.doesNotMatch(value, /\bundefined\b|\bnull\b/, `${locale} 的 ${key} 里混进了 undefined/null`);
+    }
+  }
+});
+
+check('键名都落在允许的命名空间里', () => {
+  const dict = i18n.dictionaryFor('zh-CN');
+  const bad = Object.keys(dict).filter((key) => !ALLOWED_NAMESPACES.includes(key.split('.')[0]));
+  assert.deepStrictEqual(bad, []);
+});
+
+check('语言包是 UTF-8 无 BOM 的合法 JSON', () => {
+  for (const name of ['zh-CN.json', 'en-US.json']) {
+    const raw = fs.readFileSync(path.join(LOCALE_DIR, name));
+    assert.notStrictEqual(raw[0], 0xef, `${name} 带了 BOM`);
+    const text = raw.toString('utf8');
+    assert.ok(!text.includes('\ufffd'), `${name} 解码出错（有替换字符）`);
+    assert.doesNotThrow(() => JSON.parse(text), `${name} 不是合法 JSON`);
+  }
+});
+
+check('设置页的两项语言名给出中文名（简体中文 / English）', () => {
+  const choices = i18n.localeChoices();
+  assert.deepStrictEqual(choices, [
+    { value: 'zh-CN', label: '简体中文' },
+    { value: 'en-US', label: 'English' },
+  ]);
+  assert.strictEqual(i18n.describeLocale('en-US'), 'English（en-US）');
+  assert.strictEqual(i18n.describeLocale('ja-JP'), '简体中文（zh-CN）');
+});
+
+/* ---------------------------- 4. 偏好与静态约束 ---------------------------- */
+
+check('偏好里真有 language 这个键，默认简体中文', () => {
+  assert.strictEqual(UI_PREF_DEFAULTS.language, 'zh-CN');
+  assert.deepStrictEqual(UI_PREF_ENUMS.language, ['zh-CN', 'en-US']);
+});
+
+check('偏好的合法取值与 i18n 支持的语言一一对应', () => {
+  assert.deepStrictEqual([...UI_PREF_ENUMS.language], [...i18n.SUPPORTED_LOCALES]);
+});
+
+check('默认语言取到的就是简体中文那份（回归守卫）', () => {
+  const dict = i18n.dictionaryFor(undefined);
+  for (const [key, value] of Object.entries(i18n.dictionaryFor('zh-CN'))) {
+    assert.strictEqual(dict[key], value, `${key} 在缺省语言下不一致`);
+  }
+});
+
+check('i18n 不读文件系统、不联网、不碰 Electron', () => {
+  assert.doesNotMatch(I18N_SOURCE, /require\(['"]node:fs['"]\)|require\(['"]fs['"]\)/);
+  assert.doesNotMatch(I18N_SOURCE, /\bfetch\(|https?:\/\//);
+  assert.doesNotMatch(I18N_SOURCE, /require\(['"]electron['"]\)/);
+});
+
+check('偏好默认值里 language 与注释都写明了只做两种语言', () => {
+  assert.match(UI_STORE_SOURCE, /language: 'zh-CN'/);
+  assert.match(UI_STORE_SOURCE, /只做简体中文与英文两种/);
+});
+
+console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);
+if (failures.length) {
+  console.log('\n失败项：');
+  for (const failure of failures) console.log(`  - ${failure.label}: ${failure.message}`);
+  process.exitCode = 1;
+}

@@ -149,6 +149,16 @@ const UI_PREF_DEFAULTS = {
    * 空串 = 还没算过（正常只会出现在首次启动那一小段时间里）。
    */
   netIdentityResolved: '',
+
+  /**
+   * 界面语言（i18n 骨架，用户 2026-11-24 决定只做简体中文与英文两种）。
+   *
+   * 默认写死 'zh-CN' 而不是「跟随系统」：界面语言换成英文对老用户是一次可见的变化，
+   * 只能由用户自己点，不能因为系统区域设置是 en-US 就悄悄变脸。
+   * 取值与 `src/core/i18n.js` 的 SUPPORTED_LOCALES 一一对应；认不出的值在
+   * resolveLocale 里落回简体中文，不抛错、也不写回偏好（保持用户原选择）。
+   */
+  language: 'zh-CN',
 };
 
 /** 枚举型偏好的合法取值（键 → 允许值）。
@@ -167,6 +177,8 @@ const UI_PREF_ENUMS = {
   netIdentity: ['auto', 'campus', 'enterprise', 'custom'],
   /** auto 的解析结果；空串表示尚未解析 */
   netIdentityResolved: ['', 'campus', 'enterprise', 'custom'],
+  /** 界面语言（i18n）：只这两种，缺省简体中文 */
+  language: ['zh-CN', 'en-US'],
 };
 
 class UiStore {

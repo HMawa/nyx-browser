@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把五十七个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把五十八个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -457,6 +457,12 @@ const STEPS = [
     label: '扩展工具栏入口',
     script: 'verify-extensions-toolbar.js',
     items: '16 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: '界面语言骨架',
+    script: 'verify-i18n.js',
+    items: '23 项',
     timeoutMs: 60000,
   },
 ];
