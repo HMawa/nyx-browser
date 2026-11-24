@@ -4575,6 +4575,25 @@ async function main() {
           placeholder: document.getElementById('address').placeholder,
         }))()`);
 
+        /**
+         * 英文句子普遍比中文长 30–50%，卡片最容易横向溢出的就是这时候。
+         * 这里只量「有没有横向溢出」，不评价好不好看（好不好看要人眼看）。
+         */
+        const englishLayout = await settings.eval(`(() => {
+          const doc = document.documentElement;
+          const cards = Array.from(document.querySelectorAll('.info-card'));
+          const overflowing = cards
+            .filter((card) => card.scrollWidth > card.clientWidth + 1)
+            .map((card) => (card.querySelector('h3') || {}).textContent || '（无标题）');
+          const select = document.getElementById('pref-language');
+          return {
+            docOverflow: doc.scrollWidth - doc.clientWidth,
+            cards: cards.length,
+            overflowing,
+            selectFits: !select || select.scrollWidth <= select.clientWidth + 1,
+          };
+        })()`);
+
         const restoreFlow = await settings.eval(`(async () => {
           const res = await window.nyx.setLanguage('zh-CN');
           const select = document.getElementById('pref-language');
@@ -4608,6 +4627,12 @@ async function main() {
             chineseShell.back === '后退' &&
             chineseShell.screenshot === '页面截图',
           JSON.stringify({ languageFlow, englishShell, restoreFlow, chineseShell }),
+        );
+
+        check(
+          '切成英文后设置页没有横向溢出（英文句子更长，卡片不能撑破）（i18n-4f）',
+          englishLayout.docOverflow <= 1 && englishLayout.overflowing.length === 0 && englishLayout.selectFits === true,
+          JSON.stringify(englishLayout),
         );
       } catch (err) {
         check('界面语言切换端到端检查未中断', false, err && err.message);

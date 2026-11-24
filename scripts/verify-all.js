@@ -5,7 +5,7 @@
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
- *  2. scripts/verify-ui-polish.js（界面体验，144 项；含接入外壳的声明豁免与 custom 逐字还原、界面语言切换）
+ *  2. scripts/verify-ui-polish.js（界面体验，145 项；含接入外壳的声明豁免与 custom 逐字还原、界面语言切换与英文横向溢出）
  *  3. scripts/verify-link-guard.js（出站链路守卫，14 项；纯 Node，不启动 Electron）
  *  4. scripts/verify-downloads.js（下载链路，16 项；纯 Node，不启动 Electron）
  *  5. scripts/verify-gpu-policy.js（图形性能策略，15 项；含「硬件信息 IPC 不会挂死」五条；纯 Node，不启动 Electron）
@@ -118,7 +118,7 @@ const STEPS = [
   {
     label: '界面体验回归',
     script: 'verify-ui-polish.js',
-    items: '144 项',
+    items: '145 项',
     timeoutMs: 360000,
   },
   {
