@@ -299,7 +299,16 @@ check('语言包里的扩展弹窗两条提示键都在（渲染层动态取词�
 
 /* --------------------- 设置页骨架（i18n-3） --------------------- */
 
-const SETTINGS_I18N_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n="([^"]+)"/g), (m) => m[1]);
+// 文本型：data-i18n="key" → 贴 textContent
+const SETTINGS_TEXT_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n="([^"]+)"/g), (m) => m[1]);
+// 属性型：data-i18n-title / data-i18n-placeholder="key" → 贴 title / placeholder
+const SETTINGS_ATTR_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n-(title|placeholder)="([^"]+)"/g), (m) => m[2]);
+// 死键检测与命名空间检测要连属性型一起算，否则属性型键会被当成"没人用"
+const SETTINGS_I18N_KEYS = [...SETTINGS_TEXT_KEYS, ...SETTINGS_ATTR_KEYS];
+// 页面被折行排版，比对中文兜底字前先把连续空白压成一个空格
+const SETTINGS_HTML_FLAT = SETTINGS_HTML.replace(/\s+/g, ' ');
+// 中文句子可能被 HTML 折成两行，比对时报文里的空白一律不算数
+const SETTINGS_HTML_TIGHT = SETTINGS_HTML.replace(/\s+/g, '');
 
 check('设置页骨架带换词标记，且数量与分区数对得上', () => {
   assert.ok(SETTINGS_I18N_KEYS.length >= 20, `data-i18n 只有 ${SETTINGS_I18N_KEYS.length} 个，太少（至少要覆盖导航与分区标题）`);
@@ -347,16 +356,17 @@ check('设置页每一个卡片标题都带换词标记（漏一个就是漏一�
 check('设置页用到的每个键在两个语言包里都有，且中文包与页面兜底字逐字一致', () => {
   const zh = i18n.dictionaryFor('zh-CN');
   const en = i18n.dictionaryFor('en-US');
-  for (const key of SETTINGS_I18N_KEYS) {
+  for (const key of SETTINGS_TEXT_KEYS) {
     for (const [locale, dict] of [['zh-CN', zh], ['en-US', en]]) {
       assert.strictEqual(typeof dict[key], 'string', `${locale} 缺 ${key}`);
       assert.ok(dict[key].trim().length > 0, `${locale} 的 ${key} 是空串`);
     }
     // 中英文同值等于没翻
     assert.notStrictEqual(zh[key], en[key], `${key} 中英文取值相同`);
-    // 中文包与 HTML 里的兜底字必须一致：否则「切到英文再切回来」会与初次进入时的字不同
+    // 中文包与 HTML 里的兜底字必须一致：否则「切到英文再切回来」会与初次进入时的字不同。
+    // 空白不参与比对（HTML 是折行写的），文字本身必须逐字一致。
     assert.ok(
-      SETTINGS_HTML.includes(`>${zh[key]}<`),
+      SETTINGS_HTML_TIGHT.includes(`>${zh[key].replace(/\s+/g, '')}<`),
       `${key} 的中文取值「${zh[key]}」在 settings.html 里找不到逐字一致的兜底文本`,
     );
   }
@@ -382,6 +392,33 @@ check('设置页只取 settings.* 命名空间的键，外壳的键不许混进�
     (key) => key.startsWith('settings.') && !SETTINGS_I18N_KEYS.includes(key),
   );
   assert.deepStrictEqual(orphans, [], `语言包里有设置页没用的死键：${orphans.join('、')}`);
+});
+
+check('属性型文案（title / placeholder）在两边都齐，且中文与页面属性逐字一致', () => {
+  // 属性型没法用「>取值<」比对，单独按属性名取值比对：
+  // 中文包与 HTML 里的 title="…" / placeholder="…" 必须一字不差，
+  // 否则切英文再切回来，鼠标悬停提示会与刚进页面时不同。
+  const zh = i18n.dictionaryFor('zh-CN');
+  const en = i18n.dictionaryFor('en-US');
+  assert.ok(SETTINGS_ATTR_KEYS.length >= 4, `属性型文案只找到 ${SETTINGS_ATTR_KEYS.length} 处，太少`);
+  for (const [attr, pattern, group] of [
+    ['title', /title="([^"]*)"[^>]*data-i18n-title="([^"]+)"/g, 2],
+    ['title', /data-i18n-title="([^"]+)"[^>]*title="([^"]*)"/g, 1],
+    ['placeholder', /placeholder="([^"]*)"[^>]*data-i18n-placeholder="([^"]+)"/g, 2],
+    ['placeholder', /data-i18n-placeholder="([^"]+)"[^>]*placeholder="([^"]*)"/g, 1],
+  ]) {
+    const keyGroup = group === 1 ? 1 : 2;
+    const textGroup = group === 1 ? 2 : 1;
+    for (const match of SETTINGS_HTML.matchAll(pattern)) {
+      const key = match[keyGroup];
+      const original = match[textGroup];
+      for (const [locale, dict] of [['zh-CN', zh], ['en-US', en]]) {
+        assert.strictEqual(typeof dict[key], 'string', `${locale} 缺属性型键 ${key}`);
+      }
+      assert.strictEqual(zh[key], original, `${key} 的中文取值与页面 ${attr}="${original}" 不一致`);
+      assert.notStrictEqual(zh[key], en[key], `${key} 中英文取值相同`);
+    }
+  }
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);

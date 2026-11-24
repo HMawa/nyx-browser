@@ -1861,6 +1861,19 @@
           changed += 1;
         }
       }
+      // 属性型文案（卡片头的 title、输入框的 placeholder）：
+      // 中文原文留在 HTML 里当兜底，缺键时保持原样。
+      for (const [attr, selector] of [['title', '[data-i18n-title]'], ['placeholder', '[data-i18n-placeholder]']]) {
+        for (const node of document.querySelectorAll(selector)) {
+          if (node.closest('[data-net-keep]')) continue;
+          const key = node.getAttribute(`data-i18n-${attr}`);
+          const value = key ? dict[key] : '';
+          if (typeof value === 'string' && value && node.getAttribute(attr) !== value) {
+            node.setAttribute(attr, value);
+            changed += 1;
+          }
+        }
+      }
       return changed;
     };
     window.nyxApplySettingsLanguage = applySettingsLanguage;
