@@ -3762,6 +3762,46 @@
       failed.className = 'ext-error';
       failed.textContent = `装载失败：${item.lastError}`;
       row.appendChild(failed);
+
+      // E1-3：原文照留，另给一句中文结论（用户看结论，作者看原文）
+      if (item.lastErrorHint) {
+        const hint = document.createElement('p');
+        hint.className = 'ext-error-hint';
+        hint.textContent = item.lastErrorHint;
+        row.appendChild(hint);
+      }
+    }
+
+    // E1-3：权限分组。只解释「它被允许了什么」，不改能力评级
+    const groups = Array.isArray(caps.permissionGroups) ? caps.permissionGroups : [];
+    if (groups.length) {
+      const box = document.createElement('div');
+      box.className = 'ext-perms';
+
+      const title = document.createElement('p');
+      title.className = 'ext-perms-title';
+      title.textContent = `它要求 ${caps.permissionCount || 0} 项权限（按用途分组）：`;
+      box.appendChild(title);
+
+      const list = document.createElement('ul');
+      list.className = 'ext-perm-list';
+      for (const group of groups) {
+        const li = document.createElement('li');
+        li.className = group.sensitive ? 'ext-perm is-sensitive' : 'ext-perm';
+
+        const label = document.createElement('span');
+        label.className = 'ext-perm-label';
+        label.textContent = group.label;
+
+        const detail = document.createElement('span');
+        detail.className = 'ext-perm-detail';
+        detail.textContent = `${(group.items || []).join('、')}｜${group.note || ''}`;
+
+        li.append(label, detail);
+        list.appendChild(li);
+      }
+      box.appendChild(list);
+      row.appendChild(box);
     }
 
     const warnings = Array.isArray(caps.warnings) ? caps.warnings : [];

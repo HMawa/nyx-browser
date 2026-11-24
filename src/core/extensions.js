@@ -63,6 +63,135 @@ const NETWORK_BLOCK_PERMS = [
 ];
 
 /**
+ * 权限分组（E1-3）：把 manifest 里那串英文权限名，按「你被允许了什么」分成四组。
+ *
+ * 为什么要分组：`storage`、`cookies`、`webRequest` 在界面上并排成一行，
+ * 用户看不出哪一条是在读自己的登录状态、哪一条只是在页面里改样式。
+ * 分组只做**解释**，不改能力判定（能力判定仍在 `collectCapabilities()` 的 level 上）。
+ */
+const PERMISSION_GROUPS = [
+  {
+    key: 'network',
+    label: '拦截网络请求',
+    note: '本内核未实现网络拦截，这一组里的能力装上也不会生效。',
+    match: (perm) => NETWORK_BLOCK_PERMS.includes(perm),
+  },
+  {
+    key: 'page',
+    label: '读写网页内容',
+    note: '能在你打开的页面里读文字、改样式、点按钮。',
+    match: (perm) =>
+      ['scripting', 'activeTab', 'tabs', 'webNavigation', 'contentSettings', 'declarativeContent'].includes(perm),
+  },
+  {
+    key: 'data',
+    label: '读写浏览器数据',
+    note: '能碰到书签、历史、下载记录、Cookie 这类与你有关的数据。',
+    match: (perm) =>
+      [
+        'storage',
+        'unlimitedStorage',
+        'bookmarks',
+        'history',
+        'downloads',
+        'cookies',
+        'topSites',
+        'sessions',
+        'browsingData',
+      ].includes(perm),
+  },
+  {
+    key: 'local',
+    label: '与本机程序通信',
+    note: '要跟电脑上别的程序对接，本内核不支持或受限。',
+    match: (perm) => ['nativeMessaging', 'debugger', 'management', 'privacy', 'identity'].includes(perm),
+  },
+];
+
+/** 这组权限里哪些是"敏感数据"（用于界面上加一句提醒，不做拦截） */
+const SENSITIVE_DATA_PERMS = ['bookmarks', 'history', 'downloads', 'cookies', 'topSites', 'sessions', 'browsingData'];
+
+/**
+ * 把权限列表分组成中文说明。
+ *
+ * - 站点范围（形如 `<all_urls>` 或含 `://` 的匹配式）归到「读写网页内容」，显示成「网站范围：…」；
+ * - 认不出来的权限名进「其它」组，**照样列出来**（不隐藏 = 用户能看到全部要求）；
+ * - 空列表返回空数组（界面据此不画这一块）。
+ * @param {string[]} permissions
+ * @returns {Array<{key: string, label: string, note: string, items: string[], sensitive: boolean}>}
+ */
+function describePermissions(permissions) {
+  const list = (Array.isArray(permissions) ? permissions : []).map((perm) => String(perm || '')).filter(Boolean);
+  if (!list.length) return [];
+
+  const buckets = new Map();
+  const push = (group, item) => {
+    if (!buckets.has(group.key)) {
+      buckets.set(group.key, { ...group, items: [], sensitive: false });
+    }
+    buckets.get(group.key).items.push(item);
+  };
+
+  for (const perm of list) {
+    if (/:\/\//.test(perm) || perm === '<all_urls>') {
+      // 站点范围单独说清楚，别混在英文权限名里
+      push(PERMISSION_GROUPS[1], `网站范围：${perm}`);
+      continue;
+    }
+    const hit = PERMISSION_GROUPS.find((group) => group.match(perm));
+    if (hit) {
+      push(hit, perm);
+    } else {
+      if (!buckets.has('other')) {
+        buckets.set('other', {
+          key: 'other',
+          label: '其它权限',
+          note: '这些权限名本内核没有专门处理，效果取决于扩展自己的实现。',
+          items: [],
+          sensitive: false,
+        });
+      }
+      buckets.get('other').items.push(perm);
+    }
+  }
+
+  const order = ['network', 'page', 'data', 'local', 'other'];
+  return order
+    .filter((key) => buckets.has(key))
+    .map((key) => {
+      const group = buckets.get(key);
+      if (key === 'data') {
+        group.sensitive = group.items.some((item) => SENSITIVE_DATA_PERMS.includes(item));
+      }
+      return group;
+    });
+}
+
+/**
+ * 把内核报的装载失败原文，翻成一句用户能看懂的话（原文照样保留并显示）。
+ *
+ * 只做归类，不改原文、不吞原文——扩展作者要看原文，用户要看结论。
+ * @param {string} message
+ */
+function explainLoadError(message) {
+  const text = String(message || '').trim();
+  if (!text) return '';
+  if (/manifest/i.test(text) && /(invalid|missing|required|parse|json)/i.test(text)) {
+    return '清单文件有问题：缺必填字段或格式不对，需要扩展作者修一版。';
+  }
+  if (/(service\s*worker|background)/i.test(text) && /(fail|error|not\s*supported)/i.test(text)) {
+    return '后台脚本没能起来：本内核对 MV3 后台支持有限，依赖后台常驻的功能会缺。';
+  }
+  if (/(already\s*loaded|duplicate)/i.test(text)) {
+    return '同名扩展已经在装载中：先停用或删除旧的那一条再试。';
+  }
+  if (/(not\s*supported|unsupported|not\s*allowed|permission)/i.test(text)) {
+    return '本内核不支持清单里要求的某项能力，相关功能不会生效。';
+  }
+  return '装载失败，原文见上；把这段原文交给扩展作者能定位问题。';
+}
+
+/**
  * 把任意扩展名整理成可用作目录名的短标识。
  * @param {string} name
  */
@@ -429,6 +558,9 @@ function collectCapabilities(manifest, manifestVersion) {
     hasAction,
     networkBlocked,
     permissions: permissions.slice(0, 40),
+    // E1-3：权限按「被允许了什么」分组成中文，界面直接照着列
+    permissionGroups: describePermissions(permissions),
+    permissionCount: permissions.length,
     warnings,
   };
 }
@@ -577,6 +709,8 @@ class ExtensionManager {
       addedAt: item.addedAt,
       updatedAt: item.updatedAt,
       lastError: item.lastError,
+      // E1-3：原文照留，另给一句中文结论（界面上两行都显示）
+      lastErrorHint: item.lastError ? explainLoadError(item.lastError) : '',
       mode: 'normal',
     }));
   }
@@ -877,4 +1011,6 @@ module.exports = {
   describeAction,
   safeRelativePath,
   pickIconPath,
+  describePermissions,
+  explainLoadError,
 };

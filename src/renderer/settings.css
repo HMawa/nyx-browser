@@ -1644,6 +1644,65 @@
   color: var(--danger-soft);
 }
 
+/* E1-3：失败原因的中文结论（原文在上面一行，这里只给"这意味着什么"） */
+.ext-error-hint {
+  margin: 0;
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+/* E1-3：权限分组（每组一行：中文标题 + 原始权限名 + 一句话说明） */
+.ext-perms {
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--bg-input) 40%, transparent);
+}
+
+.ext-perms-title {
+  margin: 0 0 4px;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-dim);
+}
+
+.ext-perm-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ext-perm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.5;
+}
+
+.ext-perm-label {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.ext-perm.is-sensitive .ext-perm-label {
+  color: var(--danger-soft);
+}
+
+.ext-perm-detail {
+  flex: 1 1 220px;
+  color: var(--text-dim);
+  word-break: break-all;
+}
+
 .ext-warn {
   margin: 0;
   padding-left: 18px;

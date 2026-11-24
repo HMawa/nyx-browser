@@ -15,6 +15,8 @@ const {
   unzipBuffer,
   readManifest,
   collectCapabilities,
+  describePermissions,
+  explainLoadError,
 } = require(path.join(__dirname, '..', 'src/core/extensions.js'));
 
 const root = path.join(os.tmpdir(), `nyx-ext-verify-${Date.now()}`);
@@ -405,6 +407,94 @@ function createFakeSession() {
     assert.strictEqual(fs.readFileSync(path.join(corruptRoot, 'extensions.json'), 'utf8'), '{ this is not json');
     const persisted = manager3.persist();
     assert.strictEqual(persisted, false, '损坏状态下不应覆盖原文件');
+  });
+
+  /* ---------- 用例 7：权限分组与失败原因说明（E1-3） ---------- */
+  console.log('\n[5] 权限分组与装载失败说明（E1-3）');
+
+  check('权限按用途分成中文组，认不出的进「其它」而不是丢掉', () => {
+    const groups = describePermissions([
+      'webRequest',
+      'storage',
+      'cookies',
+      'scripting',
+      'https://*.example.com/*',
+      'weirdThing',
+    ]);
+    const byKey = new Map(groups.map((group) => [group.key, group]));
+    assert.deepStrictEqual(
+      groups.map((group) => group.key),
+      ['network', 'page', 'data', 'other'],
+      '组顺序应为 网络 → 网页 → 数据 → 其它',
+    );
+    assert.deepStrictEqual(byKey.get('network').items, ['webRequest']);
+    assert.ok(byKey.get('page').items.includes('scripting'), 'scripting 应归到网页内容');
+    assert.ok(
+      byKey.get('page').items.some((item) => item.startsWith('网站范围：')),
+      '含 :// 的匹配式要说成「网站范围」，不能混在英文权限名里',
+    );
+    assert.ok(byKey.get('data').items.includes('cookies'));
+    assert.deepStrictEqual(byKey.get('other').items, ['weirdThing'], '认不出的权限必须列出来');
+    assert.ok(byKey.get('network').note.includes('未实现'), '网络组要说明本内核不实现');
+  });
+
+  check('权限分组标出敏感数据组；空权限列表返回空数组', () => {
+    const data = describePermissions(['storage', 'history']).find((group) => group.key === 'data');
+    assert.strictEqual(data.sensitive, true, 'history 属敏感数据，data 组要标记');
+    const benign = describePermissions(['storage']).find((group) => group.key === 'data');
+    assert.strictEqual(benign.sensitive, false, '只有 storage 不算敏感');
+    assert.deepStrictEqual(describePermissions([]), [], '空列表不该造出空壳分组');
+  });
+
+  check('capabilities 带上分组与总数（界面直接照着画）', () => {
+    const caps = collectCapabilities(
+      { manifest_version: 2, name: 'x', version: '1', permissions: ['storage', 'webRequest'], content_scripts: [{}] },
+      2,
+    );
+    assert.ok(Array.isArray(caps.permissionGroups) && caps.permissionGroups.length === 2);
+    assert.strictEqual(caps.permissionCount, 2);
+  });
+
+  check('装载失败原文被翻成中文结论，且不吞原文', () => {
+    assert.ok(explainLoadError('Manifest file is invalid.').includes('清单文件'));
+    assert.ok(explainLoadError('Service worker registration failed').includes('后台'));
+    assert.ok(explainLoadError('Extension is already loaded').includes('同名扩展'));
+    assert.ok(explainLoadError('permission not allowed').includes('不支持'));
+    assert.ok(explainLoadError('某个没见过的错').includes('原文'), '兜底话术要指回原文');
+    assert.strictEqual(explainLoadError(''), '', '没有原文就没有结论');
+  });
+
+  await checkAsync('清单里带 lastError 时，list() 同时给原文与中文结论', async () => {
+    const root4 = path.join(root, 'state-lasterror');
+    fs.mkdirSync(root4, { recursive: true });
+    fs.writeFileSync(
+      path.join(root4, 'extensions.json'),
+      JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: 'broken',
+            name: '坏扩展',
+            version: '1.0',
+            description: '',
+            manifestVersion: 3,
+            source: 'dir',
+            dir: path.join(root4, 'store', 'broken'),
+            enabled: true,
+            capabilities: {},
+            addedAt: Date.now(),
+            updatedAt: Date.now(),
+            lastError: 'Manifest file is invalid.',
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const manager4 = new ExtensionManager({ stateDir: root4, getSession: () => null, log: () => {} });
+    manager4.init();
+    const row = manager4.list()[0];
+    assert.strictEqual(row.lastError, 'Manifest file is invalid.', '原文必须原样保留（给扩展作者）');
+    assert.ok(row.lastErrorHint.includes('清单文件'), '同时要有给用户看的中文结论');
   });
 
   console.log(`\n结果：${passed} 项通过，${failures.length} 项失败`);
