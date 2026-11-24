@@ -211,5 +211,6 @@
   "common.copy": "复制",
   "common.close": "关闭",
   "common.cancel": "取消",
-  "common.save": "保存"
+  "common.save": "保存",
+  "settings.networkFollowDefault": "跟随默认"
 }

@@ -936,6 +936,15 @@
    * 这里用两个 Map（不用 WeakMap：切回时要能遍历）记录原值，custom 时先卸观察器再还原。
    * 每次还原后清空，所以容量上限就是这一个分区的文本节点数，不会随运行时间涨。
    */
+  /**
+   * 这一区当前该用哪门语言的词（'zh-CN' / 'en-US'）。
+   * 语言是外层、身份是里层：切语言时必须**把身份那层重铺一遍**，否则会出现
+   * 「英文标题 + 中文接入词」这种半新半旧的界面。
+   */
+  let netShellLocale = 'zh-CN';
+  /** 上次铺词用的身份：换了档要先还原再重铺（否则 English 会被当成"原文"记下来） */
+  let netShellIdentity = '';
+
   const netShellTextOriginals = new Map();
   const netShellAttrOriginals = new Map();
 
@@ -961,7 +970,13 @@
   function sweepNetShellText(identity) {
     const panel = panelOf('network');
     const shellize = window.nyx && window.nyx.netShellizeText;
-    if (!panel || typeof shellize !== 'function' || !['campus', 'enterprise'].includes(identity)) return;
+    /**
+     * custom 档也要扫：换词层在 custom 下列文原样返回，但**整句翻译跟语言走**——
+     * 英文界面里 custom 的空态也得是英文（"No subscriptions yet…"），只是不换词。
+     */
+    const translateOnly = netShellLocale === 'en-US';
+    if (!panel || typeof shellize !== 'function') return;
+    if (!['campus', 'enterprise'].includes(identity) && !translateOnly) return;
     netShellSweeping = true;
     try {
       const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT, {
@@ -977,7 +992,7 @@
       const nodes = [];
       while (walker.nextNode()) nodes.push(walker.currentNode);
       for (const node of nodes) {
-        const next = shellize(node.nodeValue, identity);
+        const next = shellize(node.nodeValue, identity, netShellLocale);
         if (next === node.nodeValue) continue;
         if (!netShellTextOriginals.has(node)) netShellTextOriginals.set(node, node.nodeValue);
         node.nodeValue = next;
@@ -987,7 +1002,7 @@
         for (const name of NET_SHELL_ATTRS) {
           const value = el.getAttribute(name);
           if (!value) continue;
-          const next = shellize(value, identity);
+          const next = shellize(value, identity, netShellLocale);
           if (next === value) continue;
           if (!netShellAttrOriginals.has(el)) netShellAttrOriginals.set(el, {});
           const record = netShellAttrOriginals.get(el);
@@ -1000,7 +1015,10 @@
     }
   }
 
-  /** 只在校园 / 单位两档挂 Observer：状态推送、节点表重绘之后自动补一遍换词；切回 custom 立刻摘掉并还原 */
+  /**
+   * 挂 Observer：校园 / 单位两档要换词，英文下的 custom 也要翻整句，
+   * 所以「要盯着」= 有换词，或界面是英文；真正缩回中文后 custom 就摘掉并还原。
+   */
   function watchNetShellText(identity) {
     if (netShellObserver) {
       netShellObserver.disconnect();
@@ -1011,7 +1029,8 @@
       netShellSweepTimer = 0;
     }
     const panel = panelOf('network');
-    if (!['campus', 'enterprise'].includes(identity)) {
+    const needsWatch = ['campus', 'enterprise'].includes(identity) || netShellLocale === 'en-US';
+    if (!needsWatch) {
       // 先还原再走人：静态标签由 data-net-term 铺回旧词，动态句子靠这里还原
       restoreNetShellText();
       return;
@@ -1031,6 +1050,17 @@
   function applyNetIdentity(payload) {
     if (!payload || payload.ok === false || !payload.terms) return;
     const terms = payload.terms;
+    // 语言变了就先把上一门语言留下的换词还原掉，再按新语言重铺——
+    // 否则 map 里记的"原文"是上一门语言的句子，还原时会把中文写回英文界面。
+    const nextLocale = payload.locale === 'en-US' ? 'en-US' : 'zh-CN';
+    const identityChanged = netShellIdentity !== payload.identity;
+    if (nextLocale !== netShellLocale || identityChanged) {
+      // 换档也要先还原：campus 扫过的空态记在 map 里，直接按 custom 重扫会拿英文去查表，
+      // 结果是「切到自定义了，空态还写着接入配置」。
+      restoreNetShellText();
+      netShellLocale = nextLocale;
+      netShellIdentity = payload.identity;
+    }
     netIdentityState = payload;
 
     // 分区名跟着身份走：导航项、状态条、滚动记忆的键都读 SEC_LABELS
@@ -1063,17 +1093,25 @@
         const auto = document.createElement('option');
         auto.value = 'auto';
         select.appendChild(auto);
-        for (const opt of payload.options || []) {
-          const node = document.createElement('option');
+      }
+      // 选项按当前语言重铺（语言切换后 label 会变），不重建 select 本身
+      const wanted = new Map((payload.options || []).map((opt) => [opt.id, opt]));
+      for (const opt of payload.options || []) {
+        let node = select.querySelector(`option[value="${opt.id}"]`);
+        if (!node) {
+          node = document.createElement('option');
           node.value = opt.id;
-          node.textContent = opt.label;
-          node.title = opt.note || '';
           select.appendChild(node);
         }
+        node.textContent = opt.label;
+        node.title = opt.note || '';
+      }
+      for (const node of Array.from(select.querySelectorAll('option'))) {
+        if (node.value !== 'auto' && !wanted.has(node.value)) node.remove();
       }
       // 「跟随默认」这一项必须带出当前解析结果，否则用户不知道自动选了哪一档
       const auto = select.querySelector('option[value="auto"]');
-      if (auto) auto.textContent = `跟随默认（当前：${payload.label}）`;
+      if (auto) auto.textContent = `${tr('settings.networkFollowDefault', '跟随默认')}（${payload.label}）`;
       select.value = payload.saved === 'auto' ? 'auto' : payload.identity;
     }
 
@@ -2008,6 +2046,9 @@
       window.nyx.onLanguageChanged((payload) => {
         languageState = payload;
         renderLanguage();
+        // 语言是外层、身份是里层：切了语言必须把网络分区那一层按新语言重铺一遍，
+        // 否则会出现「英文标题 + 中文接入词」的半新半旧界面。
+        loadNetIdentity().catch(() => {});
       });
     }
   }

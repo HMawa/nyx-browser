@@ -98,13 +98,13 @@ contextBridge.exposeInMainWorld('nyx', {
   setNetIdentity: (identity) => ipcRenderer.invoke('nyx:net:identity-set', { identity }),
 
   /** 同步取某档的全部词条（不落盘、不走 IPC；界面渲染前先用它铺字） */
-  netTermsFor: (identity) => netTermsCore.termsFor(identity),
+  netTermsFor: (identity, locale) => netTermsCore.termsFor(identity, locale),
 
   /** 三档选择器的选项（label + note），与主进程共用一份表 */
-  netIdentityOptions: () => netTermsCore.describeIdentities(),
+  netIdentityOptions: (locale) => netTermsCore.describeIdentities(locale),
 
   /** 把一句动态文案换成外壳叫法（custom 原样返回）；设置页扫动态句子时同步调用 */
-  netShellizeText: (text, identity) => netTermsCore.shellize(text, identity),
+  netShellizeText: (text, identity, locale) => netTermsCore.shellize(text, identity, locale),
 
   /** 接入方式改过之后，主进程会通知外壳重扫一遍文本（返回取消订阅函数） */
   onNetIdentityChanged: (handler) => {

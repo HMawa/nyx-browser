@@ -364,7 +364,8 @@ check('25. 渲染层现有文案全量换词后零残留（含空态、状态条
 });
 
 check('26. 动态文案接上线：preload 同步接口 + 设置页扫描 + Observer 跳日志区 + custom 摘掉并还原', () => {
-  assert.ok(/netShellizeText: \(text, identity\) => netTermsCore\.shellize\(text, identity\)/.test(preloadJs), 'preload 缺 netShellizeText');
+  // 三个同步接口都可选带语言：不传就是中文（向后兼容），传 'en-US' 就出英文词
+  assert.ok(/netShellizeText: \(text, identity, locale\) => netTermsCore\.shellize\(text, identity, locale\)/.test(preloadJs), 'preload 缺 netShellizeText');
   assert.ok(/function sweepNetShellText/.test(settingsJs), '设置页缺动态文案扫描');
   assert.ok(/function watchNetShellText/.test(settingsJs), '设置页缺 Observer 安装');
   assert.ok(/watchNetShellText\(payload\.identity\)/.test(settingsJs), '铺身份时没接动态文案扫描');
@@ -437,6 +438,63 @@ check('29. 单位档是同一张表的第二个标签，不是第三张表（词
   // 说明里必须写清「照谁的说明填」，否则用户不知道该问谁
   assert.ok(/学校/.test(netTerms.IDENTITY_NOTES.campus), '校园档说明要点名学校网络中心');
   assert.ok(/单位/.test(netTerms.IDENTITY_NOTES.enterprise), '单位档说明要点名单位网络管理员');
+});
+
+check('30. 英文词表齐全：三档 × 词条键全非空、与中文键集合一致、不许混中文', () => {
+  // 语言是外层、身份是里层的用词——所以身份词表必须两种语言各有一份。
+  // 谁只加了中文那一份，切英文时这一区就会整片中文，这里拦住。
+  const zhKeys = netTerms.TERM_KEYS.slice().sort();
+  for (const identity of netTerms.IDENTITIES) {
+    const terms = netTerms.termsFor(identity, 'en-US');
+    assert.deepStrictEqual(Object.keys(terms).sort(), zhKeys, `${identity} 的英文键集合与中文不一致`);
+    for (const key of netTerms.TERM_KEYS) {
+      assert.ok(typeof terms[key] === 'string' && terms[key].trim(), `${identity}.${key} 英文为空`);
+      assert.doesNotMatch(terms[key], /[\u4e00-\u9fa5]/, `${identity}.${key} 英文里混进中文：${terms[key]}`);
+    }
+  }
+  assert.deepStrictEqual(netTerms.assertCoverage('en-US'), [], '英文本自检有问题');
+  assert.deepStrictEqual(netTerms.assertCoverage(), [], '中文本自检被改坏了');
+});
+
+check('31. 校园 / 单位两档在英文下也不出现 proxy 一类旧词，custom 的英文就是普通代理词', () => {
+  for (const identity of ['campus', 'enterprise']) {
+    const terms = netTerms.termsFor(identity, 'en-US');
+    for (const key of netTerms.TERM_KEYS) {
+      for (const word of netTerms.LEGACY_WORDS_EN) {
+        assert.ok(!terms[key].includes(word), `${identity}.${key} 英文残留旧术语「${word}」：${terms[key]}`);
+      }
+    }
+  }
+  // custom 那一档的英文必须还是普通代理词，否则"切回自定义 = 回到旧版"这条口径在英文下断掉
+  const custom = netTerms.termsFor('custom', 'en-US');
+  assert.strictEqual(custom.sectionLabel, 'Network & proxy');
+  assert.strictEqual(custom.subscriptionTitle, 'Subscription');
+  assert.strictEqual(custom.nodeTerm, 'Node');
+});
+
+check('32. 英文动态句换词：整句换成英文外壳词、custom 原样、脏语言回落中文、幂等', () => {
+  const converted = netTerms.shellize('Start proxy — Subscription unreachable', 'campus', 'en-US');
+  assert.strictEqual(converted, 'Connect access channel — Access config unreachable');
+  assert.strictEqual(netTerms.shellize(converted, 'campus', 'en-US'), converted, '英文换词必须幂等');
+  assert.strictEqual(netTerms.shellize('Start proxy', 'custom', 'en-US'), 'Start proxy', 'custom 的英文一个字都不许换');
+  // 脏语言值不许让界面白屏：按中文处理，而不是抛错
+  assert.strictEqual(netTerms.normalizeLocale('en'), 'zh-CN');
+  assert.strictEqual(netTerms.normalizeLocale(undefined), 'zh-CN');
+  assert.strictEqual(netTerms.shellize('启动代理', 'campus', 'zh-CN'), '连接接入通道');
+});
+
+check('33. 身份选择器的英文三档：名称与说明都翻译、不许混中文、档位顺序不变', () => {
+  const list = netTerms.describeIdentities('en-US');
+  assert.deepStrictEqual(list.map((item) => item.id), ['campus', 'enterprise', 'custom']);
+  for (const item of list) {
+    assert.doesNotMatch(item.label, /[\u4e00-\u9fa5]/, `${item.id} 的英文名混中文`);
+    assert.doesNotMatch(item.note, /[\u4e00-\u9fa5]/, `${item.id} 的英文说明混中文`);
+  }
+  assert.notStrictEqual(list[0].note, list[1].note, '校园与单位两档的英文说明必须不同');
+  // 事实陈述与范围说明也要有英文版，否则英文界面上这两句话会整段中文
+  assert.doesNotMatch(netTerms.SHELL_STATEMENT_EN, /[\u4e00-\u9fa5]/);
+  assert.doesNotMatch(netTerms.IDENTITY_SCOPE_NOTE_EN, /[\u4e00-\u9fa5]/);
+  assert.match(netTerms.SHELL_STATEMENT_EN, /proxy/i, '合规声明要说明这是通用代理工具');
 });
 
 const failed = checks.filter((item) => !item.pass);

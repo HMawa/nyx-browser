@@ -4539,6 +4539,84 @@ async function main() {
           !!auto && auto.switched === true && auto.select === 'auto',
           JSON.stringify(auto),
         );
+
+        /**
+         * 换词 × 换语言（i18n-5，2026-11-24 定的优先级）：
+         * 语言是外层、身份是里层。切到英文后校园/单位那两档**不许露出 proxy 一类旧词**
+         * （合规要求不随语言变），切回中文要逐字还原，custom 在两种语言下都不换词。
+         */
+        const bilingual = await settings.eval(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const nav = document.querySelector('.nav-item[data-sec="network"]');
+          if (nav) nav.click();
+          const grab = () => ({
+            head: (document.querySelector('h2[data-net-term="subscriptionTitle"]') || {}).textContent || '',
+            empty: (document.getElementById('sub-list') || {}).textContent || '',
+            statement: (document.getElementById('net-identity-statement') || {}).textContent || '',
+            options: Array.from(document.querySelectorAll('#net-identity-select option')).map((o) => o.textContent),
+          });
+          const pickIdentity = async (value) => {
+            const el = document.getElementById('net-identity-select');
+            if (!el) return false;
+            el.value = value;
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            await sleep(700);
+            return el.value === value;
+          };
+          await pickIdentity('campus');
+          await sleep(400);
+          const zhCampus = grab();
+          const en = await window.nyx.setLanguage('en-US');
+          await sleep(900);
+          const enCampus = grab();
+          await pickIdentity('custom');
+          await sleep(700);
+          const enCustom = grab();
+          await pickIdentity('campus');
+          await sleep(700);
+          const zhBack = await window.nyx.setLanguage('zh-CN');
+          await sleep(900);
+          await pickIdentity('campus');
+          await sleep(400);
+          const zhRestored = grab();
+          return { zhCampus, enCampus, enCustom, zhRestored, enOk: !!(en && en.ok), zhOk: !!(zhBack && zhBack.ok) };
+        })()`);
+        const zhCampus = (bilingual && bilingual.zhCampus) || {};
+        const enCampus = (bilingual && bilingual.enCampus) || {};
+        const enCustom = (bilingual && bilingual.enCustom) || {};
+        const zhRestored = (bilingual && bilingual.zhRestored) || {};
+        check(
+          '接入外壳：切英文后校园档也给英文词，且不露 proxy（换词不随语言失效，i18n-5）',
+          !!bilingual
+            && bilingual.enOk === true
+            && /access/i.test(enCampus.head || '')
+            && !/proxy/i.test(enCampus.head || '')
+            && /no access configs yet/i.test(enCampus.empty || '')
+            && !/proxy/i.test(enCampus.empty || '')
+            && !/代理|订阅/.test(enCampus.empty || '')
+            // 事实声明是原文直译，里面本来就有 "network proxy tool"，不许被换词改写
+            && /general-purpose network proxy tool/i.test(enCampus.statement || '')
+            && !/中文/.test(enCampus.statement || ''),
+          JSON.stringify(enCampus),
+        );
+        check(
+          '接入外壳：英文下切回自定义，恢复成普通代理词（custom 永远不换词，i18n-5）',
+          !!bilingual
+            && /no subscriptions yet/i.test(enCustom.empty || '')
+            && !/access config/i.test(enCustom.empty || '')
+            && /proxy/i.test(enCustom.statement || ''),
+          JSON.stringify(enCustom),
+        );
+        check(
+          '接入外壳：切回中文后与切之前逐字一致（语言来回不损坏原文，i18n-5）',
+          !!bilingual
+            && bilingual.zhOk === true
+            && zhRestored.empty === zhCampus.empty
+            && zhRestored.statement === zhCampus.statement
+            && zhRestored.head === zhCampus.head
+            && /通用网络代理工具/.test(zhRestored.statement || ''),
+          JSON.stringify({ before: zhCampus, after: zhRestored }),
+        );
       } catch (err) {
         check('接入外壳端到端检查未中断', false, err && err.message);
       }

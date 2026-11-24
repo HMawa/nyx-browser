@@ -8000,20 +8000,28 @@ function registerSettingsIpc() {
   }
 
   function netIdentityPayload() {
-    const saved = (runtime.uiStore && runtime.uiStore.get().netIdentity) || netTerms.IDENTITY_AUTO;
+    const prefs = (runtime.uiStore && runtime.uiStore.get()) || {};
+    const saved = prefs.netIdentity || netTerms.IDENTITY_AUTO;
     const identity =
       saved === netTerms.IDENTITY_AUTO ? netResolveAutoIdentity() : netTerms.resolveIdentity(saved);
+    /**
+     * 语言是外层、身份是里层的用词（2026-11-24 定的优先级）。
+     * 所以身份载荷自己带上当前语言，并按该语言取词——界面不需要知道"这一区谁先执行"，
+     * 它只负责把 terms 铺上去；切换语言时重新取一次这份载荷即可。
+     */
+    const locale = i18n.normalizeLocale(prefs.language);
     return {
       ok: true,
       saved,
       identity,
+      locale,
       auto: saved === netTerms.IDENTITY_AUTO,
-      label: netTerms.IDENTITY_LABELS[identity],
-      note: netTerms.IDENTITY_NOTES[identity],
-      options: netTerms.describeIdentities(),
-      statement: netTerms.SHELL_STATEMENT,
-      scopeNote: netTerms.IDENTITY_SCOPE_NOTE,
-      terms: netTerms.termsFor(identity),
+      label: locale === 'en-US' ? netTerms.IDENTITY_LABELS_EN[identity] : netTerms.IDENTITY_LABELS[identity],
+      note: locale === 'en-US' ? netTerms.IDENTITY_NOTES_EN[identity] : netTerms.IDENTITY_NOTES[identity],
+      options: netTerms.describeIdentities(locale),
+      statement: locale === 'en-US' ? netTerms.SHELL_STATEMENT_EN : netTerms.SHELL_STATEMENT,
+      scopeNote: locale === 'en-US' ? netTerms.IDENTITY_SCOPE_NOTE_EN : netTerms.IDENTITY_SCOPE_NOTE,
+      terms: netTerms.termsFor(identity, locale),
     };
   }
 
