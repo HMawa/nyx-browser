@@ -462,7 +462,7 @@ const STEPS = [
   {
     label: '界面语言骨架',
     script: 'verify-i18n.js',
-    items: '31 项',
+    items: '34 项',
     timeoutMs: 60000,
   },
 ];

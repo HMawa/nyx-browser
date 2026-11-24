@@ -22,7 +22,7 @@ const I18N_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'i
 const UI_STORE_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ui-store.js'), 'utf8');
 
 const CJK = /[\u4e00-\u9fff]/;
-const ALLOWED_NAMESPACES = ['app', 'toolbar', 'tab', 'more', 'start', 'status', 'common'];
+const ALLOWED_NAMESPACES = ['app', 'toolbar', 'tab', 'more', 'start', 'status', 'common', 'settings'];
 
 let passed = 0;
 const failures = [];
@@ -295,6 +295,54 @@ check('语言包里的扩展弹窗两条提示键都在（渲染层动态取词�
   }
   assert.match(RENDERER_SOURCE, /shellText\('more\.popupOpen'/);
   assert.doesNotMatch(RENDERER_SOURCE, /small\.textContent = item\.hasPopup \? '打开扩展弹窗'/);
+});
+
+/* --------------------- 设置页骨架（i18n-3） --------------------- */
+
+const SETTINGS_I18N_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n="([^"]+)"/g), (m) => m[1]);
+
+check('设置页骨架带换词标记，且数量与分区数对得上', () => {
+  assert.ok(SETTINGS_I18N_KEYS.length >= 20, `data-i18n 只有 ${SETTINGS_I18N_KEYS.length} 个，太少（至少要覆盖导航与分区标题）`);
+  assert.strictEqual(new Set(SETTINGS_I18N_KEYS).size, SETTINGS_I18N_KEYS.length, 'data-i18n 键有重复');
+  // 四组 + 十项导航 + 九个分区标题
+  for (const group of ['appearance', 'privacy', 'tools', 'about']) {
+    assert.ok(SETTINGS_I18N_KEYS.includes(`settings.group.${group}`), `缺分组 settings.group.${group}`);
+  }
+  for (const nav of ['appearance', 'display', 'startup', 'privacy', 'network', 'downloads', 'extensions', 'agent', 'diagnostics', 'about']) {
+    assert.ok(SETTINGS_I18N_KEYS.includes(`settings.nav.${nav}`), `缺导航 settings.nav.${nav}`);
+  }
+  for (const title of ['appearance', 'display', 'startup', 'privacy', 'downloads', 'extensions', 'diagnostics', 'agent', 'about']) {
+    assert.ok(SETTINGS_I18N_KEYS.includes(`settings.title.${title}`), `缺分区标题 settings.title.${title}`);
+  }
+});
+
+check('设置页用到的每个键在两个语言包里都有，且中文包与页面兜底字逐字一致', () => {
+  const zh = i18n.dictionaryFor('zh-CN');
+  const en = i18n.dictionaryFor('en-US');
+  for (const key of SETTINGS_I18N_KEYS) {
+    for (const [locale, dict] of [['zh-CN', zh], ['en-US', en]]) {
+      assert.strictEqual(typeof dict[key], 'string', `${locale} 缺 ${key}`);
+      assert.ok(dict[key].trim().length > 0, `${locale} 的 ${key} 是空串`);
+    }
+    // 中英文同值等于没翻
+    assert.notStrictEqual(zh[key], en[key], `${key} 中英文取值相同`);
+    // 中文包与 HTML 里的兜底字必须一致：否则「切到英文再切回来」会与初次进入时的字不同
+    assert.ok(
+      SETTINGS_HTML.includes(`>${zh[key]}<`),
+      `${key} 的中文取值「${zh[key]}」在 settings.html 里找不到逐字一致的兜底文本`,
+    );
+  }
+});
+
+check('设置页按语言包贴字：缺键保留中文原文，换词豁免子树跳过', () => {
+  assert.match(SETTINGS_JS, /const applySettingsLanguage = \(dict\) =>/);
+  assert.match(SETTINGS_JS, /document\.querySelectorAll\('\[data-i18n\]'\)/);
+  assert.match(SETTINGS_JS, /if \(node\.closest\('\[data-net-keep\]'\)\) continue;/);
+  // 缺键必须保留原文：不许写成 node.textContent = dict[key] 这种无条件赋值
+  assert.doesNotMatch(SETTINGS_JS, /node\.textContent = dict\[key\];/);
+  // 初次渲染与语言变更都要重贴（变更靠 onLanguageChanged → renderLanguage）
+  assert.match(SETTINGS_JS, /applySettingsLanguage\(languageState\.dict\)/);
+  assert.match(SETTINGS_JS, /window\.nyx\.onLanguageChanged\(\(payload\) => \{/);
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);

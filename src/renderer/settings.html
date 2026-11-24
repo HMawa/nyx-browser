@@ -35,26 +35,26 @@
         <ul class="nav-list nav-list-source" id="nav-list" hidden>
           <!-- 十个分区平铺会看不出层次，按用途分成四组；组标题只是分组线，不可点 -->
           <li class="nav-group">
-            <span class="nav-group-label">外观与显示</span>
-            <button type="button" class="nav-item active" data-sec="appearance">外观</button>
-            <button type="button" class="nav-item" data-sec="display">主题与显示</button>
-            <button type="button" class="nav-item" data-sec="startup">启动与主页</button>
+            <span class="nav-group-label" data-i18n="settings.group.appearance">外观与显示</span>
+            <button type="button" class="nav-item active" data-sec="appearance" data-i18n="settings.nav.appearance">外观</button>
+            <button type="button" class="nav-item" data-sec="display" data-i18n="settings.nav.display">主题与显示</button>
+            <button type="button" class="nav-item" data-sec="startup" data-i18n="settings.nav.startup">启动与主页</button>
           </li>
           <li class="nav-group">
-            <span class="nav-group-label">隐私与网络</span>
-            <button type="button" class="nav-item" data-sec="privacy">隐私与安全</button>
-            <button type="button" class="nav-item" data-sec="network">网络与代理</button>
-            <button type="button" class="nav-item" data-sec="downloads">下载</button>
+            <span class="nav-group-label" data-i18n="settings.group.privacy">隐私与网络</span>
+            <button type="button" class="nav-item" data-sec="privacy" data-i18n="settings.nav.privacy">隐私与安全</button>
+            <button type="button" class="nav-item" data-sec="network" data-i18n="settings.nav.network">网络与代理</button>
+            <button type="button" class="nav-item" data-sec="downloads" data-i18n="settings.nav.downloads">下载</button>
           </li>
           <li class="nav-group">
-            <span class="nav-group-label">能力与工具</span>
-            <button type="button" class="nav-item" data-sec="extensions">扩展插件</button>
-            <button type="button" class="nav-item" data-sec="agent">Agent 访问</button>
+            <span class="nav-group-label" data-i18n="settings.group.tools">能力与工具</span>
+            <button type="button" class="nav-item" data-sec="extensions" data-i18n="settings.nav.extensions">扩展插件</button>
+            <button type="button" class="nav-item" data-sec="agent" data-i18n="settings.nav.agent">Agent 访问</button>
           </li>
           <li class="nav-group">
-            <span class="nav-group-label">诊断与关于</span>
-            <button type="button" class="nav-item" data-sec="diagnostics">诊断</button>
-            <button type="button" class="nav-item" data-sec="about">关于与更新</button>
+            <span class="nav-group-label" data-i18n="settings.group.about">诊断与关于</span>
+            <button type="button" class="nav-item" data-sec="diagnostics" data-i18n="settings.nav.diagnostics">诊断</button>
+            <button type="button" class="nav-item" data-sec="about" data-i18n="settings.nav.about">关于与更新</button>
           </li>
         </ul>
 
@@ -66,7 +66,7 @@
       <main class="settings-main">
             <section class="sec-panel active" data-sec="appearance">
 <header class="sec-head">
-            <h2>外观</h2>
+            <h2 data-i18n="settings.title.appearance">外观</h2>
             <p>控制主窗口顶栏显示哪些元素。浏览器级功能入口已统一收进设置中心，顶栏只保留导航、地址栏与设置。</p>
           <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
 
@@ -277,7 +277,7 @@
 
             <section class="sec-panel" data-sec="display">
 <div class="sec-head">
-                <h2>主题与显示</h2>
+                <h2 data-i18n="settings.title.display">主题与显示</h2>
                 <span class="badge" id="display-badge">墨夜</span>
                 <div class="sec-fold-tools" data-fold-tools="display"></div>
               </div>
@@ -397,7 +397,7 @@
 
             <section class="sec-panel" data-sec="startup">
 <header class="sec-head">
-            <h2>启动与主页</h2>
+            <h2 data-i18n="settings.title.startup">启动与主页</h2>
             <p>配置新标签页打开什么、浏览器启动时打开哪些页面。地址改动即时保存、新标签立即生效；启动方式改动在下次启动生效。</p>
           <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
 
@@ -467,7 +467,7 @@
 
             <section class="sec-panel" data-sec="privacy">
 <header class="sec-head">
-            <h2>隐私与安全</h2>
+            <h2 data-i18n="settings.title.privacy">隐私与安全</h2>
             <p>隐私模式加固现状、站点授权决策轨迹，以及本机密码与表单记忆。这里只读展示与清理，不改动任何站点数据。</p>
           <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
 
@@ -949,7 +949,7 @@
 
             <section class="sec-panel" data-sec="downloads">
 <header class="sec-head">
-            <h2>下载</h2>
+            <h2 data-i18n="settings.title.downloads">下载</h2>
             <p>下载内容保存位置与下载行为设置。隐私模式下的下载始终被拦截，不在此列。</p>
           <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
 
@@ -1001,7 +1001,7 @@
 
             <section class="sec-panel" data-sec="extensions">
 <header class="sec-head">
-            <h2>扩展插件</h2>
+            <h2 data-i18n="settings.title.extensions">扩展插件</h2>
             <p>
               兼容 Edge / Chrome 扩展（同一套扩展格式，可直接导入已解压目录或 .crx 安装包）。
               扩展只装在普通模式分区：隐私模式下的页面不会被任何扩展读取或改写。
@@ -1093,7 +1093,7 @@
 
             <section class="sec-panel" data-sec="diagnostics">
 <header class="sec-head">
-            <h2>诊断</h2>
+            <h2 data-i18n="settings.title.diagnostics">诊断</h2>
             <p>版本、运行状态与最近的错误记录。遇到打不开、下不了、连不上的情况，先来这里看一眼，或直接导出诊断包发给维护者。</p>
           <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
 
@@ -1182,7 +1182,7 @@
 
             <section class="sec-panel" data-sec="agent">
 <header class="sec-head">
-            <h2>Agent 访问</h2>
+            <h2 data-i18n="settings.title.agent">Agent 访问</h2>
             <p>agent 的每一次动作都会过同一条通道：先判权限、再问人、然后留痕、最后执行。这里是留痕的去处，也是刹车。</p>
           <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
 
@@ -1503,7 +1503,7 @@
 
             <section class="sec-panel" data-sec="about">
 <header class="sec-head">
-            <h2>关于与更新</h2>
+            <h2 data-i18n="settings.title.about">关于与更新</h2>
             <p>版本信息与升级包安装。升级为覆盖安装：订阅、偏好、密码库都会保留。</p>
           <div class="sec-fold-tools"><button type="button" class="btn btn-mini" data-fold-all="open">全部铺开</button><button type="button" class="btn btn-mini" data-fold-all="close">全部收回</button></div></header>
 

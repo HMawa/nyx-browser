@@ -1846,6 +1846,25 @@
     const select = byId('pref-language');
     let languageState = null;
 
+    // 设置页骨架换词（i18n-3）：带 data-i18n 的元素按语言包贴字。
+    // 缺键一律保留页面上写的中文原文——不写空串，也不把键名漏到界面。
+    // 换词层（net-terms）自己的豁免子树不碰，否则「订阅地址」这类会被翻掉。
+    const applySettingsLanguage = (dict) => {
+      if (!dict) return 0;
+      let changed = 0;
+      for (const node of document.querySelectorAll('[data-i18n]')) {
+        if (node.closest('[data-net-keep]')) continue;
+        const key = node.getAttribute('data-i18n');
+        const value = key ? dict[key] : '';
+        if (typeof value === 'string' && value && node.textContent !== value) {
+          node.textContent = value;
+          changed += 1;
+        }
+      }
+      return changed;
+    };
+    window.nyxApplySettingsLanguage = applySettingsLanguage;
+
     const renderLanguage = () => {
       if (!languageState) return;
       select.textContent = '';
@@ -1857,6 +1876,7 @@
       }
       select.value = languageState.resolved.locale;
       if (byId('lang-state')) byId('lang-state').textContent = languageState.describe || '';
+      applySettingsLanguage(languageState.dict);
     };
 
     const loadLanguage = async () => {
