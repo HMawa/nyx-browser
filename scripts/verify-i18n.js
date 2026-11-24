@@ -314,6 +314,15 @@ check('设置页骨架带换词标记，且数量与分区数对得上', () => {
   for (const title of ['appearance', 'display', 'startup', 'privacy', 'downloads', 'extensions', 'diagnostics', 'agent', 'about']) {
     assert.ok(SETTINGS_I18N_KEYS.includes(`settings.title.${title}`), `缺分区标题 settings.title.${title}`);
   }
+  // 第二批：外观 / 主题与显示 / 启动与主页 三张分区的卡片标题
+  const cardKeys = SETTINGS_I18N_KEYS.filter((key) => key.startsWith('settings.card.'));
+  assert.ok(cardKeys.length >= 13, `卡片标题只标了 ${cardKeys.length} 个（三张分区共有 13 张卡片）`);
+  for (const card of [
+    'language', 'toolbarItems', 'addressPins', 'slowThreshold', 'navigateTimeout',
+    'graphics', 'hardware', 'tabSleep', 'theme', 'motion', 'newTab', 'onStartup', 'currentState',
+  ]) {
+    assert.ok(cardKeys.includes(`settings.card.${card}`), `缺卡片标题 settings.card.${card}`);
+  }
 });
 
 check('设置页用到的每个键在两个语言包里都有，且中文包与页面兜底字逐字一致', () => {
@@ -343,6 +352,17 @@ check('设置页按语言包贴字：缺键保留中文原文，换词豁免子�
   // 初次渲染与语言变更都要重贴（变更靠 onLanguageChanged → renderLanguage）
   assert.match(SETTINGS_JS, /applySettingsLanguage\(languageState\.dict\)/);
   assert.match(SETTINGS_JS, /window\.nyx\.onLanguageChanged\(\(payload\) => \{/);
+});
+
+check('设置页只取 settings.* 命名空间的键，外壳的键不许混进来', () => {
+  const foreign = SETTINGS_I18N_KEYS.filter((key) => !key.startsWith('settings.'));
+  assert.deepStrictEqual(foreign, [], `设置页用了非 settings.* 的键：${foreign.join('、')}`);
+  // 反过来：settings.* 的键必须在设置页里真的被用到，否则就是死键
+  const dict = i18n.dictionaryFor('zh-CN');
+  const orphans = Object.keys(dict).filter(
+    (key) => key.startsWith('settings.') && !SETTINGS_I18N_KEYS.includes(key),
+  );
+  assert.deepStrictEqual(orphans, [], `语言包里有设置页没用的死键：${orphans.join('、')}`);
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);
