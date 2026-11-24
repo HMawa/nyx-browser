@@ -314,7 +314,7 @@ check('设置页骨架带换词标记，且数量与分区数对得上', () => {
   for (const title of ['appearance', 'display', 'startup', 'privacy', 'downloads', 'extensions', 'diagnostics', 'agent', 'about']) {
     assert.ok(SETTINGS_I18N_KEYS.includes(`settings.title.${title}`), `缺分区标题 settings.title.${title}`);
   }
-  // 第二批：外观 / 主题与显示 / 启动与主页 三张分区的卡片标题
+  // 第二、三批：全站 48 张卡片的标题
   const cardKeys = SETTINGS_I18N_KEYS.filter((key) => key.startsWith('settings.card.'));
   assert.ok(cardKeys.length >= 13, `卡片标题只标了 ${cardKeys.length} 个（三张分区共有 13 张卡片）`);
   for (const card of [
@@ -323,6 +323,25 @@ check('设置页骨架带换词标记，且数量与分区数对得上', () => {
   ]) {
     assert.ok(cardKeys.includes(`settings.card.${card}`), `缺卡片标题 settings.card.${card}`);
   }
+  for (const card of [
+    'privacyCheck', 'privateEgress', 'screenWatch', 'offlineCache', 'hardening',
+    'siteDecisions', 'sitePermissions', 'passwords', 'networkInterface', 'routing', 'egressInfo',
+    'adblock', 'downloads', 'importExtension', 'extensionUpdates', 'extensionHistory',
+    'installedExtensions', 'shellProtection', 'runtimeState', 'processDetail', 'recentErrors',
+    'agentSites', 'agentDoc', 'agentMode', 'pageDigest', 'agentSettings', 'emergencyStop',
+    'actionLog', 'license', 'softwareUpdate', 'updateSourceUsage', 'securityBaseline',
+    'packageSignature', 'nightlyE2e', 'aboutNyx',
+  ]) {
+    assert.ok(cardKeys.includes(`settings.card.${card}`), `缺卡片标题 settings.card.${card}`);
+  }
+});
+
+check('设置页每一个卡片标题都带换词标记（漏一个就是漏一屏中文）', () => {
+  // 这条比"点名清单"更结实：以后新增卡片忘了标，会在这里红，而不是等用户看到中文
+  const heads = Array.from(SETTINGS_HTML.matchAll(/<h3\b[^>]*>/g), (m) => m[0]);
+  assert.ok(heads.length >= 40, `设置页只找到 ${heads.length} 个 <h3>，与预期不符`);
+  const bare = heads.filter((tag) => !tag.includes('data-i18n='));
+  assert.deepStrictEqual(bare, [], `有 ${bare.length} 个 <h3> 没带 data-i18n：${bare.slice(0, 3).join(' / ')}`);
 });
 
 check('设置页用到的每个键在两个语言包里都有，且中文包与页面兜底字逐字一致', () => {

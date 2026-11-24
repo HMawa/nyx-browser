@@ -474,7 +474,7 @@
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal card-wide" id="privacy-check-card" style="--fx-delay: 0s;">
               <div class="info-head" role="button" tabindex="0" title="隐私自检：点击铺开或收回">
-                <h3>隐私自检</h3>
+                <h3 data-i18n="settings.card.privacyCheck">隐私自检</h3>
                 <span class="badge" id="privacy-check-badge">还没跑过</span>
               </div>
               <div class="info-body">
@@ -507,7 +507,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.02s;">
               <div class="info-head" role="button" tabindex="0" title="隐私模式的出站方式：点击铺开或收回">
-                <h3>隐私模式的出站方式</h3>
+                <h3 data-i18n="settings.card.privateEgress">隐私模式的出站方式</h3>
                 <span class="badge" id="privacy-link-badge">—</span>
               </div>
               <div class="info-body">
@@ -542,7 +542,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.04s;">
               <div class="info-head" role="button" tabindex="0" title="录屏与被远控检测：点击铺开或收回">
-                <h3>录屏与被远控检测</h3>
+                <h3 data-i18n="settings.card.screenWatch">录屏与被远控检测</h3>
                 <span class="badge" id="screen-watch-badge">—</span>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini" id="btn-screen-watch-check">现在检查</button>
@@ -559,7 +559,7 @@
 
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.08s;">
               <div class="info-head" role="button" tabindex="0" title="离线阅读缓存：点击铺开或收回">
-                <h3>离线阅读缓存</h3>
+                <h3 data-i18n="settings.card.offlineCache">离线阅读缓存</h3>
                 <span class="badge" id="offline-badge">—</span>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini btn-danger" id="btn-offline-clear">清空已保存的正文</button>
@@ -671,7 +671,7 @@
 
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.12s;">
               <div class="info-head" role="button" tabindex="0" title="加固状态：点击铺开或收回">
-                <h3>加固状态</h3>
+                <h3 data-i18n="settings.card.hardening">加固状态</h3>
                 <span class="badge" id="privacy-badge">—</span>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini" id="btn-privacy-refresh">刷新</button>
@@ -684,7 +684,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.16s;">
               <div class="info-head" role="button" tabindex="0" title="站点授权决策轨迹：点击铺开或收回">
-                <h3>站点授权决策轨迹</h3>
+                <h3 data-i18n="settings.card.siteDecisions">站点授权决策轨迹</h3>
                 <span class="badge" id="perm-badge">—</span>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini" id="btn-perm-clear">清空已记住的授权</button>
@@ -700,7 +700,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.2s;">
               <div class="info-head" role="button" tabindex="0" title="设备与站点权限：点击铺开或收回">
-                <h3>设备与站点权限</h3>
+                <h3 data-i18n="settings.card.sitePermissions">设备与站点权限</h3>
                 <span class="badge" id="perm-whitelist-badge">—</span>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini btn-danger" id="btn-perm-whitelist-clear">清空白名单</button>
@@ -718,7 +718,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.24s;">
               <div class="info-head" role="button" tabindex="0" title="密码与表单记忆：点击铺开或收回">
-                <h3>密码与表单记忆</h3>
+                <h3 data-i18n="settings.card.passwords">密码与表单记忆</h3>
                 <span class="badge" id="vault-badge">—</span>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini" id="btn-vault-refresh">刷新</button>
@@ -800,7 +800,7 @@
               <!-- 上网网卡：自动跟随系统默认出口，或手动绑定指定网卡（写入内核 interface-name） -->
               <section class="iface-card" id="iface-card">
                 <div class="info-head">
-                  <h3>上网网卡</h3>
+                  <h3 data-i18n="settings.card.networkInterface">上网网卡</h3>
                   <div class="info-head-actions">
                     <span class="badge" id="iface-badge">自动选择</span>
                     <button type="button" class="btn btn-mini" id="btn-iface-refresh">刷新网卡</button>
@@ -832,7 +832,7 @@
               <!-- 智能遨游调度：每 15 秒巡检当前站点，国内直连 / 被墙走代理 -->
               <section class="info-card smart-card fx-reveal" id="smart-card" style="--fx-delay: 0s;">
                 <div class="info-head">
-                  <h3>智能遨游调度</h3>
+                  <h3 data-i18n="settings.card.routing">智能遨游调度</h3>
                   <div class="info-head-actions">
                     <span class="badge" id="smart-badge">待启动</span>
                     <label class="switch" title="遨游模式开启后自动分流：国内站点直连、被墙站点走代理，每 15 秒巡检并自动优选节点">
@@ -914,7 +914,7 @@
                 <section class="tab-panel" data-panel="line">
                   <section class="info-card fx-reveal" style="--fx-delay: 0s;">
                     <div class="info-head">
-                      <h3>出口信息</h3>
+                      <h3 data-i18n="settings.card.egressInfo">出口信息</h3>
                       <div class="info-head-actions">
                         <label class="switch" title="出口自查是真实外联请求，默认不随内核启动自动执行">
                           <input type="checkbox" id="pref-auto-egress">
@@ -931,7 +931,7 @@
                 <section class="tab-panel" data-panel="filter">
                   <section class="info-card fx-reveal" style="--fx-delay: 0s;">
                     <div class="info-head">
-                      <h3>广告 / 失效节点过滤</h3>
+                      <h3 data-i18n="settings.card.adblock">广告 / 失效节点过滤</h3>
                       <span class="badge" id="filter-count">已过滤 — 个</span>
                     </div>
                     <div class="info-body tall" id="filter-body"></div>
@@ -956,7 +956,7 @@
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal" style="--fx-delay: 0s;">
               <div class="info-head" role="button" tabindex="0" title="下载管理：点击铺开或收回">
-                <h3>下载管理</h3>
+                <h3 data-i18n="settings.card.downloads">下载管理</h3>
                 <span class="badge" id="download-badge">已启用</span>
               </div>
               <div class="info-body">
@@ -1011,7 +1011,7 @@
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal" style="--fx-delay: 0s;">
               <div class="info-head" role="button" tabindex="0" title="导入扩展：点击铺开或收回">
-                <h3>导入扩展</h3>
+                <h3 data-i18n="settings.card.importExtension">导入扩展</h3>
                 <span class="badge" id="ext-count">— 个</span>
               </div>
               <div class="info-body">
@@ -1036,7 +1036,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.04s;">
               <div class="info-head" role="button" tabindex="0" title="扩展更新：点击铺开或收回">
-                <h3>扩展更新</h3>
+                <h3 data-i18n="settings.card.extensionUpdates">扩展更新</h3>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini" id="btn-ext-update-all">全部更新</button>
                 </div>
@@ -1052,7 +1052,7 @@
             <!-- 扩展版本历史（v1.16.0）：更新源里保留的发布记录，可一键回滚 -->
             <section class="info-card fx-reveal" style="--fx-delay: 0.08s;">
               <div class="info-head" role="button" tabindex="0" title="扩展版本历史：点击铺开或收回">
-                <h3>扩展版本历史</h3>
+                <h3 data-i18n="settings.card.extensionHistory">扩展版本历史</h3>
                 <div class="info-head-actions">
                   <span class="badge" id="ext-history-count">— 个版本</span>
                   <button type="button" class="btn btn-mini" id="btn-ext-history-refresh">刷新</button>
@@ -1071,7 +1071,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.12s;">
               <div class="info-head" role="button" tabindex="0" title="已安装扩展：点击铺开或收回">
-                <h3>已安装扩展</h3>
+                <h3 data-i18n="settings.card.installedExtensions">已安装扩展</h3>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini" id="btn-ext-refresh">刷新列表</button>
                 </div>
@@ -1101,7 +1101,7 @@
             <!-- 外壳防护现值（清单 C3）：期望值写在代码里，这里显示这台机器上的实测值 -->
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0s;">
               <div class="info-head" role="button" tabindex="0" title="外壳防护现值：点击铺开或收回">
-                <h3>外壳防护现值</h3>
+                <h3 data-i18n="settings.card.shellProtection">外壳防护现值</h3>
                 <span class="badge" id="security-switches-badge">—</span>
               </div>
               <div class="info-body">
@@ -1123,7 +1123,7 @@
 
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.04s;">
               <div class="info-head" role="button" tabindex="0" title="运行状态：点击铺开或收回">
-                <h3>运行状态</h3>
+                <h3 data-i18n="settings.card.runtimeState">运行状态</h3>
                 <span class="badge" id="diag-badge">—</span>
               </div>
               <div class="info-body">
@@ -1143,7 +1143,7 @@
 
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.08s;">
               <div class="info-head" role="button" tabindex="0" title="进程详情：点击铺开或收回">
-                <h3>进程详情</h3>
+                <h3 data-i18n="settings.card.processDetail">进程详情</h3>
                 <span class="badge" id="proc-badge">—</span>
               </div>
               <div class="info-body">
@@ -1169,7 +1169,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.12s;">
               <div class="info-head" role="button" tabindex="0" title="最近错误：点击铺开或收回">
-                <h3>最近错误</h3>
+                <h3 data-i18n="settings.card.recentErrors">最近错误</h3>
                 <span class="badge" id="diag-count">—</span>
               </div>
               <div class="info-body">
@@ -1189,7 +1189,7 @@
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0s;">
               <div class="info-head" role="button" tabindex="0" title="站点授权：点击铺开或收回">
-                <h3>站点授权</h3>
+                <h3 data-i18n="settings.card.agentSites">站点授权</h3>
                 <span class="badge" id="agent-sites-badge">—</span>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini" id="btn-agent-sites-export">导出名单</button>
@@ -1253,7 +1253,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.04s;">
               <div class="info-head" role="button" tabindex="0" title="接入说明：点击铺开或收回">
-                <h3>接入说明</h3>
+                <h3 data-i18n="settings.card.agentDoc">接入说明</h3>
                 <span class="badge" id="agent-doc-badge">—</span>
               </div>
               <div class="info-body">
@@ -1273,7 +1273,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.08s;">
               <div class="info-head" role="button" tabindex="0" title="接入模式：点击铺开或收回">
-                <h3>接入模式</h3>
+                <h3 data-i18n="settings.card.agentMode">接入模式</h3>
                 <span class="badge" id="agent-mode-badge">—</span>
               </div>
               <div class="info-body">
@@ -1325,7 +1325,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.12s;">
               <div class="info-head" role="button" tabindex="0" title="页面摘要：点击铺开或收回">
-                <h3>页面摘要</h3>
+                <h3 data-i18n="settings.card.pageDigest">页面摘要</h3>
                 <span class="badge" id="digest-badge">—</span>
               </div>
               <div class="info-body">
@@ -1345,7 +1345,7 @@
 
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.16s;">
               <div class="info-head" role="button" tabindex="0" title="让 agent 改设置：点击铺开或收回">
-                <h3>让 agent 改设置</h3>
+                <h3 data-i18n="settings.card.agentSettings">让 agent 改设置</h3>
                 <span class="badge" id="agent-settings-badge">—</span>
               </div>
               <div class="info-body">
@@ -1422,7 +1422,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.2s;">
               <div class="info-head" role="button" tabindex="0" title="紧急停止：点击铺开或收回">
-                <h3>紧急停止</h3>
+                <h3 data-i18n="settings.card.emergencyStop">紧急停止</h3>
                 <span class="badge" id="agent-badge">—</span>
               </div>
               <div class="info-body">
@@ -1440,7 +1440,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.24s;">
               <div class="info-head" role="button" tabindex="0" title="动作留痕：点击铺开或收回">
-                <h3>动作留痕</h3>
+                <h3 data-i18n="settings.card.actionLog">动作留痕</h3>
                 <span class="badge" id="agent-audit-count">—</span>
               </div>
               <div class="info-body">
@@ -1511,7 +1511,7 @@
             <!-- 使用许可（v1.17.8）：这条边界必须让用户在自己机器上看得到，而不只是躺在仓库某个文件里 -->
             <section class="info-card fx-reveal" style="--fx-delay: 0s;">
               <div class="info-head" role="button" tabindex="0" title="使用许可：点击铺开或收回">
-                <h3>使用许可</h3>
+                <h3 data-i18n="settings.card.license">使用许可</h3>
               </div>
               <div class="info-body">
                 <p class="hint">
@@ -1535,7 +1535,7 @@
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.04s;">
               <div class="info-head" role="button" tabindex="0" title="软件更新：点击铺开或收回">
-                <h3>软件更新</h3>
+                <h3 data-i18n="settings.card.softwareUpdate">软件更新</h3>
                 <span class="badge" id="update-badge">当前版本 v1.17.17</span>
               </div>
               <div class="info-body">
@@ -1556,7 +1556,7 @@
             <!-- 更新源占用（v1.16.0）：升级包与历史留档占用的磁盘空间 -->
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.08s;">
               <div class="info-head" role="button" tabindex="0" title="更新源占用：点击铺开或收回">
-                <h3>更新源占用</h3>
+                <h3 data-i18n="settings.card.updateSourceUsage">更新源占用</h3>
                 <span class="badge" id="footprint-badge">—</span>
               </div>
               <div class="info-body">
@@ -1580,7 +1580,7 @@
             <!-- 安全基线（C2）：声明版本 vs 机器上跑的版本，不一致就显红 -->
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.12s;">
               <div class="info-head" role="button" tabindex="0" title="安全基线：点击铺开或收回">
-                <h3>安全基线</h3>
+                <h3 data-i18n="settings.card.securityBaseline">安全基线</h3>
                 <span class="badge" id="security-baseline-badge">—</span>
               </div>
               <div class="info-body">
@@ -1611,7 +1611,7 @@
             <!-- 安装包签名（第五轮 ②）：自身 exe 的签名状态与证书有效期 -->
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.16s;">
               <div class="info-head" role="button" tabindex="0" title="安装包签名：点击铺开或收回">
-                <h3>安装包签名</h3>
+                <h3 data-i18n="settings.card.packageSignature">安装包签名</h3>
                 <span class="badge" id="signing-badge">—</span>
               </div>
               <div class="info-body">
@@ -1633,7 +1633,7 @@
             <!-- 夜间安装器 e2e（第八轮 ③）：最近一次真机跑升级路径的结果 -->
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.2s;">
               <div class="info-head" role="button" tabindex="0" title="夜间安装器 e2e：点击铺开或收回">
-                <h3>夜间安装器 e2e</h3>
+                <h3 data-i18n="settings.card.nightlyE2e">夜间安装器 e2e</h3>
                 <span class="badge" id="nightly-badge">—</span>
               </div>
               <div class="info-body">
@@ -1664,7 +1664,7 @@
 
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.24s;">
               <div class="info-head" role="button" tabindex="0" title="关于 Nyx：点击铺开或收回">
-                <h3>关于 Nyx</h3>
+                <h3 data-i18n="settings.card.aboutNyx">关于 Nyx</h3>
                 <div class="info-head-actions">
                   <button type="button" class="btn btn-mini" id="btn-about">查看详细信息</button>
                 </div>
