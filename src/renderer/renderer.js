@@ -76,6 +76,7 @@ const els = {
   // 工具栏「更多」（清单 B1）：主路径之外的四个动作收在这里
   btnMore: document.getElementById('btn-more'),
   moreMenu: document.getElementById('more-menu'),
+  moreExtList: document.getElementById('more-ext-list'),
   moreScreenshot: document.getElementById('more-screenshot'),
   moreFullshot: document.getElementById('more-fullshot'),
   moreExtensions: document.getElementById('more-extensions'),
@@ -1876,6 +1877,10 @@ function openMoreMenu() {
   }
   // 先量再让位：菜单高度取决于内容与字号，写死一个数字迟早对不上。
   applyShellExtra(moreMenuHeight());
+  // 扩展清单是异步来的：先让菜单出来，拿到结果再补一次高度（见 renderMoreExtensions）
+  renderMoreExtensions().catch(() => {
+    /* 清单取不到就当没有扩展入口，不影响菜单其它项 */
+  });
 }
 
 function closeMoreMenu() {
@@ -1892,6 +1897,88 @@ function toggleMoreMenu() {
   if (!els.moreMenu) return;
   if (els.moreMenu.hidden) openMoreMenu();
   else closeMoreMenu();
+}
+
+/**
+ * 「更多」菜单里的扩展入口（v1.20.0，扩展补完 E1-2）。
+ *
+ * 只列「已启用 + 已装载 + 声明了 action」的扩展；没有就整块隐藏，不留空标题。
+ * 图标优先用扩展自己的 default_icon（主进程转成 data URL——外壳 CSP 只放行
+ * `img-src 'self' data:`，file:// 会被静默拦成图裂），没有图标就用首字母块兜底。
+ */
+async function renderMoreExtensions() {
+  const host = els.moreExtList;
+  if (!host) return;
+  if (!window.nyx || typeof window.nyx.extensionActions !== 'function') return;
+
+  let res;
+  try {
+    res = await window.nyx.extensionActions();
+  } catch {
+    host.hidden = true;
+    return;
+  }
+  const items = res && res.ok && Array.isArray(res.items) ? res.items : [];
+  host.textContent = '';
+  if (!items.length) {
+    host.hidden = true;
+    return;
+  }
+
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'more-item more-ext-item';
+    btn.setAttribute('role', 'menuitem');
+    btn.dataset.extId = item.id;
+
+    const icon = document.createElement('span');
+    icon.className = 'more-item-icon more-ext-icon';
+    if (item.icon) {
+      const img = document.createElement('img');
+      img.src = item.icon;
+      img.alt = '';
+      icon.appendChild(img);
+    } else {
+      icon.textContent = String(item.title || item.name || '?').slice(0, 1).toUpperCase();
+      icon.setAttribute('aria-hidden', 'true');
+    }
+
+    const text = document.createElement('span');
+    text.className = 'more-item-text';
+    const strong = document.createElement('strong');
+    strong.textContent = item.title || item.name || '扩展';
+    const small = document.createElement('small');
+    small.textContent = item.hasPopup ? '打开扩展弹窗' : '没有弹窗，打开选项页';
+    text.append(strong, small);
+
+    btn.append(icon, text);
+    btn.addEventListener('click', () => {
+      openExtensionPopup(item);
+    });
+    host.appendChild(btn);
+  }
+
+  host.hidden = false;
+  // 清单是异步插进来的，菜单已经在显示：补一次高度，别让页面盖住新加的行
+  if (els.moreMenu && !els.moreMenu.hidden) applyShellExtra(moreMenuHeight());
+}
+
+/** 点扩展入口：先在主进程开独立弹窗，再收菜单（菜单盖在网页上不应该留着） */
+async function openExtensionPopup(item) {
+  closeMoreMenu();
+  if (!window.nyx || typeof window.nyx.openExtensionPopup !== 'function') {
+    showNotice({ level: 'warn', title: '当前内核不支持扩展弹窗', message: '这一版的界面没有接上扩展弹窗接口。' });
+    return;
+  }
+  const res = await window.nyx.openExtensionPopup({ id: item.id });
+  if (!res || !res.ok) {
+    showNotice({
+      level: 'warn',
+      title: '扩展没能打开',
+      message: (res && res.error) || '没有拿到原因，稍后再试一次。',
+    });
+  }
 }
 
 async function takeScreenshot() {

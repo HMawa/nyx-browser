@@ -3011,6 +3011,23 @@ body.private-mode .shell {
   color: var(--text-faint);
 }
 
+/* 扩展入口（v1.20.0，E1-2）：与「更多」里的固定项隔一条细线，一眼看出是插件带来的 */
+.more-ext {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.more-ext-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  border-radius: 3px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .more-item,
   .more-entry {

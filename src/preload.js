@@ -317,6 +317,15 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 在文件管理器里打开扩展仓库目录 */
   openExtensionStore: () => ipcRenderer.invoke('nyx:ext:open-store'),
 
+  /**
+   * 工具栏要显示的扩展（v1.20.0，E1-2）：只列已启用、已装载、声明了 action 的。
+   * 图标是 data URL —— 外壳 CSP 只允许 `img-src 'self' data:`，file:// 会被静默拦掉。
+   */
+  extensionActions: () => ipcRenderer.invoke('nyx:ext:actions'),
+
+  /** 点工具栏图标：在独立窗口里打开扩展自己的 popup（没有 popup 时回退选项页） */
+  openExtensionPopup: (payload) => ipcRenderer.invoke('nyx:ext:open-popup', payload || {}),
+
   /* ---------------- 网络与代理 ---------------- */
 
   /** 打开设置标签页（已在则切回）；传 { section } 可直接跳到某个分区 */

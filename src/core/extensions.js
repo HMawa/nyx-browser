@@ -304,6 +304,75 @@ function readManifest(dir) {
     version: manifest.version.trim(),
     manifestVersion,
     description: description.slice(0, 300),
+    action: describeAction(manifest, messages, name),
+  };
+}
+
+/**
+ * 取扩展图标路径：允许字符串，也允许 `{ "16": "a.png", "128": "b.png" }`。
+ * 多尺寸时取最大的那个键（工具栏按 18~22 显示，大图缩小比小图放大清楚）。
+ */
+function pickIconPath(value) {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object') return '';
+  const keys = Object.keys(value)
+    .map((key) => Number(key))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => b - a);
+  for (const key of keys) {
+    const hit = value[key];
+    if (typeof hit === 'string' && hit) return hit;
+  }
+  // 键不是数字的写法（罕见）也兜一下，别因为键名奇怪就没有图标
+  for (const key of Object.keys(value)) {
+    const hit = value[key];
+    if (typeof hit === 'string' && hit) return hit;
+  }
+  return '';
+}
+
+/**
+ * 归一化扩展内的相对路径：拒绝绝对路径、盘符与 `..` 逃逸。
+ * 返回空串表示这条路径不可用（调用方按"没有"处理，不抛错——图标缺了不该让整条记录装不上）。
+ */
+function safeRelativePath(raw) {
+  const text = String(raw || '').trim().replace(/\\/g, '/');
+  if (!text) return '';
+  if (text.startsWith('/') || /^[a-zA-Z]:/.test(text)) return '';
+  const parts = text.split('/').filter((part) => part && part !== '.');
+  if (parts.some((part) => part === '..')) return '';
+  return parts.join('/');
+}
+
+/**
+ * 解析 browserAction / action：工具栏要显示什么、点开加载哪个页面。
+ *
+ * 只做静态解析，不碰内核；拿不到就如实给空串，界面按"没有弹窗"处理。
+ * @returns {{hasAction: boolean, popup: string, title: string, iconPath: string}}
+ */
+function describeAction(manifest, messages, fallbackTitle) {
+  const raw =
+    manifest && manifest.action && typeof manifest.action === 'object'
+      ? manifest.action
+      : manifest && manifest.browser_action && typeof manifest.browser_action === 'object'
+        ? manifest.browser_action
+        : null;
+  if (!raw) return { hasAction: false, popup: '', title: '', iconPath: '', optionsPage: '' };
+
+  const title =
+    String(resolveMessage(raw.default_title, messages) || fallbackTitle || '').trim().slice(0, 120) || '';
+  const iconPath = safeRelativePath(pickIconPath(raw.default_icon) || pickIconPath(manifest.icons));
+  // 没有 popup 时退到这里（很多扩展只提供选项页，点图标至少能进设置）
+  const optionsPage = safeRelativePath(
+    manifest.options_page || (manifest.options_ui && manifest.options_ui.page) || '',
+  );
+
+  return {
+    hasAction: true,
+    popup: safeRelativePath(raw.default_popup),
+    title,
+    iconPath,
+    optionsPage,
   };
 }
 
@@ -329,9 +398,6 @@ function collectCapabilities(manifest, manifestVersion) {
   }
   if (hasMv3Worker) {
     warnings.push('MV3 后台 Service Worker 支持有限，依赖后台常驻的功能可能不稳定');
-  }
-  if (hasAction) {
-    warnings.push('没有浏览器工具栏图标入口，点击图标触发的功能无法操作（可用快捷键或页面右键菜单的部分替代）');
   }
   if (hasNativeMessaging) {
     warnings.push('需要与本地程序通信（nativeMessaging），本内核不支持');
@@ -426,6 +492,8 @@ class ExtensionManager {
           dir: item.dir,
           enabled: item.enabled !== false,
           capabilities: item.capabilities || null,
+          // 工具栏入口要用的静态信息（v1.20 起）：老索引没有这一项，下面补读一次 manifest
+          action: item.action || null,
           addedAt: Number(item.addedAt) || Date.now(),
           updatedAt: Number(item.updatedAt) || Date.now(),
           lastError: item.lastError || null,
@@ -441,6 +509,18 @@ class ExtensionManager {
         /* 备份失败也不阻塞启动 */
       }
       this.log('error', `扩展索引损坏，已备份为 ${path.basename(backup)}：${err.message}`);
+    }
+
+    // 老索引里没有 action 字段：补读一次 manifest，让已经在用的扩展升级后直接有工具栏入口，
+    // 不必让用户卸了重装。读不到（目录被删、manifest 坏了）就留 null，不影响其它记录。
+    for (const item of this.items) {
+      if (item.action) continue;
+      try {
+        const info = readManifest(item.dir);
+        item.action = info.action;
+      } catch {
+        item.action = null;
+      }
     }
   }
 
@@ -462,6 +542,7 @@ class ExtensionManager {
         dir: item.dir,
         enabled: item.enabled,
         capabilities: item.capabilities,
+        action: item.action || null,
         addedAt: item.addedAt,
         updatedAt: item.updatedAt,
         lastError: item.lastError,
@@ -492,6 +573,7 @@ class ExtensionManager {
       enabled: item.enabled,
       loaded: item.loaded,
       capabilities: item.capabilities,
+      action: item.action || null,
       addedAt: item.addedAt,
       updatedAt: item.updatedAt,
       lastError: item.lastError,
@@ -792,4 +874,7 @@ module.exports = {
   unzipBuffer,
   readManifest,
   collectCapabilities,
+  describeAction,
+  safeRelativePath,
+  pickIconPath,
 };

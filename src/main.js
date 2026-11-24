@@ -535,6 +535,8 @@ app.commandLine.appendSwitch('unsafely-treat-insecure-origin-as-secure', 'file:/
 const runtime = {
   mainWindow: null,
   onboardWindow: null,
+  /** 扩展弹窗窗口（E1-2）：同一时刻只留一个，点别的图标先把旧的关掉 */
+  extPopupWindow: null,
   tabManager: null,
   tray: null,
   apiServer: null,
@@ -2724,6 +2726,15 @@ const MEDIA_BATCH_MAX = 120;
  * 不把"我发出去了"当成"已经存好了"。
  */
 const MEDIA_DOWNLOAD_WAIT_MS = 60000;
+
+/* ---------------- 扩展工具栏与弹窗（v1.20.0，E1-2） ---------------- */
+
+/** 扩展图标读成 data URL 的上限：图标不该有几十 KB，超了按"没有图标"处理 */
+const EXT_ICON_MAX_BYTES = 64 * 1024;
+
+/** 扩展弹窗的默认尺寸：Chrome 生态的 popup 普遍在 300–420 宽，先给一屏能看 */
+const EXT_POPUP_W = 420;
+const EXT_POPUP_H = 560;
 
 /**
  * 把用户勾选的那几条存到本地。
@@ -8928,6 +8939,163 @@ function registerExtensionsIpc() {
     }
     const failure = await shell.openPath(runtime.extensions.storePath);
     return failure ? { ok: false, error: failure } : { ok: true };
+  });
+
+  /* ---------------- 工具栏图标与弹窗（v1.20.0，扩展补完 E1-2） ---------------- */
+
+  /**
+   * 把扩展图标读成 data URL。
+   *
+   * 为什么不直接给渲染层一个 file:// 路径：外壳的 CSP 是 `img-src 'self' data:`，
+   * file:// 会被静默拦掉（图裂但不报错），而且扩展目录在用户目录下，没必要让渲染层能指到那里。
+   * 目录逃逸做双保险：safeRelativePath 已拦 `..`，这里再用 resolve 结果复核一次。
+   */
+  function extensionIconDataUrl(item) {
+    const rel = item && item.action && item.action.iconPath;
+    if (!rel) return '';
+    const root = path.resolve(item.dir) + path.sep;
+    const full = path.resolve(item.dir, rel);
+    if (!full.startsWith(root)) return '';
+    try {
+      const stat = fs.statSync(full);
+      if (!stat.isFile() || stat.size > EXT_ICON_MAX_BYTES) return '';
+      const ext = path.extname(full).toLowerCase();
+      const mime =
+        ext === '.jpg' || ext === '.jpeg'
+          ? 'image/jpeg'
+          : ext === '.svg'
+            ? 'image/svg+xml'
+            : ext === '.webp'
+              ? 'image/webp'
+              : ext === '.gif'
+                ? 'image/gif'
+                : 'image/png';
+      return `data:${mime};base64,${fs.readFileSync(full).toString('base64')}`;
+    } catch {
+      return '';
+    }
+  }
+
+  /** 工具栏要显示的扩展清单：只列「已启用 + 已装载 + 声明了 action + 有运行时 id」的 */
+  ipcMain.handle('nyx:ext:actions', () => {
+    if (!runtime.extensions) return notReady;
+    const items = runtime.extensions
+      .list()
+      .filter((item) => item.enabled && item.loaded && item.runtimeId && item.action && item.action.hasAction)
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        title: (item.action && item.action.title) || item.name,
+        icon: extensionIconDataUrl(item),
+        hasPopup: Boolean(item.action && item.action.popup),
+      }));
+    return { ok: true, items };
+  });
+
+  /** 扩展弹窗窗口关掉后清引用，避免下次误判「已经开着」 */
+  function closeExtensionPopup() {
+    const win = runtime.extPopupWindow;
+    runtime.extPopupWindow = null;
+    if (win && !win.isDestroyed()) {
+      try {
+        win.destroy();
+      } catch {
+        /* 已经销毁就忽略 */
+      }
+    }
+  }
+
+  /**
+   * 点工具栏图标：在独立无边框窗口里打开扩展自己的 popup 页面。
+   *
+   * 为什么不放进外层 DOM：标签是 WebContentsView，永远盖在外壳之上（清单 A2 踩过），
+   * DOM 浮层会被页面盖住；扩展 popup 还必须跑在扩展所在的普通模式分区里才能用 chrome.* 能力。
+   */
+  ipcMain.handle('nyx:ext:open-popup', async (_event, payload) => {
+    if (!runtime.extensions) return notReady;
+    const id = String((payload && payload.id) || '');
+    const item = runtime.extensions.list().find((entry) => entry.id === id);
+    if (!item) return { ok: false, error: '没有这个扩展（可能已被移除）' };
+    if (!item.enabled) return { ok: false, error: '该扩展当前是关闭状态，先在设置里启用它' };
+    if (!item.loaded || !item.runtimeId) return { ok: false, error: '该扩展还没装载好，稍后再试或先点「重新装载」' };
+
+    const page = (item.action && item.action.popup) || (item.action && item.action.optionsPage) || '';
+    if (!page) {
+      return { ok: false, error: '该扩展没有弹窗，也没有选项页，点图标没有可显示的界面' };
+    }
+
+    closeExtensionPopup();
+
+    const url = `chrome-extension://${item.runtimeId}/${page}`;
+    const prefs = {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      // 扩展的能力挂在普通分区上，弹窗必须同分区才能访问 chrome.* 与它的存储
+      partition: 'persist:nyx-normal',
+    };
+    registerSecurityWindow('ext-popup', prefs);
+
+    const win = new BrowserWindow({
+      width: EXT_POPUP_W,
+      height: EXT_POPUP_H,
+      minWidth: 240,
+      minHeight: 200,
+      frame: true,
+      resizable: true,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      show: false,
+      title: (item.action && item.action.title) || item.name,
+      backgroundColor: THEME_BG[(runtime.uiStore && runtime.uiStore.get().theme) || 'ink'],
+      webPreferences: prefs,
+    });
+    runtime.extPopupWindow = win;
+
+    // 扩展页面自己不该开新窗口；要开链接就走系统浏览器（与标签页口径一致）
+    win.webContents.setWindowOpenHandler(({ url: target }) => {
+      if (/^https?:\/\//i.test(target)) shell.openExternal(target).catch(() => {});
+      return { action: 'deny' };
+    });
+    // 只许在扩展自己的源里导航，别的一律拦下（弹窗里点到外链不该把窗口变成浏览器）
+    win.webContents.on('will-navigate', (event, target) => {
+      if (!target.startsWith(`chrome-extension://${item.runtimeId}/`)) event.preventDefault();
+    });
+
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed()) return;
+      // 靠主窗口右上角落，别盖住标签内容中心
+      const mainBounds = runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow.getBounds() : null;
+      if (mainBounds) {
+        const x = Math.max(0, mainBounds.x + mainBounds.width - EXT_POPUP_W - 24);
+        const y = mainBounds.y + 96;
+        win.setPosition(Math.round(x), Math.round(y));
+      }
+      win.show();
+      win.focus();
+    });
+    win.on('closed', () => {
+      if (runtime.extPopupWindow === win) runtime.extPopupWindow = null;
+    });
+
+    try {
+      await win.loadURL(url);
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      if (runtime.diagnostics) {
+        runtime.diagnostics.error('EXT_POPUP_LOAD_FAILED', '扩展弹窗没能打开', { id, page, message });
+      }
+      closeExtensionPopup();
+      return { ok: false, error: `扩展弹窗没能打开：${message}` };
+    }
+
+    if (runtime.diagnostics) {
+      runtime.diagnostics.info('EXT_POPUP_OPEN', { id, page, hasPopup: Boolean(item.action && item.action.popup) });
+    }
+    return { ok: true, url, title: (item.action && item.action.title) || item.name };
   });
 }
 

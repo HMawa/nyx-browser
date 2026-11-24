@@ -90,6 +90,15 @@ const WINDOW_ROLES = [
     why: '独立窄接口（window.nyxDownloads），只读清单 + 打开/复制，沙箱开。',
   },
   {
+    role: 'ext-popup',
+    label: '扩展弹窗（工具栏图标点开）',
+    preload: '（无 preload：扩展自己的页面，不暴露任何接口）',
+    expect: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    why:
+      '加载 chrome-extension://<id>/<popup>，内容属于扩展本身，沙箱必须开、Node 能力必须关；' +
+      '窗口只允许在扩展源内导航（非 chrome-extension:// 一律拦），禁止开新窗口。',
+  },
+  {
     role: 'probe',
     label: '注入演示临时窗口',
     preload: 'src/preload.js',
