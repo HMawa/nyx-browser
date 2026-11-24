@@ -207,7 +207,7 @@
     if (statusbarEl._timer) clearTimeout(statusbarEl._timer);
     if (!isError) {
       statusbarEl._timer = setTimeout(() => {
-        statusbarEl.textContent = '就绪';
+        statusbarEl.textContent = tr('settings.dynamic.ready', '就绪');
         statusbarEl.classList.remove('ok');
       }, 3000);
     }
@@ -1372,14 +1372,14 @@
     }
 
     if (!window.nyx.processList) {
-      if (badge) { badge.textContent = '不可用'; badge.className = 'badge bad'; }
+      if (badge) { badge.textContent = tr('settings.dynamic.unavailable', '不可用'); badge.className = 'badge bad'; }
       if (statusEl) statusEl.textContent = '当前内核不支持读取进程信息。';
       return;
     }
 
     const res = await window.nyx.processList();
     if (!res || res.ok !== true) {
-      if (badge) { badge.textContent = '读不到'; badge.className = 'badge bad'; }
+      if (badge) { badge.textContent = tr('settings.dynamic.unreadable', '读不到'); badge.className = 'badge bad'; }
       if (statusEl) {
         statusEl.className = 'hint is-warn';
         statusEl.textContent = (res && res.error) || '读不到进程信息。';
@@ -1426,12 +1426,12 @@
     try {
       status = await window.nyx.getDiagnosticsStatus();
     } catch (err) {
-      if (statusEl) statusEl.textContent = '读取失败';
+      if (statusEl) statusEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
       if (gridEl) renderKvGrid(gridEl, [['错误', err.message]]);
       return;
     }
     if (!status || !status.ok) {
-      if (statusEl) statusEl.textContent = '读取失败';
+      if (statusEl) statusEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
       return;
     }
 
@@ -1595,7 +1595,7 @@
       data = await window.nyx.securitySwitches();
     } catch (err) {
       if (badgeEl) {
-        badgeEl.textContent = '读取失败';
+        badgeEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
         badgeEl.classList.add('is-bad');
       }
       if (summaryEl) renderKvGrid(summaryEl, [['错误', err.message]]);
@@ -1604,7 +1604,7 @@
 
     if (!data || data.error) {
       if (badgeEl) {
-        badgeEl.textContent = '读取失败';
+        badgeEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
         badgeEl.classList.add('is-bad');
       }
       if (summaryEl) renderKvGrid(summaryEl, [['错误', (data && data.error) || '未知原因']]);
@@ -1716,7 +1716,7 @@
     const res = await window.nyx.getUiPrefs();
     uiPrefs = res && res.ui ? res.ui : null;
     if (!uiPrefs) {
-      byId('appearance-state').textContent = '读取失败';
+      byId('appearance-state').textContent = tr('settings.dynamic.readFailed', '读取失败');
       return;
     }
     byId('pref-show-link-badge').checked = uiPrefs.showLinkBadge !== false;
@@ -1731,7 +1731,7 @@
     byId('pref-theme').value = uiPrefs.theme || 'ink';
     document.documentElement.dataset.theme = uiPrefs.theme || 'ink';
     renderDisplayBadges(uiPrefs);
-    byId('appearance-state').textContent = '已生效';
+    byId('appearance-state').textContent = tr('settings.dynamic.applied', '已生效');
   }
 
   /** 「主题与显示」三个徽标（清单 D3）：当前主题 / 动效档位 / 顶栏小字，一眼看到改了没有 */
@@ -2059,7 +2059,7 @@
     const grid = byId('privacy-grid');
 
     if (!status || status.ok === false) {
-      badge.textContent = '不可用';
+      badge.textContent = tr('settings.dynamic.unavailable', '不可用');
       badge.classList.remove('bad');
       renderKvGrid(grid, [['状态', (status && status.error) || '隐私模块未就绪']]);
       return;
@@ -2224,7 +2224,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn btn-mini';
-      button.textContent = '撤销';
+      button.textContent = tr('settings.dynamic.undo', '撤销');
       button.addEventListener('click', async () => {
         if (!window.confirm(`撤销该站点的设备授权？\n\n${item.origin}\n${labels}\n\n下次访问会重新询问。`)) return;
         const res = await window.nyx.revokePermission(item.origin);
@@ -2300,7 +2300,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-mini btn-danger';
-      btn.textContent = '删除';
+      btn.textContent = tr('settings.dynamic.delete', '删除');
       btn.addEventListener('click', () => removeCredential(entry.origin));
       actionCell.appendChild(btn);
       row.appendChild(actionCell);
@@ -2842,7 +2842,7 @@
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'btn btn-mini';
-        remove.textContent = '删除';
+        remove.textContent = tr('settings.dynamic.delete', '删除');
         remove.setAttribute('aria-label', `删掉模板「${template.label}」（只删模板，不动名单）`);
         remove.addEventListener('click', async () => {
           remove.disabled = true;
@@ -3306,7 +3306,7 @@
     const apply = async (policy) => {
       const hint = byId('gpu-policy-hint');
       if (hint) {
-        hint.textContent = '正在保存…';
+        hint.textContent = tr('settings.dynamic.saving', '正在保存…');
         hint.classList.remove('is-warn', 'is-ok');
       }
 
@@ -3427,7 +3427,7 @@
 
     const apply = async (minutes) => {
       const statusEl = byId('tab-sleep-status');
-      if (statusEl) statusEl.textContent = '正在保存…';
+      if (statusEl) statusEl.textContent = tr('settings.dynamic.saving', '正在保存…');
 
       let res = null;
       try {
@@ -3569,8 +3569,8 @@
   /** 回显「启动与主页」：输入框、启动方式单选、指定启动页与当前生效值 */
   function renderStartup(result) {
     if (!result || result.ok === false) {
-      byId('home-newtab-badge').textContent = '不可用';
-      byId('home-startup-badge').textContent = '不可用';
+      byId('home-newtab-badge').textContent = tr('settings.dynamic.unavailable', '不可用');
+      byId('home-startup-badge').textContent = tr('settings.dynamic.unavailable', '不可用');
       byId('home-hint').textContent = `读取失败：${(result && result.error) || '未知原因'}`;
       return;
     }
@@ -3601,7 +3601,7 @@
       ],
       ['标签上限', `${(appInfo && appInfo.maxTabs) || '—'} 个`],
     ]);
-    byId('startup-badge').textContent = '已生效';
+    byId('startup-badge').textContent = tr('settings.dynamic.applied', '已生效');
   }
 
   async function loadStartupPrefs() {
@@ -3924,7 +3924,7 @@
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'btn btn-mini';
-    remove.textContent = '删除';
+    remove.textContent = tr('settings.dynamic.delete', '删除');
     remove.addEventListener('click', () => removeExtension(item));
     actions.appendChild(remove);
 
@@ -4009,7 +4009,7 @@
     const res = await window.nyx.listExtensions();
     if (!res || !res.ok) {
       extensionsReady = false;
-      byId('ext-count').textContent = '读取失败';
+      byId('ext-count').textContent = tr('settings.dynamic.readFailed', '读取失败');
       const listEl = byId('ext-list');
       listEl.textContent = '';
       const failed = document.createElement('p');
@@ -4039,7 +4039,7 @@
     if (!box) return;
 
     if (typeof window.nyx.extOnlineHistory !== 'function') {
-      if (countEl) countEl.textContent = '不支持';
+      if (countEl) countEl.textContent = tr('settings.dynamic.unsupported', '不支持');
       box.textContent = '';
       box.appendChild(hintLine('当前内核不支持读取扩展版本历史。'));
       return;
@@ -4053,7 +4053,7 @@
 
     // 主进程会给出中文原因（更新源未配置 / 没有 extensions.json），原样透出即可
     if (!res || res.ok === false) {
-      if (countEl) countEl.textContent = '读取失败';
+      if (countEl) countEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
       box.appendChild(hintLine(`读取版本历史失败：${(res && res.error) || '未知原因'}`));
       return;
     }
@@ -4162,7 +4162,7 @@
     }
     btn.disabled = true;
     const original = btn.textContent;
-    btn.textContent = '更新中…';
+    btn.textContent = tr('settings.dynamic.updating', '更新中…');
     const res = await window.nyx.extOnlineInstall({ key: entry.key }).catch(() => null);
     if (!res || res.ok === false) {
       btn.disabled = false;
@@ -4189,7 +4189,7 @@
     // 回滚要重新下载并装载扩展，期间禁用按钮避免重复点击
     btn.disabled = true;
     const original = btn.textContent;
-    btn.textContent = '回滚中…';
+    btn.textContent = tr('settings.dynamic.rollingBack', '回滚中…');
     const res = await window.nyx.extOnlineRollback({ key: entry.key, version }).catch(() => null);
     if (!res || res.ok === false) {
       btn.disabled = false;
@@ -4219,7 +4219,7 @@
     updateAllBtn.addEventListener('click', async () => {
       updateAllBtn.disabled = true;
       const original = updateAllBtn.textContent;
-      updateAllBtn.textContent = '更新中…';
+      updateAllBtn.textContent = tr('settings.dynamic.updating', '更新中…');
       setStatus('正在更新全部扩展…');
       try {
         const result = await window.nyx.extOnlineUpdateAll();
@@ -4768,7 +4768,7 @@ async function loadSecurityBaseline() {
   if (!grid) return;
 
   if (typeof window.nyx.securityBaseline !== 'function') {
-    if (badge) badge.textContent = '不支持';
+    if (badge) badge.textContent = tr('settings.dynamic.unsupported', '不支持');
     grid.textContent = '';
     if (summary) summary.textContent = '当前内核不支持读取安全基线。';
     return;
@@ -4781,7 +4781,7 @@ async function loadSecurityBaseline() {
 
   if (!res || (res.ok === false && !Array.isArray(res.items))) {
     if (badge) {
-      badge.textContent = '读取失败';
+      badge.textContent = tr('settings.dynamic.readFailed', '读取失败');
       badge.className = 'badge bad';
     }
     grid.textContent = '';
@@ -4834,7 +4834,7 @@ async function loadSigningStatus(force) {
   }
 
   if (typeof window.nyx.signingStatus !== 'function') {
-    if (badge) badge.textContent = '不支持';
+    if (badge) badge.textContent = tr('settings.dynamic.unsupported', '不支持');
     grid.textContent = '';
     if (summary) summary.textContent = '当前内核不支持读取签名状态。';
     return;
@@ -4905,7 +4905,7 @@ async function loadNightlyStatus() {
 
   if (typeof window.nyx.nightlyStatus !== 'function') {
     if (badge) {
-      badge.textContent = '不支持';
+      badge.textContent = tr('settings.dynamic.unsupported', '不支持');
       badge.className = 'badge';
     }
     grid.textContent = '';
@@ -5035,7 +5035,7 @@ async function loadFootprint() {
     if (!grid) return;
 
     if (typeof window.nyx.updateFootprint !== 'function') {
-      if (badge) badge.textContent = '不支持';
+      if (badge) badge.textContent = tr('settings.dynamic.unsupported', '不支持');
       grid.textContent = '';
       if (paths) paths.textContent = '当前内核不支持读取更新源占用。';
       return;
@@ -5043,7 +5043,7 @@ async function loadFootprint() {
 
     const res = await window.nyx.updateFootprint().catch(() => null);
     if (!res || res.ok === false) {
-      if (badge) badge.textContent = '读取失败';
+      if (badge) badge.textContent = tr('settings.dynamic.readFailed', '读取失败');
       grid.textContent = '';
       if (paths) paths.textContent = `读取失败：${(res && res.error) || '未知原因'}`;
       return;
@@ -5744,7 +5744,7 @@ async function loadFootprint() {
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'site-remove';
-      remove.textContent = '删除';
+      remove.textContent = tr('settings.dynamic.delete', '删除');
       remove.dataset.target = rule.target;
       remove.dataset.mode = rule.mode || 'host';
       remove.setAttribute('aria-label', `从这张名单里删除 ${rule.target}`);
@@ -5759,7 +5759,7 @@ async function loadFootprint() {
     if (!payload || payload.ok === false) {
       const badge = byId('agent-sites-badge');
       if (badge) {
-        badge.textContent = '读不到';
+        badge.textContent = tr('settings.dynamic.unreadable', '读不到');
         badge.className = 'badge bad';
       }
       const status = byId('agent-sites-status');

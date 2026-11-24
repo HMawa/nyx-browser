@@ -501,6 +501,46 @@ check('富文本段落走 data-i18n-html：中文兜底与页面逐字一致、�
   assert.match(SETTINGS_JS, /out \+= escapeHtml\(match\[0\]\);/);
 });
 
+check('短徽标与按钮文案都走 tr()，改回硬编码中文就红（覆盖 33 处）', () => {
+  const zh = i18n.dictionaryFor('zh-CN');
+  const en = i18n.dictionaryFor('en-US');
+  /**
+   * 这批是把「徽标 / 按钮」上反复出现的短词从硬编码改成 tr()。
+   * 只锁这几句，是因为其余长句是一次性说明，翻它们要连语气一起改，
+   * 属于另一批；这里至少保证「最显眼的那几个字」不会再退回中文。
+   */
+  const SHORT = [
+    ['settings.dynamic.readFailed', '读取失败'],
+    ['settings.dynamic.unsupported', '不支持'],
+    ['settings.dynamic.unavailable', '不可用'],
+    ['settings.dynamic.unreadable', '读不到'],
+    ['settings.dynamic.applied', '已生效'],
+    ['settings.dynamic.saving', '正在保存…'],
+    ['settings.dynamic.updating', '更新中…'],
+    ['settings.dynamic.rollingBack', '回滚中…'],
+    ['settings.dynamic.delete', '删除'],
+    ['settings.dynamic.undo', '撤销'],
+    ['settings.dynamic.ready', '就绪'],
+  ];
+  for (const [key, text] of SHORT) {
+    assert.strictEqual(typeof zh[key], 'string', `zh-CN 缺 ${key}`);
+    assert.strictEqual(typeof en[key], 'string', `en-US 缺 ${key}`);
+    assert.notStrictEqual(zh[key], en[key], `${key} 中英文一样，等于没翻`);
+    // 反例守卫：谁把 tr(...) 改回硬编码，这里立刻红。
+    assert.ok(
+      SETTINGS_JS.includes(`tr('${key}', '${text}')`),
+      `${key} 没有走 tr()：设置页里应出现 tr('${key}', '${text}')`,
+    );
+    assert.ok(
+      !SETTINGS_JS.includes(`textContent = '${text}'`),
+      `${text} 又变成硬编码了：应改成 textContent = tr('${key}', '${text}')`,
+    );
+  }
+  // 覆盖面兜底：33 处替换如果被谁删回去，tr() 的调用次数会掉下来。
+  const trCalls = (SETTINGS_JS.match(/tr\('settings\./g) || []).length;
+  assert.ok(trCalls >= 33, `tr() 调用只有 ${trCalls} 处，少于这批改造的 33 处`);
+});
+
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);
 if (failures.length) {
   console.log('\n失败项：');
