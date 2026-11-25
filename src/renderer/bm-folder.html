@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-i18n-document="bookmarks.folderTitle">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -15,9 +15,9 @@
   <body>
     <div class="bf-panel">
       <!-- 头部：说明这是把当前页收进哪个文件夹 -->
-      <div class="bf-head">收藏到…</div>
+      <div class="bf-head" data-i18n="bookmarks.folderHead">收藏到…</div>
       <!-- 搜索框（v1.6.0）：文件夹多了以后，直接打字过滤比翻列表快 -->
-      <input class="bf-search" id="bf-search" type="text" placeholder="搜索文件夹…" spellcheck="false" autocomplete="off" />
+      <input class="bf-search" id="bf-search" type="text" placeholder="搜索文件夹…" data-i18n-placeholder="bookmarks.searchPlaceholder" spellcheck="false" autocomplete="off" />
       <!-- 文件夹列表：主进程推送数据后由 bm-folder.js 填充 -->
       <div class="bf-list" id="bf-list"></div>
       <!-- 新建文件夹命名（v1.7.0）：留空则用「新文件夹 <日期>」自动命名 -->
@@ -27,11 +27,13 @@
           id="bf-new-input"
           type="text"
           placeholder="新建文件夹名称（留空自动命名）"
+          data-i18n-placeholder="bookmarks.newFolderPlaceholder"
           spellcheck="false"
           autocomplete="off"
         />
       </div>
     </div>
-    <script src="bm-folder.js"></script>
+    <script src="page-i18n.js"></script>
+<script src="bm-folder.js"></script>
   </body>
 </html>

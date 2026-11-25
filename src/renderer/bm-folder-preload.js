@@ -57,4 +57,21 @@ contextBridge.exposeInMainWorld('bmFolder', {
 
   /** 打开一条置顶建议（v1.13.0）：主进程在当前标签导航并收起浮层 */
   openUrl: (url) => ipcRenderer.invoke('nyx:bookmarks:folder-open-url', { url }),
+
+  /** 当前界面语言（整份字典）：收藏浮层是独立窗口，自己读一次 */
+  languageState: () => ipcRenderer.invoke('nyx:i18n:state'),
+
+  /** 语言切换广播（返回退订函数） */
+  onLanguageChanged: (handler) => {
+    if (typeof handler !== 'function') return () => {};
+    const listener = (_event, payload) => {
+      try {
+        handler(payload || {});
+      } catch (err) {
+        console.error('[Nyx] 收藏浮层的语言切换回调异常：', err && err.message);
+      }
+    };
+    ipcRenderer.on('nyx:i18n:changed', listener);
+    return () => ipcRenderer.removeListener('nyx:i18n:changed', listener);
+  },
 });

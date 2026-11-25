@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-i18n-document="bookmarks.manageWindowTitle">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -16,12 +16,12 @@
     <!-- 顶部工具栏：标题、统计、删除按钮 -->
     <header class="bm-head">
       <div class="bm-head-left">
-        <span class="bm-title">书签管理</span>
+        <span class="bm-title" data-i18n="bookmarks.manageTitle">书签管理</span>
         <span class="bm-count" id="bm-count"></span>
       </div>
       <div class="bm-head-right">
-        <button class="bm-btn bm-btn-danger" id="bm-delete" type="button">删除选中</button>
-        <button class="bm-btn" id="bm-close" type="button">关闭</button>
+        <button class="bm-btn bm-btn-danger" id="bm-delete" type="button" data-i18n="bookmarks.deleteSelected">删除选中</button>
+        <button class="bm-btn" id="bm-close" type="button" data-i18n="bookmarks.close">关闭</button>
       </div>
     </header>
 
@@ -31,13 +31,14 @@
     <!-- 页内二次确认条：删除前弹出，避免误删 -->
     <div class="bm-confirm" id="bm-confirm" hidden>
       <span class="bm-confirm-msg" id="bm-confirm-msg"></span>
-      <button class="bm-btn bm-btn-danger" id="bm-confirm-ok" type="button">确认删除</button>
-      <button class="bm-btn" id="bm-confirm-cancel" type="button">取消</button>
+      <button class="bm-btn bm-btn-danger" id="bm-confirm-ok" type="button" data-i18n="bookmarks.confirmOk">确认删除</button>
+      <button class="bm-btn" id="bm-confirm-cancel" type="button" data-i18n="bookmarks.cancel">取消</button>
     </div>
 
     <!-- 操作结果提示条（移动失败 / 空选等），几秒后自动消失 -->
     <div class="bm-status" id="bm-status" hidden></div>
 
+    <script src="page-i18n.js"></script>
     <script src="bm-manage.js"></script>
   </body>
 </html>

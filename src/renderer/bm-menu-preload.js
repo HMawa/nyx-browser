@@ -49,4 +49,21 @@ contextBridge.exposeInMainWorld('bmMenu', {
 
   /** 主动关闭浮层（幂等） */
   close: () => ipcRenderer.invoke('nyx:bm:menu-close'),
+
+  /** 当前界面语言（整份字典）：浮层是独立窗口，自己读一次 */
+  languageState: () => ipcRenderer.invoke('nyx:i18n:state'),
+
+  /** 语言切换广播（返回退订函数） */
+  onLanguageChanged: (handler) => {
+    if (typeof handler !== 'function') return () => {};
+    const listener = (_event, payload) => {
+      try {
+        handler(payload || {});
+      } catch (err) {
+        console.error('[Nyx] 书签浮层的语言切换回调异常：', err && err.message);
+      }
+    };
+    ipcRenderer.on('nyx:i18n:changed', listener);
+    return () => ipcRenderer.removeListener('nyx:i18n:changed', listener);
+  },
 });

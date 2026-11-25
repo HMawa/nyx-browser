@@ -23,6 +23,15 @@
     return node;
   }
 
+  /** 当前语言的整份字典（v1.20.1：浮层也跟界面语言） */
+  let pageDict = {};
+
+  /** 取词：有译文用译文，否则回落中文原文 */
+  function t(key, fallback) {
+    const text = pageDict[key];
+    return typeof text === 'string' && text ? text : fallback;
+  }
+
   /**
    * 渲染浮层条目。
    * items 元素：{ title, url?, depth, folder? }
@@ -32,7 +41,7 @@
   function render(items) {
     listEl.textContent = '';
     if (!items || !items.length) {
-      listEl.appendChild(el('div', 'bm-menu-empty', '（空文件夹）'));
+      listEl.appendChild(el('div', 'bm-menu-empty', t('bookmarks.menuEmpty', '（空文件夹）')));
       return;
     }
     const frag = document.createDocumentFragment();
@@ -40,7 +49,7 @@
       if (!it || typeof it !== 'object') continue;
       const depth = Number(it.depth) || 0;
       if (it.folder) {
-        const head = el('div', 'bm-menu-folder', it.title || '未命名文件夹');
+        const head = el('div', 'bm-menu-folder', it.title || t('bookmarks.unnamed', '未命名文件夹'));
         head.style.paddingLeft = `${10 + depth * 18}px`;
         frag.appendChild(head);
       } else {
@@ -57,5 +66,20 @@
   }
 
   // 主进程推送浮层数据后渲染（窗口复用时也会重新推送）
-  api.onData((payload) => render(payload.items));
+  let lastItems = [];
+  api.onData((payload) => {
+    lastItems = (payload && payload.items) || [];
+    render(lastItems);
+  });
+
+  // 界面语言（v1.20.1）：独立窗口自己读一次字典，切换后重渲染
+  if (window.PageI18n) {
+    window.PageI18n.initPageI18n({
+      api,
+      onApplied: (result) => {
+        pageDict = (result && result.dict) || {};
+        if (lastItems.length) render(lastItems);
+      },
+    });
+  }
 })();

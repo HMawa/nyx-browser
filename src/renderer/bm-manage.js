@@ -42,6 +42,19 @@
     return node;
   }
 
+  /** 当前语言的整份字典（v1.20.1：书签管理窗口也跟界面语言） */
+  let pageDict = {};
+
+  /** 取词：有译文用译文，否则回落中文原文；`{name}` 占位符漏传保留原样 */
+  function t(key, fallback, vars) {
+    const raw = pageDict[key];
+    const text = typeof raw === 'string' && raw ? raw : fallback;
+    if (!vars) return text;
+    return String(text).replace(/\{([a-zA-Z][\w.-]*)\}/g, (whole, name) =>
+      vars[name] == null ? whole : String(vars[name]),
+    );
+  }
+
   /** 重新拉取书签树并渲染 */
   async function load() {
     let res = null;
@@ -60,7 +73,7 @@
   function renderTree() {
     treeEl.textContent = '';
     if (!root || !Array.isArray(root.children) || root.children.length === 0) {
-      treeEl.appendChild(el('div', 'bm-empty', '（暂无书签）'));
+      treeEl.appendChild(el('div', 'bm-empty', t('bookmarks.empty', '（暂无书签）')));
       updateCount();
       return;
     }
@@ -92,7 +105,9 @@
     const cb = el('input', 'bm-cb');
     cb.type = 'checkbox';
     cb.dataset.id = String(node.id);
-    cb.title = node.url ? `打开：${node.url}` : '勾选以批量删除（将连带删除文件夹内全部书签）';
+    cb.title = node.url
+      ? t('bookmarks.openUrl', '打开：{url}', { url: node.url })
+      : t('bookmarks.selectForDelete', '勾选以批量删除（将连带删除文件夹内全部书签）');
     cb.addEventListener('change', () => onCheck(node, cb.checked));
     row.appendChild(cb);
 
@@ -100,7 +115,9 @@
       // 文件夹：展开 / 折叠箭头
       const arrow = el('button', 'bm-arrow', collapsed.has(node.id) ? '▶' : '▼');
       arrow.type = 'button';
-      arrow.title = collapsed.has(node.id) ? '展开文件夹' : '折叠文件夹';
+      arrow.title = collapsed.has(node.id)
+      ? t('bookmarks.expandFolder', '展开文件夹')
+      : t('bookmarks.collapseFolder', '折叠文件夹');
       arrow.addEventListener('click', () => {
         if (collapsed.has(node.id)) collapsed.delete(node.id);
         else collapsed.add(node.id);
@@ -114,7 +131,7 @@
     const label = el(
       'span',
       node.url ? 'bm-label bm-label-url' : 'bm-label bm-label-folder',
-      node.title || (node.url ? node.url : '未命名文件夹'),
+      node.title || (node.url ? node.url : t('bookmarks.unnamed', '未命名文件夹')),
     );
     if (node.url) label.title = node.url;
     row.appendChild(label);
@@ -123,11 +140,11 @@
     const ops = el('span', 'bm-ops');
     const up = el('button', 'bm-op', '↑');
     up.type = 'button';
-    up.title = '在同级内上移';
+    up.title = t('bookmarks.moveUp', '在同级内上移');
     up.addEventListener('click', () => move(node.id, 'up'));
     const down = el('button', 'bm-op', '↓');
     down.type = 'button';
-    down.title = '在同级内下移';
+    down.title = t('bookmarks.moveDown', '在同级内下移');
     down.addEventListener('click', () => move(node.id, 'down'));
     ops.appendChild(up);
     ops.appendChild(down);
@@ -175,8 +192,14 @@
     };
     if (root && Array.isArray(root.children)) countUrls(root.children);
     const checked = treeEl.querySelectorAll('input.bm-cb:checked').length;
-    countEl.textContent = `共 ${total} 个书签${checked ? `，已选 ${checked} 项` : ''}`;
-    delBtn.textContent = checked ? `删除选中（${checked}）` : '删除选中';
+    const totalText = t('bookmarks.count', '共 {total} 个书签', { total });
+    const checkedText = checked
+      ? t('bookmarks.countChecked', '，已选 {checked} 项', { checked })
+      : '';
+    countEl.textContent = totalText + checkedText;
+    delBtn.textContent = checked
+      ? t('bookmarks.deleteSelectedCount', '删除选中（{n}）', { n: checked })
+      : t('bookmarks.deleteSelected', '删除选中');
   }
 
   /** 底部状态提示，2 秒后自动消失 */
@@ -195,11 +218,11 @@
     try {
       res = await api.move(id, direction);
     } catch (err) {
-      flash('移动失败');
+      flash(t('bookmarks.moveFailed', '移动失败'));
       return;
     }
     if (!res || res.ok === false) {
-      flash((res && res.error) || '移动失败');
+      flash((res && res.error) || t('bookmarks.moveFailed', '移动失败'));
       return;
     }
     if (res.moved) load();
@@ -211,11 +234,15 @@
   delBtn.addEventListener('click', () => {
     const ids = collectCheckedIds();
     if (!ids.length) {
-      flash('请先勾选要删除的书签');
+      flash(t('bookmarks.pickFirst', '请先勾选要删除的书签'));
       return;
     }
     pendingDelete = ids;
-    confirmMsg.textContent = `将删除 ${ids.length} 项（文件夹会连带删除其内全部书签），此操作不可撤销。`;
+    confirmMsg.textContent = t(
+      'bookmarks.confirmDelete',
+      '将删除 {n} 项（文件夹会连带删除其内全部书签），此操作不可撤销。',
+      { n: ids.length }
+    );
     confirmBar.hidden = false;
   });
 
@@ -228,14 +255,14 @@
     try {
       res = await api.removeMany(ids);
     } catch (err) {
-      flash('删除失败');
+      flash(t('bookmarks.deleteFailed', '删除失败'));
       return;
     }
     if (res && res.ok) {
-      flash(`已删除 ${res.removed || 0} 项`);
+      flash(t('bookmarks.deleted', '已删除 {n} 项', { n: res.removed || 0 }));
       load();
     } else {
-      flash((res && res.error) || '删除失败');
+      flash((res && res.error) || t('bookmarks.deleteFailed', '删除失败'));
     }
   });
 
@@ -248,6 +275,18 @@
 
   // 重新聚焦时同步最新数据（主窗口可能刚导入书签）
   window.addEventListener('focus', load);
+
+  // 界面语言（v1.20.1）：独立窗口自己读一次字典，切换后重贴静态文案并重画树
+  if (window.PageI18n) {
+    window.PageI18n.initPageI18n({
+      api,
+      onApplied: (result) => {
+        pageDict = (result && result.dict) || {};
+        if (root) renderTree();
+        else updateCount();
+      },
+    });
+  }
 
   load();
 })();

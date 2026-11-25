@@ -47,6 +47,19 @@
     return node;
   }
 
+  /** 当前语言的整份字典（v1.20.1：收藏浮层也跟界面语言） */
+  let pageDict = {};
+
+  /** 取词：有译文用译文，否则回落中文原文；`{name}` 占位符漏传保留原样 */
+  function t(key, fallback, vars) {
+    const raw = pageDict[key];
+    const text = typeof raw === 'string' && raw ? raw : fallback;
+    if (!vars) return text;
+    return String(text).replace(/\{([a-zA-Z][\w.-]*)\}/g, (whole, name) =>
+      vars[name] == null ? whole : String(vars[name]),
+    );
+  }
+
   /** 按搜索词过滤：只过滤文件夹行；「新建文件夹并收藏…」始终保留在末尾 */
   function visibleItems() {
     const needle = filterText.trim().toLowerCase();
@@ -72,11 +85,17 @@
 
     if (!visible.length) {
       listEl.appendChild(
-        el('div', 'bf-empty', filterText.trim() ? `没有匹配「${filterText.trim()}」的文件夹` : '还没有文件夹，先收藏到书签栏'),
+        el(
+          'div',
+          'bf-empty',
+          filterText.trim()
+            ? t('bookmarks.noMatch', '没有匹配「{q}」的文件夹', { q: filterText.trim() })
+            : t('bookmarks.noFolders', '还没有文件夹，先收藏到书签栏'),
+        ),
       );
       // 没有匹配时仍给「新建文件夹」入口，避免用户卡住
       const emptyCreate = el('div', 'bf-item bf-item-new bf-item-pick');
-      emptyCreate.appendChild(el('span', 'bf-name', '新建文件夹并收藏…'));
+      emptyCreate.appendChild(el('span', 'bf-name', t('bookmarks.newFolderPick', '新建文件夹并收藏…')));
       emptyCreate.addEventListener('click', () => createFolderAndBookmark());
       listEl.appendChild(emptyCreate);
       highlight(-1);
@@ -87,7 +106,7 @@
 
     // 置顶建议（v1.13.0）：常用页面直达，不必先打字
     if (pinned.length) {
-      frag.appendChild(el('div', 'bf-head bf-head-pinned', '置顶建议'));
+      frag.appendChild(el('div', 'bf-head bf-head-pinned', t('bookmarks.pinnedGroup', '置顶建议')));
       for (const item of pinned) {
         const row = el('div', 'bf-item bf-item-pinned');
         row.title = item.url;
@@ -103,13 +122,13 @@
     // 「最近使用」（v1.8.0）：置顶 2~3 个常用落点，省一次翻找
     const recentUsable = recent.filter((item) => !filterText.trim() || String(item.title || '').toLowerCase().includes(filterText.trim().toLowerCase()));
     if (recentUsable.length) {
-      frag.appendChild(el('div', 'bf-head bf-head-recent', '最近使用'));
+      frag.appendChild(el('div', 'bf-head bf-head-recent', t('bookmarks.recentGroup', '最近使用')));
       for (const item of recentUsable) {
         const row = el('div', 'bf-item bf-item-recent');
         row.dataset.folderId = String(item.id);
         row.classList.add('bf-item-pick');
-        row.title = '点击收藏到这里；右键 = 在此新建子文件夹';
-        row.appendChild(el('span', 'bf-name', item.title || '未命名文件夹'));
+        row.title = t('bookmarks.pickHere', '点击收藏到这里；右键 = 在此新建子文件夹');
+        row.appendChild(el('span', 'bf-name', item.title || t('bookmarks.unnamed', '未命名文件夹')));
         const count = Number(item.count);
         if (Number.isFinite(count) && count > 0) row.appendChild(el('span', 'bf-count', String(count)));
         row.addEventListener('mouseenter', () =>
@@ -130,8 +149,8 @@
       const row = el('div', `bf-item${depth ? ` bf-depth-${depth}` : ''}`);
       row.dataset.folderId = String(item.id);
       row.classList.add('bf-item-pick');
-      row.title = '点击收藏到这里；右键 = 在此新建子文件夹并收藏';
-      row.appendChild(el('span', 'bf-name', item.title || '未命名文件夹'));
+      row.title = t('bookmarks.pickHereCreate', '点击收藏到这里；右键 = 在此新建子文件夹并收藏');
+      row.appendChild(el('span', 'bf-name', item.title || t('bookmarks.unnamed', '未命名文件夹')));
       const count = Number(item.count);
       if (Number.isFinite(count) && count > 0) {
         row.appendChild(el('span', 'bf-count', String(count)));
@@ -149,7 +168,7 @@
     // 分隔线 + 新建文件夹（放在列表末尾，避免和"书签栏"混淆）
     frag.appendChild(el('div', 'bf-divider'));
     const createRow = el('div', 'bf-item bf-item-new bf-item-pick');
-    createRow.appendChild(el('span', 'bf-name', '新建文件夹并收藏…'));
+    createRow.appendChild(el('span', 'bf-name', t('bookmarks.newFolderPick', '新建文件夹并收藏…')));
     createRow.addEventListener('mouseenter', () =>
       highlight(Array.from(listEl.querySelectorAll('.bf-item-pick')).indexOf(createRow)),
     );
@@ -225,6 +244,17 @@
       if (!row) return;
       event.preventDefault();
       api.pick(row.dataset.folderId);
+    }
+    // 界面语言（v1.20.1）：独立窗口自己读一次字典，切换后重画一遍
+    if (window.PageI18n) {
+      window.PageI18n.initPageI18n({
+        api,
+        onApplied: (result) => {
+          pageDict = (result && result.dict) || {};
+          // 还没收到文件夹数据时不重画，否则会把列表闪成空态
+          if (items.length || recent.length || pinned.length) render(activeIndex);
+        },
+      });
     }
   });
 })();

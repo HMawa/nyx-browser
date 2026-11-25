@@ -37,6 +37,8 @@ const ALLOWED_NAMESPACES = [
   'downloads',
   // 地址栏建议浮层（i18n-9）：独立无边框窗口，自己读一次字典
   'addrSuggest',
+  // 书签三件套（i18n-10）：下拉浮层、管理窗口、收藏浮层
+  'bookmarks',
 ];
 
 let passed = 0;
@@ -564,6 +566,14 @@ check('小页面（起始页 / 空白页 / 下载中心 / 地址建议）的键�
     blank: [read('blank.html'), read('blank.js')],
     downloads: [read('downloads.html'), read('downloads.js')],
     addrSuggest: [read('addr-suggest.html'), read('addr-suggest.js')],
+    bookmarks: [
+      read('bm-menu.html'),
+      read('bm-menu.js'),
+      read('bm-manage.html'),
+      read('bm-manage.js'),
+      read('bm-folder.html'),
+      read('bm-folder.js'),
+    ],
     page: [read('page-i18n.js')],
   };
   const zh = i18n.dictionaryFor('zh-CN');
@@ -612,6 +622,13 @@ check('小页面（起始页 / 空白页 / 下载中心 / 地址建议）的键�
   assert.match(BLANK_HTML, /script-src 'self'/);
   assert.match(read('downloads.html'), /<script src="page-i18n\.js"><\/script>/);
   assert.match(read('addr-suggest.html'), /<script src="page-i18n\.js"><\/script>/);
+  for (const page of ['bm-menu.html', 'bm-manage.html', 'bm-folder.html']) {
+    assert.match(
+      read(page),
+      /<script src="page-i18n\.js"><\/script>/,
+      `${page} 没接 page-i18n.js`
+    );
+  }
 });
 
 check('下载中心脚本里的中文兜底与语言包中文逐字一致（切回中文不走样）', () => {
@@ -673,6 +690,45 @@ check('地址建议浮层脚本里的中文兜底与语言包中文逐字一致�
       .slice(0, 3)
       .join('、')}`
   );
+});
+
+check('书签三件套脚本里的中文兜底与语言包一致（切回中文不走样）', () => {
+  const zh = i18n.dictionaryFor('zh-CN');
+  const mismatched = [];
+  let total = 0;
+  for (const name of ['bm-menu.js', 'bm-manage.js', 'bm-folder.js']) {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', name), 'utf8');
+    const calls = [
+      ...source.matchAll(/t\(\s*'(bookmarks\.[a-zA-Z0-9_.]+)'\s*,\s*'((?:[^'\\]|\\.)*)'/g),
+    ];
+    total += calls.length;
+    for (const [, key, fallback] of calls) {
+      if (typeof zh[key] !== 'string') {
+        mismatched.push(`${name}: ${key}（语言包没有）`);
+        continue;
+      }
+      if (zh[key] !== fallback) {
+        mismatched.push(`${name}: ${key}（包内「${zh[key]}」≠ 脚本「${fallback}」）`);
+      }
+    }
+    // 去掉 t() 的兜底参数与注释后，脚本里不该还剩中文。
+    // console.* 那几行是开发者日志（本仓库日志一律中文），不算用户可见文案，放行。
+    const codeOnly = source
+      .replace(/t\(\s*'(bookmarks\.[a-zA-Z0-9_.]+)'\s*,\s*'(?:[^'\\]|\\.)*'/g, 't($1, ')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/[^\n]*/g, '')
+      .split('\n')
+      .filter((line) => !/console\.(warn|error|log|info)/.test(line))
+      .join('\n');
+    assert.ok(
+      !CJK.test(codeOnly),
+      `${name} 里还写死着中文：${(codeOnly.match(/'[^'\n]*[\u4e00-\u9fa5][^'\n]*'/g) || [])
+        .slice(0, 3)
+        .join('、')}`
+    );
+  }
+  assert.ok(total >= 12, `书签三件套里的 t() 调用太少：${total}`);
+  assert.deepStrictEqual(mismatched, [], `书签三件套的兜底与语言包不一致：${mismatched.join('、')}`);
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);

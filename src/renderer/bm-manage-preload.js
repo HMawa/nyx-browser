@@ -49,4 +49,21 @@ contextBridge.exposeInMainWorld('bmManage', {
 
   /** 关闭管理窗口 */
   close: () => ipcRenderer.invoke('nyx:bm:manage-close'),
+
+  /** 当前界面语言（整份字典）：管理窗口是独立窗口，自己读一次 */
+  languageState: () => ipcRenderer.invoke('nyx:i18n:state'),
+
+  /** 语言切换广播（返回退订函数） */
+  onLanguageChanged: (handler) => {
+    if (typeof handler !== 'function') return () => {};
+    const listener = (_event, payload) => {
+      try {
+        handler(payload || {});
+      } catch (err) {
+        console.error('[Nyx] 书签管理的语言切换回调异常：', err && err.message);
+      }
+    };
+    ipcRenderer.on('nyx:i18n:changed', listener);
+    return () => ipcRenderer.removeListener('nyx:i18n:changed', listener);
+  },
 });
