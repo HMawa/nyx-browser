@@ -1,6 +1,18 @@
 'use strict';
 
 /**
+ * 工具箱面板的中英取词。
+ *
+ * 表在 `toolbox-l10n.js`（脚本在前，见 `index.html`）：键就是中文原文，查不到时**原样返回中文**，
+ * 绝不会把键名或空串漏到界面上。没有这个脚本时（老包 / 单文件调试）退化成恒等函数，
+ * 面板照样能用，只是不跟着语言变。
+ */
+const TB = (key, vars) =>
+  typeof globalThis.ToolboxL10n !== 'undefined' && typeof globalThis.ToolboxL10n.tb === 'function'
+    ? globalThis.ToolboxL10n.tb(key, vars)
+    : key;
+
+/**
  * 工具箱面板：资源嗅探 / 网络抓包 / 页面环境。
  *
  * 设计边界：
@@ -246,7 +258,7 @@
   const HISTORY_CUSTOM_KEY = 'nyx:tb:history-custom';
   /** 时间段取值与中文标签：非法值一律退回 all */
   const HISTORY_RANGE_KEYS = ['all', 'today', 'week', 'month', 'older', 'custom'];
-  const HISTORY_RANGE_LABEL = { all: '全部', today: '今天', week: '近 7 天', month: '近 30 天', older: '更早', custom: '自定义' };
+  const HISTORY_RANGE_LABEL = { all: TB('全部'), today: TB('今天'), week: TB('近 7 天'), month: TB('近 30 天'), older: TB('更早'), custom: TB('自定义') };
   /** 「近 7 天」的窗口长度：7×24 小时 */
   const HISTORY_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
   /** 「近 30 天」与「更早」的分界：30×24 小时（v1.9.0 起「更早」= 早于 30 天） */
@@ -490,9 +502,9 @@
       const comma = raw.indexOf(',');
       const semi = raw.indexOf(';');
       const mime = raw.slice(5, semi > 0 ? semi : comma > 0 ? comma : 32);
-      return `内联数据（${mime || '未知类型'}）`;
+      return `内联数据（${mime || TB('未知类型')}）`;
     }
-    if (raw.startsWith('blob:')) return 'Blob 内存资源';
+    if (raw.startsWith('blob:')) return TB('Blob 内存资源');
     try {
       const u = new URL(raw);
       const seg = u.pathname.split('/').filter(Boolean).pop() || '';
@@ -541,7 +553,7 @@
     }
     if (result.ok === false) {
       if (result.canceled) return false;
-      toast(result.error || '操作失败', 'err');
+      toast(result.error || TB('操作失败'), 'err');
       return false;
     }
     if (okMessage) toast(okMessage);
@@ -549,10 +561,10 @@
   }
 
   function copy(text, label) {
-    if (!text) return toast('没有可复制的内容', 'warn');
+    if (!text) return toast(TB('没有可复制的内容'), 'warn');
     nyx.copyToolboxText({ text: String(text) }).then((res) => {
-      if (res && res.ok) toast(`${label || '内容'}已复制到剪贴板`);
-      else toast((res && res.error) || '复制失败', 'err');
+      if (res && res.ok) toast(`${label || TB('内容')}已复制到剪贴板`);
+      else toast((res && res.error) || TB('复制失败'), 'err');
     });
   }
 
@@ -647,6 +659,45 @@
     if (name === 'net') queueVisibleNetIcons();
   }
 
+  /* ============================ 界面语言 ============================ */
+
+  /** 当前可见页签（页签按钮上的 is-on 是唯一真相，别另存一份状态） */
+  function currentPaneName() {
+    const btn = els.nav && els.nav.querySelector('.tb-nav-btn.is-on');
+    return btn && btn.dataset.pane ? btn.dataset.pane : 'sniff';
+  }
+
+  /**
+   * 切语言后重铺当前页签。
+   *
+   * 面板里的文案是**渲染时**取词的（列表行、筛选条、状态行都走 TB），所以重跑一次
+   * 当前的加载/渲染函数就能整块换成新语言；不重开面板、不动宽度、不打断抓包。
+   */
+  function applyToolboxLanguage(locale) {
+    if (typeof globalThis.ToolboxL10n === 'undefined') return;
+    globalThis.ToolboxL10n.setLocale(locale);
+    if (!tb.open) return;
+    switchPane(currentPaneName());
+    renderEnvNote();
+  }
+
+  /** 跟外壳的语言通道接上：启动读一次，之后跟着广播走 */
+  function bindToolboxLanguage() {
+    const api = window.nyx;
+    if (!api || typeof api.languageState !== 'function') return;
+    api
+      .languageState()
+      .then((payload) => {
+        applyToolboxLanguage(payload && payload.resolved ? payload.resolved.locale : '');
+      })
+      .catch(() => {});
+    if (typeof api.onLanguageChanged === 'function') {
+      api.onLanguageChanged((payload) => {
+        applyToolboxLanguage(payload && payload.resolved ? payload.resolved.locale : '');
+      });
+    }
+  }
+
   /* ============================ 页签栏横滑 ============================ */
   /* 8 个页签在窄面板里排不下，容器改为横向滚动；本段只做交互补偿：
      滚轮转横向、切页/聚焦后滚入视野、两端渐隐提示。 */
@@ -725,10 +776,10 @@
   function renderFollowHint() {
     if (!els.netFollowHint) return;
     if (tb.followMode === 'lock') {
-      els.netFollowHint.textContent = `已锁定：${tb.lockedTitle || '这个标签'}（切标签不会换数据）`;
+      els.netFollowHint.textContent = `已锁定：${tb.lockedTitle || TB('这个标签')}（切标签不会换数据）`;
       els.netFollowHint.classList.add('is-locked');
     } else {
-      els.netFollowHint.textContent = '跟随当前标签';
+      els.netFollowHint.textContent = TB('跟随当前标签');
       els.netFollowHint.classList.remove('is-locked');
     }
   }
@@ -788,7 +839,7 @@
         renderAll();
         return;
       }
-      toast((res && res.error) || '读取抓包记录失败', 'warn');
+      toast((res && res.error) || TB('读取抓包记录失败'), 'warn');
       renderAll();
       return;
     }
@@ -880,22 +931,22 @@
   ];
 
   const KIND_LABEL = {
-    video: '视频',
-    audio: '音频',
-    image: '图片',
+    video: TB('视频'),
+    audio: TB('音频'),
+    image: TB('图片'),
     hls: 'HLS',
     dash: 'DASH',
-    subtitle: '字幕',
+    subtitle: TB('字幕'),
   };
 
   /** 本页媒体清单的种类名（与 src/core/media-collector.js 的 KIND_LABELS 对齐） */
   const KIND_LABEL_MEDIA = {
-    image: '图片',
-    icon: '图标',
-    svg: '矢量图',
-    background: '背景图',
-    poster: '视频封面',
-    video: '视频',
+    image: TB('图片'),
+    icon: TB('图标'),
+    svg: TB('矢量图'),
+    background: TB('背景图'),
+    poster: TB('视频封面'),
+    video: TB('视频'),
   };
 
   function ruleOf(list, key) {
@@ -1003,7 +1054,7 @@
     });
     // 「只看失败」是独立开关（不与类型互斥），所以不放进 renderChips 的列表里，
     // 而是在同一行末尾补一枚胶囊：每次重渲染都会重建，选中态跟着 tb.netOnlyFailed 走。
-    const toggle = el('button', `tb-chip tb-chip-toggle${tb.netOnlyFailed ? ' is-on' : ''}`, '只看失败');
+    const toggle = el('button', `tb-chip tb-chip-toggle${tb.netOnlyFailed ? ' is-on' : ''}`, TB('只看失败'));
     toggle.type = 'button';
     toggle.title = '只显示失败的请求（状态码 ≥ 400，或请求出错）';
     toggle.setAttribute('aria-pressed', tb.netOnlyFailed ? 'true' : 'false');
@@ -1039,8 +1090,8 @@
     bar.id = 'net-extra';
 
     for (const [sortKey, label, title] of [
-      ['time', '按时间', '按请求到达顺序排列（默认）'],
-      ['duration', '按耗时', '按耗时降序排列，耗时未知的排在最后'],
+      ['time', TB('按时间'), '按请求到达顺序排列（默认）'],
+      ['duration', TB('按耗时'), '按耗时降序排列，耗时未知的排在最后'],
     ]) {
       const chip = el('button', 'tb-chip', label);
       chip.type = 'button';
@@ -1050,7 +1101,7 @@
       bar.appendChild(chip);
     }
 
-    const slowChip = el('button', 'tb-chip tb-chip-toggle', '慢请求');
+    const slowChip = el('button', 'tb-chip tb-chip-toggle', TB('慢请求'));
     slowChip.type = 'button';
     slowChip.title = '只显示耗时 ≥ 阈值的请求（行上的「慢」标记与开关无关，始终显示）';
     slowChip.addEventListener('click', () => setNetSlowOnly(!tb.netSlowOnly));
@@ -1143,7 +1194,7 @@
     if (els.mediaNone) els.mediaNone.disabled = picked === 0 || tb.mediaScanning;
     if (els.mediaSave) {
       els.mediaSave.disabled = picked === 0 || tb.mediaScanning;
-      els.mediaSave.textContent = picked ? `保存选中（${picked}）` : '保存选中';
+      els.mediaSave.textContent = picked ? `保存选中（${picked}）` : TB('保存选中');
     }
   }
 
@@ -1190,14 +1241,14 @@
         setMediaNote('');
         showMediaPreview(item, res.dataUrl);
       } else {
-        const reason = (res && res.error) || '取不到';
+        const reason = (res && res.error) || TB('取不到');
         setMediaNote(`没有预览：${reason}`);
         toast(`没有预览：${reason}`, 'err');
       }
     });
     row.appendChild(thumb);
 
-    row.appendChild(el('span', 'media-kind', KIND_LABEL_MEDIA[item.kind] || '图片'));
+    row.appendChild(el('span', 'media-kind', KIND_LABEL_MEDIA[item.kind] || TB('图片')));
     const name = el('span', 'media-name', item.name);
     name.title = `${item.name}\n${item.url}${item.alt ? `\n替代文字：${item.alt}` : ''}`;
     row.appendChild(name);
@@ -1208,8 +1259,8 @@
       row.appendChild(el('span', 'media-size', '—'));
     }
 
-    if (item.ephemeral) row.appendChild(el('span', 'media-note', '页面内临时地址'));
-    else if (!/^https?:/i.test(item.url)) row.appendChild(el('span', 'media-note', '内联'));
+    if (item.ephemeral) row.appendChild(el('span', 'media-note', TB('页面内临时地址')));
+    else if (!/^https?:/i.test(item.url)) row.appendChild(el('span', 'media-note', TB('内联')));
 
     return row;
   }
@@ -1259,7 +1310,7 @@
         // 重新扫描会把 map 清空：这条回包已经过期，直接丢掉（否则旧图会贴到新列表上）
         if (tb.mediaThumbs.get(url) !== state) {
           if (typeof state.resolve === 'function') {
-            state.resolve({ ok: false, error: '这一批预览已经作废（重新扫描过了）' });
+            state.resolve({ ok: false, error: TB('这一批预览已经作废（重新扫描过了）') });
           }
           pumpThumbs();
           return;
@@ -1270,10 +1321,10 @@
           applyThumb(url, state);
         } else {
           state.status = 'error';
-          state.error = (res && res.error) || '取不到';
+          state.error = (res && res.error) || TB('取不到');
           applyThumb(url, state);
         }
-        if (typeof state.resolve === 'function') state.resolve(res || { ok: false, error: '取不到' });
+        if (typeof state.resolve === 'function') state.resolve(res || { ok: false, error: TB('取不到') });
         pumpThumbs();
       })();
     }
@@ -1305,7 +1356,7 @@
     if (!els.mediaPreview || !els.mediaPreviewImg) return;
     els.mediaPreviewImg.src = dataUrl;
     els.mediaPreviewImg.alt = item.alt || item.name;
-    const bits = [item.name, `${item.width || '?'}×${item.height || '?'}`, KIND_LABEL_MEDIA[item.kind] || '图片'];
+    const bits = [item.name, `${item.width || '?'}×${item.height || '?'}`, KIND_LABEL_MEDIA[item.kind] || TB('图片')];
     els.mediaPreviewMeta.textContent = `${bits.join(' · ')}\n${item.url}`;
     els.mediaPreview.hidden = false;
   }
@@ -1334,12 +1385,12 @@
   async function scanMedia() {
     if (tb.mediaScanning) return;
     if (!window.nyx || typeof window.nyx.mediaScan !== 'function') {
-      setMediaNote('这个版本的界面没有接上扫描接口，需要更新到带这条功能的版本。');
+      setMediaNote(TB('这个版本的界面没有接上扫描接口，需要更新到带这条功能的版本。'));
       return;
     }
     tb.mediaScanning = true;
     if (els.mediaScan) els.mediaScan.disabled = true;
-    setMediaNote('正在扫描这一页…');
+    setMediaNote(TB('正在扫描这一页…'));
     syncMediaButtons();
 
     let res = null;
@@ -1354,7 +1405,7 @@
     }
 
     if (!res || res.ok !== true) {
-      setMediaNote(`扫描失败：${(res && res.error) || '页面没有返回结果。'}（可以等页面加载完再试一次）`);
+      setMediaNote(`扫描失败：${(res && res.error) || TB('页面没有返回结果。')}（可以等页面加载完再试一次）`);
       return;
     }
 
@@ -1383,11 +1434,11 @@
       if (entry.checked) picked.push({ url: entry.item.url, name: entry.item.name });
     }
     if (!picked.length) {
-      toast('先勾选要保存的图', 'err');
+      toast(TB('先勾选要保存的图'), 'err');
       return;
     }
     if (!window.nyx || typeof window.nyx.mediaSave !== 'function') {
-      toast('这个版本的界面没有接上保存接口', 'err');
+      toast(TB('这个版本的界面没有接上保存接口'), 'err');
       return;
     }
 
@@ -1404,7 +1455,7 @@
     syncMediaButtons();
 
     if (!res || res.ok !== true) {
-      const why = (res && res.error) || '未知原因';
+      const why = (res && res.error) || TB('未知原因');
       setMediaNote(`没有保存：${why}`);
       if (!(res && res.cancelled)) toast(`没有保存：${why}`, 'err');
       return;
@@ -1434,7 +1485,7 @@
   function buildSniffNode(rec) {
     const item = el('div', 'tb-item');
     const kind = rec.kind || 'other';
-    item.appendChild(el('span', `tb-item-kind tb-kind-${kind}`, KIND_LABEL[kind] || '其他'));
+    item.appendChild(el('span', `tb-item-kind tb-kind-${kind}`, KIND_LABEL[kind] || TB('其他')));
 
     const main = el('div', 'tb-item-main');
     main.appendChild(el('div', 'tb-item-name', fileNameOf(rec.url)));
@@ -1445,20 +1496,20 @@
     main.appendChild(sub);
 
     const acts = el('div', 'tb-item-acts');
-    acts.appendChild(miniBtn('复制', '复制资源地址', () => copy(rec.url, '资源地址')));
-    acts.appendChild(miniBtn('打开', '在当前窗口新建标签打开', () => nyx.openToolboxUrl({ url: rec.url })));
-    acts.appendChild(miniBtn('下载', '下载到系统下载目录', async () => {
+    acts.appendChild(miniBtn(TB('复制'), TB('复制资源地址'), () => copy(rec.url, TB('资源地址'))));
+    acts.appendChild(miniBtn(TB('打开'), '在当前窗口新建标签打开', () => nyx.openToolboxUrl({ url: rec.url })));
+    acts.appendChild(miniBtn(TB('下载'), TB('下载到系统下载目录'), async () => {
       const res = await nyx.downloadToolboxResource({ url: rec.url });
       if (check(res)) toast(`已开始下载：${res.path || ''}`);
     }));
     acts.appendChild(
-      miniBtn('外部', '交给系统默认浏览器 / 播放器', async () => {
+      miniBtn(TB('外部'), TB('交给系统默认浏览器 / 播放器'), async () => {
         const res = await nyx.openToolboxUrl({ url: rec.url, external: true });
-        if (check(res)) toast('已交给系统默认程序打开');
+        if (check(res)) toast(TB('已交给系统默认程序打开'));
       }),
     );
     acts.appendChild(
-      miniBtn('详情', '跳到抓包页签查看完整请求', () => {
+      miniBtn(TB('详情'), '跳到抓包页签查看完整请求', () => {
         switchPane('net');
         openDetail(rec.id);
       }),
@@ -1502,7 +1553,7 @@
       frag.appendChild(node);
     }
     if (shown.length === 0) {
-      els.sniffList.appendChild(emptyHint(tb.records.length === 0 ? '暂无资源' : '没有命中筛选条件的资源'));
+      els.sniffList.appendChild(emptyHint(tb.records.length === 0 ? '暂无资源' : TB('没有命中筛选条件的资源')));
     } else {
       els.sniffList.appendChild(frag);
       els.sniffList.scrollTop = els.sniffList.scrollHeight;
@@ -1578,7 +1629,7 @@
 
     // 「慢」标记（v1.11.0）：只看阈值，与「慢请求」开关无关 —— 开关只影响筛选
     if (isSlowRec(rec)) {
-      const slow = el('span', 'tb-slow-tag', '慢');
+      const slow = el('span', 'tb-slow-tag', TB('慢'));
       slow.title = `耗时 ${fmtDurationLabel(rec.duration)}，已达到慢请求阈值 ${tb.netSlowMs} ms`;
       row.appendChild(slow);
     }
@@ -1683,7 +1734,7 @@
       frag.appendChild(node);
     }
     if (shown.length === 0) {
-      els.netList.appendChild(emptyHint(tb.records.length === 0 ? '暂无请求' : '没有命中筛选条件的请求'));
+      els.netList.appendChild(emptyHint(tb.records.length === 0 ? '暂无请求' : TB('没有命中筛选条件的请求')));
     } else {
       els.netList.appendChild(frag);
       if (keepScroll != null) els.netList.scrollTop = keepScroll;
@@ -1754,18 +1805,18 @@
     if (tb.waterfallTypes && tb.waterfallTypes.size > 0) tb.waterfallTypes.clear();
     tb.waterfallSlowOnly = false;
     els.detail.hidden = false;
-    els.detailTitle.textContent = rec ? fileNameOf(rec.url) : '请求详情';
+    els.detailTitle.textContent = rec ? fileNameOf(rec.url) : TB('请求详情');
     els.netList.querySelectorAll('.tb-net').forEach((row) => {
       row.classList.toggle('is-open', row.dataset.id === id);
     });
 
     els.detailBody.textContent = '';
-    els.detailBody.appendChild(el('div', 'tb-empty', '正在读取请求详情…'));
+    els.detailBody.appendChild(el('div', 'tb-empty', TB('正在读取请求详情…')));
 
     const res = await nyx.getToolboxDetail({ wcId: tb.wcId == null ? undefined : tb.wcId, id });
     if (!res || res.ok === false) {
       els.detailBody.textContent = '';
-      els.detailBody.appendChild(el('div', 'tb-empty', (res && res.error) || '详情不可读'));
+      els.detailBody.appendChild(el('div', 'tb-empty', (res && res.error) || TB('详情不可读')));
       return;
     }
     tb.detailData = res;
@@ -1788,7 +1839,7 @@
     box.appendChild(sectionTitle(title));
     const keys = Object.keys(headers || {});
     if (keys.length === 0) {
-      box.appendChild(el('div', 'tb-note', '（无）'));
+      box.appendChild(el('div', 'tb-note', TB('（无）')));
       return box;
     }
     for (const key of keys) box.appendChild(kvRow(key, headers[key]));
@@ -1852,7 +1903,7 @@
     const box = el('div', 'tb-timing');
     const info = netTimingOf(record);
     if (!info) {
-      const unknown = el('div', 'tb-timing-unknown', '耗时未知');
+      const unknown = el('div', 'tb-timing-unknown', TB('耗时未知'));
       unknown.title = '请求还在进行中，或没有可用的耗时数据';
       box.appendChild(unknown);
       return box;
@@ -1899,7 +1950,7 @@
     row.appendChild(bar);
     row.appendChild(el('span', 'tb-timing-total', fmtDurationLabel(info.total)));
     // 超过 10s 标一个「慢」，纯视觉标记，不改任何数据
-    if (info.total > 10000) row.appendChild(el('span', 'tb-timing-slow', '慢'));
+    if (info.total > 10000) row.appendChild(el('span', 'tb-timing-slow', TB('慢')));
     box.appendChild(row);
     return box;
   }
@@ -1970,7 +2021,7 @@
   function waterfallLabel(rec) {
     const host = recHost(rec) || '(未知站点)';
     let status = '…';
-    if (rec && rec.failed) status = '失败';
+    if (rec && rec.failed) status = TB('失败');
     else if (rec && rec.status != null) status = String(rec.status);
     const statusText = String(status);
     const hostRoom = Math.max(6, 30 - statusText.length - 1);
@@ -2073,14 +2124,14 @@
      Media（带 kind 的流媒体、WS 帧也算）→媒体、Font→字体，其余→其他。 */
   const WATERFALL_TYPE_ORDER = ['doc', 'script', 'xhr', 'image', 'media', 'font', 'other'];
   const WATERFALL_TYPE_LABEL = {
-    all: '全部',
-    doc: '文档',
-    script: '脚本',
+    all: TB('全部'),
+    doc: TB('文档'),
+    script: TB('脚本'),
     xhr: 'XHR',
-    image: '图片',
-    media: '媒体',
-    font: '字体',
-    other: '其他',
+    image: TB('图片'),
+    media: TB('媒体'),
+    font: TB('字体'),
+    other: TB('其他'),
   };
   const WATERFALL_TYPE_TESTS = {
     doc: (r) => r.type === 'Document',
@@ -2155,7 +2206,7 @@
     const slowChip = el(
       'button',
       `tb-chip tb-chip-toggle${tb.waterfallSlowOnly ? ' is-on' : ''}`,
-      '只看慢请求',
+      TB('只看慢请求'),
     );
     slowChip.type = 'button';
     slowChip.dataset.wfSlow = '1';
@@ -2171,7 +2222,7 @@
     const box = el('div', 'tb-wf');
     const picked = pickWaterfallRecords();
     if (picked.length === 0) {
-      box.appendChild(emptyHint('暂无可用于瀑布的请求'));
+      box.appendChild(emptyHint(TB('暂无可用于瀑布的请求')));
       return box;
     }
 
@@ -2193,7 +2244,7 @@
     box.appendChild(buildWaterfallTypeChips(slowMs));
 
     if (shown.length === 0) {
-      box.appendChild(emptyHint('当前筛选下没有请求'));
+      box.appendChild(emptyHint(TB('当前筛选下没有请求')));
       return box;
     }
 
@@ -2219,10 +2270,10 @@
       if (node.dataset.sec === 'waterfall') exists = true;
     }
     if (!exists) {
-      const btn = el('button', 'tb-nav-btn', '瀑布');
+      const btn = el('button', 'tb-nav-btn', TB('瀑布'));
       btn.type = 'button';
       btn.dataset.sec = 'waterfall';
-      btn.title = '最近 30 条请求在同一时间轴上的相对位置';
+      btn.title = TB('最近 30 条请求在同一时间轴上的相对位置');
       els.detailNav.appendChild(btn);
     }
     waterfallNavReady = true;
@@ -2246,47 +2297,47 @@
       // 分区顶部：耗时瀑布条（无耗时则显示「耗时未知」灰字）
       els.detailBody.appendChild(buildTimingWaterfall(rec));
       const box = el('div', 'tb-card');
-      box.appendChild(sectionTitle('概览'));
-      box.appendChild(kvRow('方法', rec.method || 'GET'));
-      box.appendChild(kvRow('状态', rec.failed ? '失败' : rec.status == null ? '进行中' : String(rec.status)));
-      box.appendChild(kvRow('类型', rec.type || '—'));
+      box.appendChild(sectionTitle(TB('概览')));
+      box.appendChild(kvRow(TB('方法'), rec.method || 'GET'));
+      box.appendChild(kvRow(TB('状态'), rec.failed ? '失败' : rec.status == null ? '进行中' : String(rec.status)));
+      box.appendChild(kvRow(TB('类型'), rec.type || '—'));
       box.appendChild(kvRow('MIME', rec.mime || '—'));
-      box.appendChild(kvRow('大小', fmtSize(rec.size) || '—'));
-      box.appendChild(kvRow('耗时', fmtMs(rec.duration) || '—'));
-      if (data.protocol) box.appendChild(kvRow('协议', data.protocol));
-      if (data.remoteIP) box.appendChild(kvRow('远端 IP', data.remoteIP));
-      if (rec.kind) box.appendChild(kvRow('资源', KIND_LABEL[rec.kind] || rec.kind));
-      if (rec.cached) box.appendChild(kvRow('缓存', '命中'));
-      box.appendChild(kvRow('时间', shortTime(rec.at)));
+      box.appendChild(kvRow(TB('大小'), fmtSize(rec.size) || '—'));
+      box.appendChild(kvRow(TB('耗时'), fmtMs(rec.duration) || '—'));
+      if (data.protocol) box.appendChild(kvRow(TB('协议'), data.protocol));
+      if (data.remoteIP) box.appendChild(kvRow(TB('远端 IP'), data.remoteIP));
+      if (rec.kind) box.appendChild(kvRow(TB('资源'), KIND_LABEL[rec.kind] || rec.kind));
+      if (rec.cached) box.appendChild(kvRow(TB('缓存'), TB('命中')));
+      box.appendChild(kvRow(TB('时间'), shortTime(rec.at)));
       els.detailBody.appendChild(box);
 
       const urlBox = el('div', 'tb-card');
-      urlBox.appendChild(sectionTitle('地址'));
+      urlBox.appendChild(sectionTitle(TB('地址')));
       const pre = el('pre', 'tb-pre', data.rawUrl || rec.url || '');
       urlBox.appendChild(pre);
       const acts = el('div', 'tb-item-acts');
-      acts.appendChild(miniBtn('复制 URL', '复制完整地址', () => copy(data.rawUrl || rec.url, '地址')));
-      acts.appendChild(miniBtn('复制 cURL', '复制成可粘贴到终端的 cURL 命令', () => copy(buildCurl(data), 'cURL')));
-      acts.appendChild(miniBtn('下载', '下载该资源', async () => {
+      acts.appendChild(miniBtn(TB('复制 URL'), TB('复制完整地址'), () => copy(data.rawUrl || rec.url, TB('地址'))));
+      acts.appendChild(miniBtn(TB('复制 cURL'), '复制成可粘贴到终端的 cURL 命令', () => copy(buildCurl(data), 'cURL')));
+      acts.appendChild(miniBtn(TB('下载'), TB('下载该资源'), async () => {
         const r = await nyx.downloadToolboxResource({ url: data.rawUrl || rec.url });
         if (check(r)) toast(`已开始下载：${r.path || ''}`);
       }));
-      acts.appendChild(miniBtn('打开', '新建标签打开', () => nyx.openToolboxUrl({ url: data.rawUrl || rec.url })));
+      acts.appendChild(miniBtn(TB('打开'), TB('新建标签打开'), () => nyx.openToolboxUrl({ url: data.rawUrl || rec.url })));
       urlBox.appendChild(acts);
       els.detailBody.appendChild(urlBox);
 
-      els.detailBody.appendChild(headersBlock('请求头', data.requestHeaders));
-      els.detailBody.appendChild(headersBlock('响应头', data.responseHeaders));
+      els.detailBody.appendChild(headersBlock(TB('请求头'), data.requestHeaders));
+      els.detailBody.appendChild(headersBlock(TB('响应头'), data.responseHeaders));
       return;
     }
 
     if (tb.detailSection === 'payload') {
       const box = el('div', 'tb-card');
-      box.appendChild(sectionTitle('请求载荷'));
+      box.appendChild(sectionTitle(TB('请求载荷')));
       if (data.postData) {
         box.appendChild(el('pre', 'tb-pre', data.postData));
         box.appendChild(
-          miniBtn('复制载荷', '复制 POST 体', () => copy(data.postData, '载荷')),
+          miniBtn(TB('复制载荷'), TB('复制 POST 体'), () => copy(data.postData, TB('载荷'))),
         );
       } else {
         box.appendChild(el('div', 'tb-note', '该请求没有请求体（GET 或空体）。'));
@@ -2296,15 +2347,15 @@
     }
 
     const box = el('div', 'tb-card');
-    box.appendChild(sectionTitle('响应正文预览'));
+    box.appendChild(sectionTitle(TB('响应正文预览')));
     if (data.bodyPreview) {
       const limited = data.bodyPreview.slice(0, 200000);
       box.appendChild(el('pre', 'tb-pre', limited));
       const acts = el('div', 'tb-item-acts');
-      acts.appendChild(miniBtn('复制正文', '复制预览正文', () => copy(limited, '正文')));
+      acts.appendChild(miniBtn(TB('复制正文'), TB('复制预览正文'), () => copy(limited, TB('正文'))));
       box.appendChild(acts);
     } else {
-      box.appendChild(el('div', 'tb-note', data.bodyNote || '无正文预览。'));
+      box.appendChild(el('div', 'tb-note', data.bodyNote || TB('无正文预览。')));
     }
     if (data.bodyPreview && data.bodyNote) box.appendChild(el('div', 'tb-note', data.bodyNote));
     els.detailBody.appendChild(box);
@@ -2336,7 +2387,7 @@
     const res = await nyx.getToolboxStatus({ wcId: tb.wcId == null ? undefined : tb.wcId });
     if (!res || res.ok === false) return;
     tb.paused = !!res.paused;
-    els.netPause.textContent = tb.paused ? '继续' : '暂停';
+    els.netPause.textContent = tb.paused ? '继续' : TB('暂停');
     els.netPause.classList.toggle('is-on', tb.paused);
 
     if (res.attached === false) {
@@ -2405,7 +2456,7 @@
     if (els.uaSelect.value !== 'default') parts.push(`UA：${els.uaSelect.options[els.uaSelect.selectedIndex].textContent}`);
     if (els.deviceSelect.value !== 'off') parts.push(`视口：${els.deviceSelect.options[els.deviceSelect.selectedIndex].textContent}`);
     if (els.throttleSelect.value !== 'off') parts.push(`网络：${els.throttleSelect.options[els.throttleSelect.selectedIndex].textContent}`);
-    if (!els.jsToggle.checked) parts.push('JavaScript 已禁用');
+    if (!els.jsToggle.checked) parts.push(TB('JavaScript 已禁用'));
     els.envNote.textContent = parts.length
       ? `当前生效：${parts.join('；')}。设置对新标签同样生效。`
       : '改 UA + 视口即切换桌面网页与手机版网站；设置对新标签同样生效。';
@@ -2434,10 +2485,10 @@
     renderEnvNote();
 
     if (keep) {
-      toast('已应用，未重载页面（部分站点需刷新才切换版本）');
+      toast(TB('已应用，未重载页面（部分站点需刷新才切换版本）'));
     } else {
       await nyx.reload();
-      toast('已应用并重载页面');
+      toast(TB('已应用并重载页面'));
     }
   }
 
@@ -2510,7 +2561,7 @@
     tb.picking = true;
     els.pickStart.disabled = true;
     els.pickCancel.hidden = false;
-    els.pickNote.textContent = '正在拾取：把鼠标移到目标元素上，点一下即可；Esc 取消。';
+    els.pickNote.textContent = TB('正在拾取：把鼠标移到目标元素上，点一下即可；Esc 取消。');
 
     const res = await nyx.pickElement({ wcId: tb.wcId == null ? undefined : tb.wcId });
     tb.picking = false;
@@ -2520,7 +2571,7 @@
 
     if (!res || res.ok === false) {
       if (res && res.error && /取消/.test(res.error)) return;
-      toast((res && res.error) || '拾取失败', 'err');
+      toast((res && res.error) || TB('拾取失败'), 'err');
       return;
     }
     renderPickResult(res.data || {});
@@ -2535,36 +2586,36 @@
       rows.appendChild(el('span', 'tb-card-key', key));
       rows.appendChild(el('span', 'tb-card-val', value));
     };
-    put('选择器', info.selector || '—');
+    put(TB('选择器'), info.selector || '—');
     put('XPath', info.xpath || '—');
-    put('标签', `${info.tag || '—'}${info.id ? `#${info.id}` : ''}`);
+    put(TB('标签'), `${info.tag || '—'}${info.id ? `#${info.id}` : ''}`);
     if (info.classes && info.classes.length) put('class', info.classes.join(' '));
-    if (info.box) put('盒子', `${info.box.w}×${info.box.h} @(${info.box.x},${info.box.y})`);
+    if (info.box) put(TB('盒子'), `${info.box.w}×${info.box.h} @(${info.box.x},${info.box.y})`);
     if (info.href) put('href', info.href);
     if (info.src) put('src', info.src);
     els.pickResult.appendChild(rows);
 
     if (info.text) {
-      els.pickResult.appendChild(sectionTitle('文本'));
+      els.pickResult.appendChild(sectionTitle(TB('文本')));
       els.pickResult.appendChild(el('pre', 'tb-pre', info.text));
     }
     if (info.attrs && Object.keys(info.attrs).length) {
-      els.pickResult.appendChild(sectionTitle('属性'));
+      els.pickResult.appendChild(sectionTitle(TB('属性')));
       const box = el('div', 'tb-card');
       for (const key of Object.keys(info.attrs)) box.appendChild(kvRow(key, info.attrs[key]));
       els.pickResult.appendChild(box);
     }
 
     const acts = el('div', 'tb-item-acts');
-    acts.appendChild(miniBtn('复制选择器', '复制 CSS 选择器', () => copy(info.selector, '选择器')));
-    acts.appendChild(miniBtn('复制 XPath', '复制 XPath', () => copy(info.xpath, 'XPath')));
-    acts.appendChild(miniBtn('复制文本', '复制元素文本', () => copy(info.text, '文本')));
-    acts.appendChild(miniBtn('复制 HTML', '复制 outerHTML', () => copy(info.html, 'HTML')));
+    acts.appendChild(miniBtn(TB('复制选择器'), TB('复制 CSS 选择器'), () => copy(info.selector, TB('选择器'))));
+    acts.appendChild(miniBtn(TB('复制 XPath'), TB('复制 XPath'), () => copy(info.xpath, 'XPath')));
+    acts.appendChild(miniBtn(TB('复制文本'), TB('复制元素文本'), () => copy(info.text, TB('文本'))));
+    acts.appendChild(miniBtn(TB('复制 HTML'), TB('复制 outerHTML'), () => copy(info.html, 'HTML')));
     acts.appendChild(
-      miniBtn('高亮', '在页面上闪一下该元素', async () => {
+      miniBtn(TB('高亮'), TB('在页面上闪一下该元素'), async () => {
         const r = await nyx.highlightElement({ selector: info.selector });
-        if (r && r.ok) toast('已在页面上高亮');
-        else toast((r && r.error) || '高亮失败', 'err');
+        if (r && r.ok) toast(TB('已在页面上高亮'));
+        else toast((r && r.error) || TB('高亮失败'), 'err');
       }),
     );
     els.pickResult.appendChild(acts);
@@ -2574,7 +2625,7 @@
     input.type = 'text';
     input.value = 'el.textContent.trim().slice(0, 200)';
     input.title = '表达式里的 el 即选中的元素';
-    const btn = el('button', 'tb-btn', '取数');
+    const btn = el('button', 'tb-btn', TB('取数'));
     btn.type = 'button';
     const out = el('pre', 'tb-pre', '');
     out.hidden = true;
@@ -2582,7 +2633,7 @@
       const r = await nyx.evalOnSelector({ selector: info.selector, expression: input.value });
       out.hidden = false;
       if (!r || r.ok === false) {
-        out.textContent = (r && r.error) || '取数失败';
+        out.textContent = (r && r.error) || TB('取数失败');
         return;
       }
       out.textContent = typeof r.value === 'string' ? r.value : JSON.stringify(r.value, null, 2);
@@ -2598,7 +2649,7 @@
 
   /** 秒 → mm:ss / hh:mm:ss */
   function fmtClock(sec) {
-    if (sec == null || !isFinite(sec)) return '未知';
+    if (sec == null || !isFinite(sec)) return TB('未知');
     const total = Math.max(0, Math.floor(sec));
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
@@ -2669,22 +2720,22 @@
     };
     const info = tb.video;
     if (!info || info.ok === false) {
-      put('状态', (info && info.error) || '尚未扫描');
+      put(TB('状态'), (info && info.error) || TB('尚未扫描'));
       return;
     }
     const main = info.videos && info.main >= 0 ? info.videos[info.main] : null;
     put('视频数', `${info.count}`);
     if (main) {
       put('主视频', `${main.width}×${main.height}${main.duration ? ` · ${fmtClock(main.currentTime)} / ${fmtClock(main.duration)}` : ''}`);
-      put('形态', `${main.readyState >= 2 ? '已出画面' : '加载中'} · ${main.paused ? '暂停' : '播放中'} · 当前 ${main.rate}x`);
+      put(TB('形态'), `${main.readyState >= 2 ? '已出画面' : TB('加载中')} · ${main.paused ? '暂停' : '播放中'} · 当前 ${main.rate}x`);
     } else {
-      put('主视频', info.count ? '没有可见的视频画面' : '未找到 video 元素');
+      put('主视频', info.count ? '没有可见的视频画面' : TB('未找到 video 元素'));
     }
-    put('倍速接管', info.rate > 0 ? `${info.rate}x${info.lockRate ? ' · 已锁定' : ''}` : '未接管');
+    put('倍速接管', info.rate > 0 ? `${info.rate}x${info.lockRate ? ' · 已锁定' : ''}` : TB('未接管'));
     if (info.lockSeek && info.seekTarget != null) put('进度锁定', `钉在 ${fmtClock(info.seekTarget)}`);
-    put('改写状态', info.patched ? '已挂钩（站点改不动）' : '未挂钩');
-    if (main && main.src) put('源', main.src);
-    if (info.count > 1) put('提示', `页面共 ${info.count} 个视频，倍速与进度对全部生效`);
+    put('改写状态', info.patched ? '已挂钩（站点改不动）' : TB('未挂钩'));
+    if (main && main.src) put(TB('源'), main.src);
+    if (info.count > 1) put(TB('提示'), `页面共 ${info.count} 个视频，倍速与进度对全部生效`);
   }
 
   /** 扫描当前标签的视频；silent 为 true 时失败不弹提示（自动刷新用） */
@@ -2693,10 +2744,10 @@
     tb.video = res || null;
     if (!res || res.ok === false) {
       renderVideoInfo();
-      if (!silent) toast((res && res.error) || '扫描失败', 'err');
+      if (!silent) toast((res && res.error) || TB('扫描失败'), 'err');
       return;
     }
-    if (res.count === 0 && !silent) toast('当前页面没有找到视频');
+    if (res.count === 0 && !silent) toast(TB('当前页面没有找到视频'));
     renderVideoInfo();
     renderVideoChips();
     // 用主进程的真实状态校正界面上的锁定开关与保活显示
@@ -2721,7 +2772,7 @@
     });
     if (!check(res)) return;
     const clamped = res.clamped ? '（已收到内核上限 16x）' : '';
-    toast(rate ? `已设为 ${res.rate}x，命中 ${res.touched || 0} 个媒体元素${clamped}` : '已还原 1x');
+    toast(rate ? `已设为 ${res.rate}x，命中 ${res.touched || 0} 个媒体元素${clamped}` : TB('已还原 1x'));
     await scanVideo(true);
   }
 
@@ -2732,7 +2783,7 @@
     const res = await nyx.seekVideo(payload);
     if (!check(res)) return;
     const first = res.applied && res.applied[0];
-    toast(first ? `已跳到 ${fmtClock(first.time)}` : '已调整进度');
+    toast(first ? `已跳到 ${fmtClock(first.time)}` : TB('已调整进度'));
     await scanVideo(true);
   }
 
@@ -2785,12 +2836,12 @@
   function renderMouseInfo() {
     const m = tb.mouse || {};
     if (!m.running) {
-      els.mouseInfo.textContent = m.moves ? `已停止 · 累计移动 ${m.moves} 次` : '未运行';
+      els.mouseInfo.textContent = m.moves ? `已停止 · 累计移动 ${m.moves} 次` : TB('未运行');
       return;
     }
     const since = m.lastAt ? Math.max(0, Math.round((Date.now() - m.lastAt) / 1000)) : null;
     const gapLabel = ((tb.presets && tb.presets.mouseGaps) || []).find((g) => g.key === m.gap);
-    const channel = m.fallback ? '页面脚本通道' : 'CDP 通道';
+    const channel = m.fallback ? '页面脚本通道' : TB('CDP 通道');
     els.mouseInfo.textContent = `运行中 · ${m.mode === 'viewport' ? '整页' : '视频窗口'} · ${gapLabel ? gapLabel.label : ''} · 已移动 ${m.moves} 次${since == null ? '' : ` · 最近 ${since} 秒前`} · ${channel}`;
   }
 
@@ -2835,10 +2886,10 @@
   }
 
   async function loadHistory() {
-    els.historyMeta.textContent = '加载中…';
+    els.historyMeta.textContent = TB('加载中…');
     const res = await nyx.historyList();
     if (!res || res.ok === false) {
-      els.historyMeta.textContent = (res && res.error) || '读取历史记录失败';
+      els.historyMeta.textContent = (res && res.error) || TB('读取历史记录失败');
       els.historyList.textContent = '';
       return;
     }
@@ -2864,7 +2915,7 @@
     const t = Number(ts);
     if (!Number.isFinite(t) || t <= 0) return '';
     const diff = Date.now() - t;
-    if (diff < 60 * 1000) return '刚刚';
+    if (diff < 60 * 1000) return TB('刚刚');
     const mins = Math.floor(diff / (60 * 1000));
     if (mins < 60) return `${mins} 分钟前`;
     const hours = Math.floor(mins / 60);
@@ -3011,7 +3062,7 @@
   function buildSiteRow(group) {
     const row = el('div', 'tb-item tb-site');
     row.dataset.host = group.host;
-    row.title = '点击展开 / 收起该站点的访问明细';
+    row.title = TB('点击展开 / 收起该站点的访问明细');
     const expanded = tb.historyOpen.has(group.host);
     if (expanded) row.classList.add('is-open');
     // 用 div 做行，但仍可键盘操作：Enter / 空格展开收起，aria-expanded 同步状态
@@ -3047,7 +3098,7 @@
     for (const item of items) {
       const line = el('div', 'tb-site-url');
       line.title = item.url || '';
-      line.appendChild(el('span', 'tb-site-url-title', item.title || item.url || '(无标题)'));
+      line.appendChild(el('span', 'tb-site-url-title', item.title || item.url || TB('(无标题)')));
       line.appendChild(el('span', 'tb-site-url-time', fmtRelTime(item.visitedAt)));
       box.appendChild(line);
     }
@@ -3092,8 +3143,8 @@
     const chips = el('div', 'tb-chips');
     chips.id = 'history-views';
     for (const [view, label, title] of [
-      ['time', '按时间', '按访问时间平铺显示'],
-      ['site', '按站点', '按站点聚合：图标 + 域名 + 访问次数，点行展开明细'],
+      ['time', TB('按时间'), TB('按访问时间平铺显示')],
+      ['site', TB('按站点'), TB('按站点聚合：图标 + 域名 + 访问次数，点行展开明细')],
     ]) {
       const chip = el('button', 'tb-chip', label);
       chip.type = 'button';
@@ -3110,12 +3161,12 @@
     const ranges = el('div', 'tb-chips');
     ranges.id = 'history-ranges';
     for (const [range, label, title] of [
-      ['all', '全部', '不限时间'],
-      ['today', '今天', '今天 0 点之后的历史'],
-      ['week', '近 7 天', '最近 7×24 小时的历史'],
-      ['month', '近 30 天', '最近 30×24 小时的历史'],
-      ['older', '更早', '30 天以前的历史'],
-      ['custom', '自定义', '自定义时间段：填写开始 / 结束日期后点「应用」'],
+      ['all', TB('全部'), TB('不限时间')],
+      ['today', TB('今天'), TB('今天 0 点之后的历史')],
+      ['week', TB('近 7 天'), TB('最近 7×24 小时的历史')],
+      ['month', TB('近 30 天'), TB('最近 30×24 小时的历史')],
+      ['older', TB('更早'), TB('30 天以前的历史')],
+      ['custom', TB('自定义'), '自定义时间段：填写开始 / 结束日期后点「应用」'],
     ]) {
       const chip = el('button', 'tb-chip', label);
       chip.type = 'button';
@@ -3140,7 +3191,7 @@
     historyToEl.type = 'date';
     historyToEl.id = 'history-to';
     historyToEl.title = '结束日期（含当天，按本地 23:59:59）';
-    const applyBtn = el('button', 'tb-btn tb-date-apply', '应用');
+    const applyBtn = el('button', 'tb-btn tb-date-apply', TB('应用'));
     applyBtn.type = 'button';
     applyBtn.title = '应用自定义时间段；只填一边时另一边不限，两端颠倒会自动交换';
     applyBtn.addEventListener('click', () => applyHistoryCustomRange());
@@ -3170,7 +3221,7 @@
       chip.classList.toggle('is-on', active);
       if (chip.dataset.range === 'custom') {
         const text = customRangeText();
-        chip.textContent = active && text ? `自定义 ▸ ${text}` : '自定义';
+        chip.textContent = active && text ? `自定义 ▸ ${text}` : TB('自定义');
         chip.title = text ? `自定义时间段：${text}（点开可改）` : '自定义时间段：填写开始 / 结束日期后点「应用」';
       }
     }
@@ -3228,7 +3279,7 @@
     };
     const next = normalizeCustomRange(raw);
     if (!next.from && !next.to) {
-      toast('请先选择开始或结束日期', 'warn');
+      toast(TB('请先选择开始或结束日期'), 'warn');
       return;
     }
     tb.historyCustom = next;
@@ -3241,7 +3292,7 @@
     syncHistoryRangeChips();
     syncHistoryCustomRow();
     renderHistory();
-    toast(`已应用自定义时间段：${customRangeText() || '不限'}`);
+    toast(`已应用自定义时间段：${customRangeText() || TB('不限')}`);
   }
 
   /** 自定义输入行的显隐与回填：仅选中「自定义」时出现 */
@@ -3281,8 +3332,8 @@
   /** meta 末尾的时间段说明：全部时不显示，自定义显示区间摘要 */
   function historyRangeSuffix() {
     if (tb.historyRange === 'all') return '';
-    if (tb.historyRange === 'custom') return `（${customRangeText() || '自定义'}）`;
-    return `（${HISTORY_RANGE_LABEL[tb.historyRange] || '全部'}）`;
+    if (tb.historyRange === 'custom') return `（${customRangeText() || TB('自定义')}）`;
+    return `（${HISTORY_RANGE_LABEL[tb.historyRange] || TB('全部')}）`;
   }
 
   function switchHistoryView(view) {
@@ -3313,7 +3364,7 @@
       const groups = buildSiteGroups(shown);
       tb.historyGroups = groups;
       if (groups.length === 0) {
-        els.historyList.appendChild(emptyHint(all.length === 0 ? '暂无历史记录' : '没有命中筛选条件的站点'));
+        els.historyList.appendChild(emptyHint(all.length === 0 ? '暂无历史记录' : TB('没有命中筛选条件的站点')));
       } else {
         const frag = document.createDocumentFragment();
         for (const group of groups) {
@@ -3330,7 +3381,7 @@
 
     // 按时间：沿用原有平铺列表（单条「打开 / 删除」照旧）
     if (shown.length === 0) {
-      els.historyList.appendChild(emptyHint(all.length === 0 ? '暂无历史记录' : '没有命中筛选条件的历史记录'));
+      els.historyList.appendChild(emptyHint(all.length === 0 ? '暂无历史记录' : TB('没有命中筛选条件的历史记录')));
     } else {
       const frag = document.createDocumentFragment();
       for (const item of shown) frag.appendChild(buildHistoryRow(item));
@@ -3358,17 +3409,17 @@
     main.appendChild(el('div', 'tb-item-sub', bits.filter(Boolean).join(' · ')));
     const acts = el('div', 'tb-item-acts');
     acts.appendChild(
-      miniBtn('打开', '在当前窗口新建标签打开', () => {
+      miniBtn(TB('打开'), '在当前窗口新建标签打开', () => {
         nyx.createTab(item.url);
       }),
     );
     acts.appendChild(
-      miniBtn('删除', '删除这条历史记录', async () => {
+      miniBtn(TB('删除'), TB('删除这条历史记录'), async () => {
         const res = await nyx.historyRemove({ id: item.id });
         if (!check(res)) return;
         tb.historyItems = tb.historyItems.filter((it) => it.id !== item.id);
         renderHistory();
-        toast('已删除该条历史记录');
+        toast(TB('已删除该条历史记录'));
       }),
     );
     main.appendChild(acts);
@@ -3379,10 +3430,10 @@
   /* ============================ 书签页签 ============================ */
 
   async function loadBookmarks() {
-    els.bmMeta.textContent = '加载中…';
+    els.bmMeta.textContent = TB('加载中…');
     const res = await nyx.bookmarksList();
     if (!res || res.ok === false) {
-      els.bmMeta.textContent = (res && res.error) || '读取书签失败';
+      els.bmMeta.textContent = (res && res.error) || TB('读取书签失败');
       els.bmList.textContent = '';
       return;
     }
@@ -3417,8 +3468,8 @@
     els.bmList.textContent = '';
     const root = bmState.root;
     if (!root || root.children.length === 0) {
-      els.bmList.appendChild(emptyHint('暂无书签，可收藏当前页或从浏览器导入'));
-      els.bmMeta.textContent = '共 0 条书签';
+      els.bmList.appendChild(emptyHint(TB('暂无书签，可收藏当前页或从浏览器导入')));
+      els.bmMeta.textContent = TB('共 0 条书签');
       return;
     }
     const frag = document.createDocumentFragment();
@@ -3447,7 +3498,7 @@
       const collapsed = bmState.collapsed.has(node.id);
       const arrow = el('button', 'bm-arrow', collapsed ? '▸' : '▾');
       arrow.type = 'button';
-      arrow.title = collapsed ? '展开文件夹' : '折叠文件夹';
+      arrow.title = collapsed ? '展开文件夹' : TB('折叠文件夹');
       arrow.addEventListener('click', (event) => {
         event.stopPropagation();
         if (collapsed) bmState.collapsed.delete(node.id);
@@ -3459,7 +3510,7 @@
       row.appendChild(el('span', 'bm-arrow-spacer', ''));
     }
 
-    const label = el('span', isFolder ? 'bm-label bm-label-folder' : 'bm-label bm-label-url', node.title || (node.url || '未命名文件夹'));
+    const label = el('span', isFolder ? 'bm-label bm-label-folder' : 'bm-label bm-label-url', node.title || (node.url || TB('未命名文件夹')));
     if (node.url) {
       label.title = node.url;
       label.addEventListener('dblclick', () => nyx.createTab(node.url));
@@ -3467,8 +3518,8 @@
     row.appendChild(label);
 
     const ops = el('span', 'bm-ops');
-    ops.appendChild(miniBtn('↑', '同级内上移', () => moveBookmark(node.id, 'up')));
-    ops.appendChild(miniBtn('↓', '同级内下移', () => moveBookmark(node.id, 'down')));
+    ops.appendChild(miniBtn('↑', TB('同级内上移'), () => moveBookmark(node.id, 'up')));
+    ops.appendChild(miniBtn('↓', TB('同级内下移'), () => moveBookmark(node.id, 'down')));
     row.appendChild(ops);
 
     const wrap = el('div', '');
@@ -3514,7 +3565,7 @@
   async function moveBookmark(id, direction) {
     const res = await nyx.bookmarksMove({ id, direction });
     if (!check(res)) return;
-    if (res.moved) toast('已移动');
+    if (res.moved) toast(TB('已移动'));
     loadBookmarks();
     if (window.refreshBookmarkBar) window.refreshBookmarkBar();
   }
@@ -3523,7 +3574,7 @@
   async function deleteCheckedBookmarks() {
     const ids = collectCheckedIds();
     if (!ids.length) {
-      toast('请先勾选要删除的书签', 'warn');
+      toast(TB('请先勾选要删除的书签'), 'warn');
       return;
     }
     const ok = window.confirm(`确定删除选中的 ${ids.length} 项吗？文件夹会连同其内部全部书签一起删除，此操作不可撤销。`);
@@ -3537,7 +3588,7 @@
 
   /** 新建文件夹（默认建在根下） */
   async function newBookmarkFolder() {
-    const title = window.prompt('文件夹名称：', '');
+    const title = window.prompt(TB('文件夹名称：'), '');
     if (title == null) return;
     const res = await nyx.bookmarksAddFolder({ title: title.trim() });
     if (!check(res)) return;
@@ -3551,13 +3602,13 @@
     const title = state && state.title ? state.title : '';
     const url = state && state.url ? state.url : '';
     if (!url || !/^https?:\/\//i.test(url)) {
-      toast('当前页面不支持收藏（仅 http / https 页面）', 'warn');
+      toast(TB('当前页面不支持收藏（仅 http / https 页面）'), 'warn');
       return;
     }
     // v2：默认收藏到根下（书签栏）；重复收藏由主进程返回 EXISTS 并统一提示
     const res = await nyx.bookmarksAdd({ title: title || url, url });
     if (!check(res)) return;
-    toast('已收藏当前页');
+    toast(TB('已收藏当前页'));
     loadBookmarks();
     if (window.refreshBookmarkBar) window.refreshBookmarkBar();
   }
@@ -3599,12 +3650,12 @@
   async function applyPageHtml() {
     const html = els.dbgHtml.value;
     if (!html) {
-      toast('HTML 为空，无法应用', 'warn');
+      toast(TB('HTML 为空，无法应用'), 'warn');
       return;
     }
     const res = await nyx.pageHtml({ action: 'apply', html });
     if (!check(res)) return;
-    toast('已应用到页面');
+    toast(TB('已应用到页面'));
   }
 
   async function revertPageHtml() {
@@ -3615,17 +3666,17 @@
     const res = await nyx.pageHtml({ action: 'revert' });
     if (!check(res)) return;
     els.dbgHtml.value = dbgOriginalHtml;
-    toast('已还原首次读取的 HTML');
+    toast(TB('已还原首次读取的 HTML'));
   }
 
   async function runConsoleEval() {
     const expression = els.dbgJs.value;
     if (!expression) {
-      toast('请输入要执行的 JS', 'warn');
+      toast(TB('请输入要执行的 JS'), 'warn');
       return;
     }
     els.dbgJsRun.disabled = true;
-    els.dbgJsMeta.textContent = '执行中…';
+    els.dbgJsMeta.textContent = TB('执行中…');
     try {
       const res = await nyx.consoleEval({ expression });
       if (!res) {
@@ -3633,11 +3684,11 @@
         return;
       }
       if (res.ok === false) {
-        els.dbgJsMeta.textContent = '执行失败';
-        appendConsole('error', res.error || '未知错误');
+        els.dbgJsMeta.textContent = TB('执行失败');
+        appendConsole('error', res.error || TB('未知错误'));
         return;
       }
-      els.dbgJsMeta.textContent = `执行完成 · ${res.logs && res.logs.length ? `捕获 ${res.logs.length} 条 console 输出` : '无 console 输出'}`;
+      els.dbgJsMeta.textContent = `执行完成 · ${res.logs && res.logs.length ? `捕获 ${res.logs.length} 条 console 输出` : TB('无 console 输出')}`;
       if (res.logs && res.logs.length) {
         for (const log of res.logs) {
           appendConsole(log.level === 'error' ? 'error' : log.level === 'warn' ? 'warn' : 'log', log.text);
@@ -3652,7 +3703,7 @@
         }
         appendConsole('result', `=> ${shown}`);
       }
-      if ((!res.logs || !res.logs.length) && res.value === undefined) appendConsole('log', '（无输出）');
+      if ((!res.logs || !res.logs.length) && res.value === undefined) appendConsole('log', TB('（无输出）'));
     } finally {
       els.dbgJsRun.disabled = false;
     }
@@ -3681,14 +3732,14 @@
   async function loadCookies() {
     const host = await currentHost();
     if (!host) {
-      els.ckMeta.textContent = '当前页面不是 http / https 站点';
+      els.ckMeta.textContent = TB('当前页面不是 http / https 站点');
       els.ckList.textContent = '';
       return;
     }
     els.ckMeta.textContent = `加载 ${host} 的 Cookie…`;
     const res = await nyx.cookieList({ host });
     if (!res || res.ok === false) {
-      els.ckMeta.textContent = (res && res.error) || '读取 Cookie 失败';
+      els.ckMeta.textContent = (res && res.error) || TB('读取 Cookie 失败');
       els.ckList.textContent = '';
       return;
     }
@@ -3698,7 +3749,7 @@
   function renderCookies(list, host) {
     els.ckList.textContent = '';
     if (!list.length) {
-      els.ckList.appendChild(emptyHint('当前站点没有 Cookie'));
+      els.ckList.appendChild(emptyHint(TB('当前站点没有 Cookie')));
       els.ckMeta.textContent = `${host} · 共 0 条 Cookie`;
       return;
     }
@@ -3714,7 +3765,7 @@
     const nameLine = el('div', 'ck-name', c.name);
     nameLine.appendChild(el('span', 'ck-domain', `${c.domain}${c.path || '/'}`));
     main.appendChild(nameLine);
-    const sub = el('div', 'ck-sub', `值：${c.value || '(空)'}`);
+    const sub = el('div', 'ck-sub', `值：${c.value || TB('(空)')}`);
     sub.title = c.value || '';
     main.appendChild(sub);
     row.appendChild(main);
@@ -3722,14 +3773,14 @@
     const badges = el('div', 'ck-badges');
     if (c.secure) badges.appendChild(el('span', 'ck-badge is-secure', 'Secure'));
     if (c.httpOnly) badges.appendChild(el('span', 'ck-badge is-http', 'HttpOnly'));
-    if (c.session) badges.appendChild(el('span', 'ck-badge', '会话'));
+    if (c.session) badges.appendChild(el('span', 'ck-badge', TB('会话')));
     else if (c.expirationDate) badges.appendChild(el('span', 'ck-badge', fmtDateTime(c.expirationDate * 1000)));
     if (c.sameSite && c.sameSite !== 'unspecified') badges.appendChild(el('span', 'ck-badge', c.sameSite));
     row.appendChild(badges);
 
     const ops = el('div', 'ck-ops');
-    ops.appendChild(miniBtn('编辑', '修改该 Cookie 的值', () => editCookie(c)));
-    ops.appendChild(miniBtn('删除', '删除该 Cookie', () => removeCookie(c)));
+    ops.appendChild(miniBtn(TB('编辑'), TB('修改该 Cookie 的值'), () => editCookie(c)));
+    ops.appendChild(miniBtn(TB('删除'), TB('删除该 Cookie'), () => removeCookie(c)));
     row.appendChild(ops);
     return row;
   }
@@ -3748,7 +3799,7 @@
       sameSite: c.sameSite || undefined,
     });
     if (!check(res)) return;
-    toast('已更新 Cookie');
+    toast(TB('已更新 Cookie'));
     loadCookies();
   }
 
@@ -3757,23 +3808,23 @@
     if (!ok) return;
     const res = await nyx.cookieRemove({ domain: String(c.domain || '').replace(/^\./, ''), name: c.name, path: c.path || '/' });
     if (!check(res)) return;
-    toast('已删除');
+    toast(TB('已删除'));
     loadCookies();
   }
 
   async function newCookie() {
     const host = await currentHost();
     if (!host) {
-      toast('当前页面不是 http / https 站点', 'warn');
+      toast(TB('当前页面不是 http / https 站点'), 'warn');
       return;
     }
-    const name = window.prompt('Cookie 名称：', '');
+    const name = window.prompt(TB('Cookie 名称：'), '');
     if (name == null || !name.trim()) return;
     const value = window.prompt(`「${name.trim()}」的值：`, '');
     if (value == null) return;
     const res = await nyx.cookieSet({ domain: host, name: name.trim(), value });
     if (!check(res)) return;
-    toast('已新增 Cookie');
+    toast(TB('已新增 Cookie'));
     loadCookies();
   }
 
@@ -3793,7 +3844,7 @@
     const other = mode === 'site' ? els.ckEdgeAll : els.ckEdgeSite;
     btn.disabled = true;
     other.disabled = true;
-    els.ckMeta.textContent = '正在从 Edge 导入 Cookie…';
+    els.ckMeta.textContent = TB('正在从 Edge 导入 Cookie…');
     try {
       // Edge Cookies 库被占用时后台轮询重试（每 3 秒一次，最多 20 次 = 60 秒）
       const MAX_RETRY = 20;
@@ -3813,8 +3864,8 @@
         break;
       }
       if (res.ok === false) {
-        els.ckMeta.textContent = res.error || '导入失败';
-        toast(res.error || '导入失败', 'err');
+        els.ckMeta.textContent = res.error || TB('导入失败');
+        toast(res.error || TB('导入失败'), 'err');
         return;
       }
       els.ckMeta.textContent = `Edge 导入完成：匹配 ${res.total} 条，写入 Nyx ${res.written} 条${res.failed ? `，失败 ${res.failed} 条` : ''}`;
@@ -3872,7 +3923,7 @@
     rebuildNet();
     renderNetMeta();
     if (els.netSearch) els.netSearch.focus();
-    toast(query ? `抓包已按「${query}」筛出` : '已切到抓包页');
+    toast(query ? `抓包已按「${query}」筛出` : TB('已切到抓包页'));
   });
 
   els.sniffSearch.addEventListener('input', () => {
@@ -3890,7 +3941,7 @@
     const res = await nyx.pauseToolbox({ paused: next, wcId: tb.wcId == null ? undefined : tb.wcId });
     if (!check(res)) return;
     tb.paused = !!res.paused;
-    els.netPause.textContent = tb.paused ? '继续' : '暂停';
+    els.netPause.textContent = tb.paused ? '继续' : TB('暂停');
     els.netPause.classList.toggle('is-on', tb.paused);
     renderSniffMeta();
     renderNetMeta();
@@ -3909,7 +3960,7 @@
     }
     closeDetail();
     renderAll();
-    toast('记录已清空');
+    toast(TB('记录已清空'));
   });
 
   els.netFollowMode.addEventListener('change', () => {
@@ -3930,7 +3981,7 @@
     if (!check(res)) return;
     tb.historyItems = [];
     renderHistory();
-    toast('历史记录已清空');
+    toast(TB('历史记录已清空'));
   });
 
   els.bmSearch.addEventListener('input', () => {
@@ -3949,7 +4000,7 @@
   els.dtOpen.addEventListener('click', async () => {
     const res = await nyx.devTools({ action: 'open', mode: els.dtMode.value });
     if (!check(res)) return;
-    toast('开发者工具已打开，抓包暂时让位');
+    toast(TB('开发者工具已打开，抓包暂时让位'));
     window.setTimeout(refreshStatus, 400);
   });
 
@@ -3957,7 +4008,7 @@
     const res = await nyx.devTools({ action: 'close' });
     if (!check(res)) return;
     await nyx.syncToolbox();
-    toast('开发者工具已关闭，抓包通道已重连');
+    toast(TB('开发者工具已关闭，抓包通道已重连'));
     window.setTimeout(refreshStatus, 300);
   });
 
@@ -3979,7 +4030,7 @@
     if (!check(res)) return;
     tb.sticky = Object.assign({}, tb.sticky, { disabledJs: !enabled });
     renderEnvNote();
-    toast(enabled ? '已启用 JavaScript，正在重载' : '已禁用 JavaScript，正在重载');
+    toast(enabled ? '已启用 JavaScript，正在重载' : TB('已禁用 JavaScript，正在重载'));
     await nyx.reload();
   });
 
@@ -3988,7 +4039,7 @@
   els.siteClear.addEventListener('click', async () => {
     const res = await nyx.clearToolboxSiteData({ kinds: ['cookie', 'storage', 'cache'] });
     if (!check(res)) return;
-    toast(`已清理 ${res.origin || '本站'} 的 Cookie / 存储 / 缓存，正在重载`);
+    toast(`已清理 ${res.origin || TB('本站')} 的 Cookie / 存储 / 缓存，正在重载`);
     await nyx.reload();
   });
 
@@ -4035,7 +4086,7 @@
       lock,
     });
     if (!check(res)) return;
-    toast(lock ? `已锁定 ${rate}x：站点改回倍速会被拽回` : '已取消倍速锁定');
+    toast(lock ? `已锁定 ${rate}x：站点改回倍速会被拽回` : TB('已取消倍速锁定'));
     await scanVideo(true);
   });
 
@@ -4056,7 +4107,7 @@
       lock: false,
     });
     if (!check(res)) return;
-    toast('已解除进度锁定');
+    toast(TB('已解除进度锁定'));
     await scanVideo(true);
   });
 
@@ -4076,7 +4127,7 @@
       els.videoSeekLock.checked = !lock;
       return;
     }
-    toast(lock ? '已锁定进度：站点拽回会被纠正' : '已解除进度锁定');
+    toast(lock ? '已锁定进度：站点拽回会被纠正' : TB('已解除进度锁定'));
     await scanVideo(true);
   });
 
@@ -4092,7 +4143,7 @@
     tb.mouse.gap = els.mouseGap.value;
     renderMouseInfo();
     startMousePoll();
-    toast('鼠标保活已开始');
+    toast(TB('鼠标保活已开始'));
   });
 
   els.mouseStop.addEventListener('click', async () => {
@@ -4103,7 +4154,7 @@
     if (!check(res)) return;
     tb.mouse = Object.assign({}, tb.mouse, (res && res.mouse) || {}, { running: false });
     renderMouseInfo();
-    toast('鼠标保活已停止');
+    toast(TB('鼠标保活已停止'));
   });
 
   async function restartMouseIfRunning() {
@@ -4123,9 +4174,9 @@
 
   async function capture(fullPage) {
     const res = await nyx.captureToolboxScreenshot({ fullPage });
-    if (!res) return toast('截图失败', 'err');
+    if (!res) return toast(TB('截图失败'), 'err');
     if (res.canceled) return;
-    if (res.ok === false) return toast(res.error || '截图失败', 'err');
+    if (res.ok === false) return toast(res.error || TB('截图失败'), 'err');
     toast(`截图已保存：${res.path || ''}`);
   }
 
@@ -4277,6 +4328,7 @@
     fillVideoPresets();
     syncEnvFromSticky();
     renderEnvNote();
+    bindToolboxLanguage();
     // 页签栏两端渐隐依赖真实宽度：字体就绪后再算一次，避免首屏用回退字体导致判定偏差
     updateNavFade();
     if (document.fonts && document.fonts.ready) {
