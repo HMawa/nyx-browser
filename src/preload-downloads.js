@@ -26,6 +26,24 @@ contextBridge.exposeInMainWorld('nyxDownloads', {
   /** 打开保存目录 */
   openDir: () => ipcRenderer.invoke('nyx:downloads:open-dir'),
   /**
+   * 当前界面语言（整份字典 + 解析结果）。
+   * 这个窗口不是主窗口，但同样要跟语言走，所以单独暴露一份读接口。
+   */
+  languageState: () => ipcRenderer.invoke('nyx:i18n:state'),
+  /** 语言切换广播（返回退订函数） */
+  onLanguageChanged: (handler) => {
+    if (typeof handler !== 'function') return () => {};
+    const listener = (_event, payload) => {
+      try {
+        handler(payload);
+      } catch (err) {
+        console.error('[Nyx] 语言切换回调异常：', err && err.message);
+      }
+    };
+    ipcRenderer.on('nyx:i18n:changed', listener);
+    return () => ipcRenderer.removeListener('nyx:i18n:changed', listener);
+  },
+  /**
    * 订阅下载状态推送（进度 / 完成 / 失败 / 取消）。
    * @param {(payload:{items:Array<object>, summary:object})=>void} handler
    * @returns {() => void} 取消订阅

@@ -31,9 +31,10 @@ const ALLOWED_NAMESPACES = [
   'status',
   'common',
   'settings',
-  // 小页面自己的命名空间（i18n-7）：起始页、空白页，以及 page-i18n 的通用键
+  // 小页面自己的命名空间（i18n-7）：起始页、空白页、下载中心，以及 page-i18n 的通用键
   'page',
   'blank',
+  'downloads',
 ];
 
 let passed = 0;
@@ -553,12 +554,13 @@ check('短徽标与按钮文案都走 tr()，改回硬编码中文就红（覆�
   assert.ok(trCalls >= 33, `tr() 调用只有 ${trCalls} 处，少于这批改造的 33 处`);
 });
 
-check('小页面（起始页 / 空白页）的键都在各自文件里用到，中文兜底逐字一致', () => {
+check('小页面（起始页 / 空白页 / 下载中心）的键都在各自文件里用到，中文兜底逐字一致', () => {
   const read = (name) =>
     fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', name), 'utf8');
   const PAGE_FILES = {
     start: [read('start.html'), read('start.js')],
     blank: [read('blank.html'), read('blank.js')],
+    downloads: [read('downloads.html'), read('downloads.js')],
     page: [read('page-i18n.js')],
   };
   const zh = i18n.dictionaryFor('zh-CN');
@@ -605,6 +607,27 @@ check('小页面（起始页 / 空白页）的键都在各自文件里用到，�
   assert.match(START_HTML, /<script src="page-i18n\.js"><\/script>/);
   assert.match(BLANK_HTML, /<script src="page-i18n\.js"><\/script>/);
   assert.match(BLANK_HTML, /script-src 'self'/);
+  assert.match(read('downloads.html'), /<script src="page-i18n\.js"><\/script>/);
+});
+
+check('下载中心脚本里的中文兜底与语言包中文逐字一致（切回中文不走样）', () => {
+  const zh = i18n.dictionaryFor('zh-CN');
+  const source = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'renderer', 'downloads.js'),
+    'utf8'
+  );
+  // t('downloads.x', '中文兜底', …) —— 只取两类实参都写成字面量的调用
+  const calls = [...source.matchAll(/t\(\s*'(downloads\.[a-zA-Z0-9_.]+)'\s*,\s*'((?:[^'\\]|\\.)*)'/g)];
+  assert.ok(calls.length >= 20, `下载中心里的 t() 调用太少：${calls.length}`);
+  const mismatched = [];
+  for (const [, key, fallback] of calls) {
+    if (typeof zh[key] !== 'string') {
+      mismatched.push(`${key}（语言包没有）`);
+      continue;
+    }
+    if (zh[key] !== fallback) mismatched.push(`${key}（包内「${zh[key]}」≠ 脚本「${fallback}」）`);
+  }
+  assert.deepStrictEqual(mismatched, [], `下载中心的兜底与语言包不一致：${mismatched.join('、')}`);
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);
