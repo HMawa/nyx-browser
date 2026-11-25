@@ -99,6 +99,15 @@ const WINDOW_ROLES = [
       '窗口只允许在扩展源内导航（非 chrome-extension:// 一律拦），禁止开新窗口。',
   },
   {
+    role: 'more-menu',
+    label: '「更多」菜单浮层（顶栏按钮点开，v1.20.1）',
+    preload: 'renderer/more-menu-preload.js',
+    expect: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    why:
+      '菜单是自己的本地页面（file://），只暴露 open/pick/close/resize 四个通道；' +
+      '菜单以前靠把外壳加高来露出来，会把页面顶下去，改成独立浮层后外壳高度不变。',
+  },
+  {
     role: 'probe',
     label: '注入演示临时窗口',
     preload: 'src/preload.js',

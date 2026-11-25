@@ -1,0 +1,111 @@
+/*
+ * 「更多」菜单浮层窗口的样式（v1.20.1）。
+ *
+ * 只做两件事：把窗口背景弄成透明（圆角面板由 .mm-panel 自己画），
+ * 以及把 style.css 里的 .more-menu 面板样式搬过来——那边是绝对定位的 DOM 菜单，
+ * 这里整页就是菜单，不需要定位。
+ * 颜色一律用主题令牌，零新增色值。
+ */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.mm-body {
+  font-family: inherit;
+  color: var(--text-main);
+  /* 面板四周留 8px 给投影，不然窗口边缘会把阴影切掉 */
+  padding: 0 8px 8px 8px;
+}
+
+.mm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-tab);
+  box-shadow: 0 22px 48px -26px rgba(0, 0, 0, 0.85);
+}
+
+/* 扩展入口与固定项之间那条细线，和外壳里的 DOM 菜单保持一致 */
+.mm-panel .more-ext {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.mm-panel .more-ext[hidden] {
+  display: none;
+}
+
+.mm-panel .more-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mm-panel .more-item:hover {
+  background: color-mix(in srgb, var(--bg-tab) 80%, var(--accent) 20%);
+}
+
+.mm-panel .more-item:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 1px;
+  box-shadow: var(--ring);
+}
+
+.mm-panel .more-item-icon {
+  flex: 0 0 18px;
+  width: 18px;
+  font-size: calc(13px * var(--font-scale));
+  line-height: 18px;
+  text-align: center;
+  color: var(--text-faint);
+}
+
+.mm-panel .more-ext-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  border-radius: 3px;
+}
+
+.mm-panel .more-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mm-panel .more-item-text strong {
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+}
+
+.mm-panel .more-item-text small {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-panel .more-item {
+    transition: none;
+  }
+}

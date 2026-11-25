@@ -1299,8 +1299,7 @@ function applyShellLanguage(payload) {
     else el.setAttribute(rule.attr, value);
   }
 
-  // 文案长短会变（英文普遍更长），更多菜单的高度要重新量
-  if (els.moreMenu && !els.moreMenu.hidden) applyShellExtra(moreMenuHeight());
+  // 菜单已经搬进独立浮层窗口，外壳高度不再跟着文案长短变；这里没有要重量的东西了
 }
 
 /**
@@ -1327,6 +1326,10 @@ function loadShellLanguage() {
 
 window.nyx.onState(applyState);
 window.nyx.onNotice(showNotice);
+// 「更多」菜单在浮层窗口里，点了哪一项由主进程回传（v1.20.1）
+if (typeof window.nyx.onMoreMenuCommand === 'function') {
+  window.nyx.onMoreMenuCommand(runMoreMenuCommand);
+}
 // 先读「横幅看过没」，再拉状态：否则首次进隐私模式会先闪一下横幅又被收回去
 loadPrivacyBannerPref();
 loadNetIdentityShell();
@@ -1923,13 +1926,11 @@ async function exportDigest(format, options) {
  * 扩展开关 / 代理中心"这四件事一周用不到几次。主路径留四个（新建、下载、隐私、工具箱），
  * 其余收进这里——但要收得可见：菜单项写全名，不藏图标后面。
  *
- * 关于"铺开后被页面盖住"：菜单是外壳 DOM，页面是 WebContentsView，原生视图永远画在
- * DOM 上层，调 z-index 没用。做法和摘要面板一样——展开时让外壳底部临时加高，
- * 把菜单装进外壳自己的地盘里，收起时再还回去。
+ * 关于"铺开后被页面盖住"：菜单曾经靠"展开时让外壳底部临时加高"来露出来（1.17.10），
+ * 代价是页面整体被顶下去，用户实测反馈不可接受；v1.20.1 起菜单搬进独立浮层窗口，
+ * 外壳高度一点不变。下面这个 applyShellExtra 现在只服务于「隐私横幅」那一处。
  */
 
-/** 菜单实际占用高度，收起时用来还原；量不到就退到保守值。 */
-const MORE_MENU_FALLBACK_H = 232;
 let moreMenuExtra = 0;
 /** 外壳原本的高度：开局读一次 CSS 变量，别在代码里再抄一份 124。 */
 const SHELL_BASE_H = (() => {
@@ -1938,56 +1939,159 @@ const SHELL_BASE_H = (() => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 124;
 })();
 
-function moreMenuHeight() {
-  if (!els.moreMenu) return MORE_MENU_FALLBACK_H;
-  const rect = els.moreMenu.getBoundingClientRect();
-  const height = Math.ceil(rect.height || 0);
-  return height > 0 ? height + 8 : MORE_MENU_FALLBACK_H;
-}
-
+/**
+ * 让外壳临时加高（目前只有首次进隐私模式的横幅在用）。
+ *
+ * 主进程的 `TabManager.layout()` 读 `shellExtra` 把标签视图整体下移，
+ * 所以这里必须与本地 CSS 变量一起改，否则会出现"横幅盖着页面标题"的半截状态。
+ */
 function applyShellExtra(extra) {
   const next = Math.max(0, Math.round(Number(extra) || 0));
   if (next === moreMenuExtra) return;
   moreMenuExtra = next;
-  // 外壳自己的高度变量先改，主进程那边再改标签视图的起点：两边都到齐才没有抖动。
   const shell = SHELL_BASE_H + next;
   document.documentElement.style.setProperty('--height-shell', `${shell}px`);
   if (window.nyx && typeof window.nyx.shellExtra === 'function') {
     window.nyx.shellExtra({ extra: next }).catch(() => {
-      /* 界面已经按本地值渲染了；主进程没收到只影响页面让位，不影响菜单本身 */
+      /* 界面已经按本地值渲染了；主进程没收到只影响页面让位，不影响横幅本身 */
     });
   }
 }
 
-function openMoreMenu() {
-  if (!els.moreMenu) return;
-  els.moreMenu.hidden = false;
+/**
+ * 「更多」菜单（v1.20.1）。
+ *
+ * 菜单本体在一个独立浮层窗口里（`src/renderer/more-menu.html`）：标签页是
+ * WebContentsView，永远压在外壳 DOM 之上，DOM 菜单只能靠「把外壳加高」露出来，
+ * 代价是页面被顶下去（用户实测反馈不可接受）。现在外壳高度一点不变。
+ *
+ * 这里负责三件事，动作逻辑仍然只有一份：
+ *   1) 把 DOM 里那个隐藏菜单（`#more-menu`，仍是「有哪些项、各叫什么」的唯一来源）
+ *      收成数据推给浮层——文案已经过 i18n 与网络换词层处理，浮层不用再翻一遍；
+ *   2) 算锚点（按钮右下角的屏幕坐标）；
+ *   3) 浮层报回 kind 之后，点一下隐藏菜单里对应的按钮。
+ */
+let moreMenuOpen = false;
+
+/** 固定的五项；顺序即菜单顺序 */
+const MORE_MENU_KINDS = ['more-screenshot', 'more-fullshot', 'more-digest', 'more-extensions', 'more-proxy'];
+
+/** 从隐藏菜单里读出固定项的图标与文案 */
+function collectMoreMenuItems() {
+  if (!els.moreMenu) return [];
+  const items = [];
+  for (const id of MORE_MENU_KINDS) {
+    const node = document.getElementById(id);
+    if (!node) continue;
+    const iconNode = node.querySelector('.more-item-icon');
+    const strong = node.querySelector('strong');
+    const small = node.querySelector('small');
+    items.push({
+      kind: id,
+      icon: (iconNode && !iconNode.querySelector('img') ? iconNode.textContent : '') || '·',
+      title: (strong && strong.textContent) || '',
+      hint: (small && small.textContent) || '',
+    });
+  }
+  return items.filter((item) => item.title);
+}
+
+/** 扩展入口：DOM 里那批 `.more-ext-item`（renderMoreExtensions 填的） */
+function collectMoreMenuExtensions() {
+  const host = els.moreExtList;
+  if (!host || host.hidden) return [];
+  return Array.from(host.querySelectorAll('.more-ext-item')).map((node) => {
+    const img = node.querySelector('.more-item-icon img');
+    const strong = node.querySelector('strong');
+    const small = node.querySelector('small');
+    return {
+      id: node.dataset.extId || '',
+      icon: img ? img.src : '',
+      title: (strong && strong.textContent) || '',
+      hint: (small && small.textContent) || '',
+    };
+  }).filter((item) => item.id && item.title);
+}
+
+/** 按钮右下角的屏幕坐标：浮层按它贴边，算错就贴到别处去了 */
+function moreMenuAnchor() {
+  const btn = els.btnMore;
+  if (!btn) return null;
+  const rect = btn.getBoundingClientRect();
+  const originX = typeof window.screenX === 'number' ? window.screenX : window.screenLeft || 0;
+  const originY = typeof window.screenY === 'number' ? window.screenY : window.screenTop || 0;
+  return { x: Math.round(originX + rect.right), y: Math.round(originY + rect.bottom + 8) };
+}
+
+async function openMoreMenu() {
+  if (moreMenuOpen) return;
+  if (!window.nyx || typeof window.nyx.moreMenuOpen !== 'function') return;
+  const anchor = moreMenuAnchor();
+  if (!anchor) return;
+  // 先把扩展清单填进隐藏菜单（异步），再一次性收数据——不然第一次点开会少一截
+  await renderMoreExtensions().catch(() => {});
+  const items = collectMoreMenuItems();
+  if (!items.length) return;
+  const extensions = collectMoreMenuExtensions();
+
+  moreMenuOpen = true;
   if (els.btnMore) {
     els.btnMore.classList.add('is-open');
     els.btnMore.setAttribute('aria-expanded', 'true');
   }
-  // 先量再让位：菜单高度取决于内容与字号，写死一个数字迟早对不上。
-  applyShellExtra(moreMenuHeight());
-  // 扩展清单是异步来的：先让菜单出来，拿到结果再补一次高度（见 renderMoreExtensions）
-  renderMoreExtensions().catch(() => {
-    /* 清单取不到就当没有扩展入口，不影响菜单其它项 */
-  });
+
+  let res = null;
+  try {
+    res = await window.nyx.moreMenuOpen({ anchor, items, extensions });
+  } catch (err) {
+    res = { ok: false, error: (err && err.message) || String(err) };
+  }
+  if (!res || !res.ok) {
+    moreMenuOpen = false;
+    if (els.btnMore) {
+      els.btnMore.classList.remove('is-open');
+      els.btnMore.setAttribute('aria-expanded', 'false');
+    }
+    showNotice({
+      level: 'warn',
+      title: '「更多」菜单没能打开',
+      message: (res && res.error) || '没有拿到原因，稍后再试一次。',
+    });
+  }
 }
 
 function closeMoreMenu() {
-  if (!els.moreMenu || els.moreMenu.hidden) return;
-  els.moreMenu.hidden = true;
+  if (!moreMenuOpen) return;
+  moreMenuOpen = false;
   if (els.btnMore) {
     els.btnMore.classList.remove('is-open');
     els.btnMore.setAttribute('aria-expanded', 'false');
   }
-  applyShellExtra(0);
+  if (window.nyx && typeof window.nyx.moreMenuClose === 'function') {
+    window.nyx.moreMenuClose().catch(() => {
+      /* 浮层可能已经自己失焦收起了；关不掉不必打扰用户 */
+    });
+  }
 }
 
 function toggleMoreMenu() {
-  if (!els.moreMenu) return;
-  if (els.moreMenu.hidden) openMoreMenu();
-  else closeMoreMenu();
+  if (moreMenuOpen) closeMoreMenu();
+  else openMoreMenu().catch(() => {});
+}
+
+/**
+ * 浮层点了某一项：动作由隐藏菜单里那个按钮执行（一份逻辑），
+ * 扩展项走 opening popup 那条既有路径。
+ */
+function runMoreMenuCommand(payload) {
+  const kind = String((payload && payload.kind) || '');
+  if (!kind) return;
+  if (kind === 'extension') {
+    openExtensionPopup({ id: String((payload && payload.extId) || '') });
+    return;
+  }
+  const node = document.getElementById(kind);
+  if (node) node.click();
 }
 
 /**
@@ -2053,8 +2157,7 @@ async function renderMoreExtensions() {
   }
 
   host.hidden = false;
-  // 清单是异步插进来的，菜单已经在显示：补一次高度，别让页面盖住新加的行
-  if (els.moreMenu && !els.moreMenu.hidden) applyShellExtra(moreMenuHeight());
+  // 菜单是独立浮层，用的是同一份 DOM 文案：这里只负责把数据源填好，外壳高度不动
 }
 
 /** 点扩展入口：先在主进程开独立弹窗，再收菜单（菜单盖在网页上不应该留着） */

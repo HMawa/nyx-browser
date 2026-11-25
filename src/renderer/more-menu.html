@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;"
+    />
+    <title>更多</title>
+    <!-- 复用主窗口样式表拿主题令牌；专属样式在 more-menu.css（窗口透明、圆角面板由 CSS 画） -->
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="theme-nyx.css" />
+    <link rel="stylesheet" href="more-menu.css" />
+  </head>
+  <body class="mm-body">
+    <!--
+      「更多」菜单的浮层窗口（v1.20.1）。
+      为什么不是外壳里的 DOM 菜单：标签页是 WebContentsView，永远画在外壳 DOM 之上，
+      菜单要盖住页面就只能把外壳加高（页面被顶下去）——用户明确反馈不可接受。
+      所以菜单改成独立无边框窗口，位置贴在按钮下方，不改变任何布局。
+    -->
+    <div class="mm-panel" id="mm-panel" role="menu" aria-label="更多"></div>
+    <script src="more-menu.js"></script>
+  </body>
+</html>

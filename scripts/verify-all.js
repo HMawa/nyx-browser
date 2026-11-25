@@ -30,7 +30,7 @@
  * 24. scripts/verify-process-args.js（进程可辨识：命令行身份参数、进程表与 PID、不承诺改映像名，11 项；纯 Node，不启动 Electron）
  * 25. scripts/verify-toolbox-follow.js（网络面板跟随 / 锁定、锁定标签关掉后如实回退、每标签 500 条上限、关闭即释放监听，13 项；纯 Node，不启动 Electron）
  * 26. scripts/verify-agent-lamp.js（agent 三色状态灯：只在动作执行时算"正在被驱动"、审计缺口不混进灯、窄面板只给看与急停，11 项；纯 Node，不启动 Electron）
- * 27. scripts/verify-toolbar.js（工具栏：四个主路径固定、「更多」四项固定、小字标签开关、截图落点顺序、四处接线，10 项；纯 Node，不启动 Electron）
+ * 27. scripts/verify-toolbar.js（工具栏：四个主路径固定、「更多」独立浮层（v1.20.1：外壳不再加高、动作回执单一路径）、小字标签开关、截图落点顺序、四处接线，11 项；纯 Node，不启动 Electron）
  * 28. scripts/verify-motion.js（动效档位：两档时长与缓动同源、减少动效时降级、按住有反馈、不做外发光，8 项；纯 Node，不启动 Electron）
  * 29. scripts/verify-onboard.js（首次安装引导：四种判定口径、选"先不定"不落盘、"全部默认"一步落盘、接入方式一步只改叫法、非法取值整组拒绝、空白页不是 about:blank、安装标记容忍 BOM，14 项；纯 Node，不启动 Electron）
  * 30. scripts/verify-onboard-e2e.js（首次引导真机：全新安装弹一次、点默认后落盘并关窗、默认接入方式是校园、再启动与升级安装都不弹，8 项）
@@ -275,7 +275,7 @@ const STEPS = [
   {
     label: '工具栏回归',
     script: 'verify-toolbar.js',
-    items: '10 项',
+    items: '11 项',
     timeoutMs: 60000,
   },
   {

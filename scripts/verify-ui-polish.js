@@ -3388,22 +3388,24 @@ async function main() {
       JSON.stringify(modeFlow.done) + JSON.stringify(modeFlow.back),
     );
 
-    /* ---------- 工具栏主路径 + 「更多」菜单（清单 B1） ---------- */
+    /* ---------- 工具栏主路径 + 「更多」菜单（清单 B1 / v1.20.1 浮层化） ---------- */
     const toolbarFlow = await shell.eval(`(async () => {
       const more = document.getElementById('btn-more');
       const menu = document.getElementById('more-menu');
       if (!more || !menu) return { noUi: true };
       const shellEl = document.querySelector('.shell');
       const shellH = () => Math.round(shellEl ? shellEl.getBoundingClientRect().height : 0);
+      const cssShell = () => getComputedStyle(document.documentElement).getPropertyValue('--height-shell').trim();
       const labels = Array.from(document.querySelectorAll('.tb-label')).map((el) => ({
         text: el.textContent.trim(),
         visible: !el.hidden,
       }));
-      const before = { hidden: menu.hidden, expanded: more.getAttribute('aria-expanded'), shellH: shellH() };
+      const before = { hidden: menu.hidden, expanded: more.getAttribute('aria-expanded'), shellH: shellH(), cssShell: cssShell() };
 
       more.click();
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 400));
       const opened = {
+        // 隐藏菜单一直是 hidden：它现在只是「有哪些项、各叫什么」的数据源，不再显示
         hidden: menu.hidden,
         expanded: more.getAttribute('aria-expanded'),
         items: Array.from(menu.querySelectorAll('.more-item')).map((el) => ({
@@ -3412,30 +3414,28 @@ async function main() {
           netSection: el.getAttribute('data-net-section') || '',
           text: el.textContent.replace(/\\s+/g, ' ').trim(),
         })),
-        rect: (() => { const r = menu.getBoundingClientRect(); return { top: Math.round(r.top), right: Math.round(r.right), w: Math.round(r.width) }; })(),
-        innerWidth: window.innerWidth,
-        // 菜单必须整个落在外壳里：落在外壳外的那截会被标签页的 WebContentsView 盖住
-        menuBottom: Math.round(menu.getBoundingClientRect().bottom),
-        shellBottom: shellEl ? Math.round(shellEl.getBoundingClientRect().bottom) : 0,
         shellH: shellH(),
-        // 外壳临时加高也要同步到 CSS 变量，否则外壳自己还是 124px 高
-        cssShell: getComputedStyle(document.documentElement).getPropertyValue('--height-shell').trim(),
+        cssShell: cssShell(),
       };
 
+      // 浮层确实由主进程开了窗（这里只验通道返回，不看像素）
+      const overlay = await window.nyx.moreMenuOpen({ anchor: { x: 120, y: 120 }, items: [{ kind: 'probe-item', icon: '·', title: 'probe', hint: '' }] });
+      await window.nyx.moreMenuClose();
+
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      await new Promise((r) => setTimeout(r, 350));
-      const closed = { hidden: menu.hidden, expanded: more.getAttribute('aria-expanded'), shellH: shellH() };
+      await new Promise((r) => setTimeout(r, 400));
+      const closed = { expanded: more.getAttribute('aria-expanded'), shellH: shellH(), cssShell: cssShell() };
 
       // 页面摘要的入口只应该有一个：原来那颗 #btn-digest 必须已经不在了
       const legacyDigest = Boolean(document.getElementById('btn-digest'));
-      return { noUi: false, labels, before, opened, closed, legacyDigest };
+      return { noUi: false, labels, before, opened, closed, overlay, legacyDigest };
     })()`);
     check(
       '顶栏只留四个主路径，其余收进「更多」菜单，且按钮带小字标签（B1）',
       toolbarFlow
         && toolbarFlow.noUi !== true
         && toolbarFlow.before.hidden === true
-        && toolbarFlow.opened.hidden === false
+        && toolbarFlow.opened.hidden === true
         && toolbarFlow.opened.expanded === 'true'
         && toolbarFlow.opened.items.length === 5
         && toolbarFlow.opened.items.some((it) => /页面截图/.test(it.text))
@@ -3443,9 +3443,8 @@ async function main() {
         && toolbarFlow.opened.items.some((it) => /页面摘要/.test(it.text))
         && toolbarFlow.opened.items.some((it) => /扩展开关/.test(it.text))
         && toolbarFlow.opened.items.some((it) => it.netSection === 'network')
-        && toolbarFlow.opened.rect.right <= toolbarFlow.opened.innerWidth
-        && toolbarFlow.opened.rect.w >= 200
-        && toolbarFlow.closed.hidden === true
+        && toolbarFlow.overlay
+        && toolbarFlow.overlay.ok === true
         && toolbarFlow.closed.expanded === 'false'
         && toolbarFlow.legacyDigest === false
         && toolbarFlow.labels.length >= 4
@@ -3453,23 +3452,18 @@ async function main() {
         && toolbarFlow.labels.some((item) => item.text === '工具箱' && item.visible),
       JSON.stringify(toolbarFlow),
     );
-    // 菜单朝下铺开时必须整个落在外壳里：落在外壳外的那截会被标签页原生视图盖住（用户实测反馈）
+    // 点开菜单不许把页面顶下去（v1.20.1 用户实测反馈：菜单朝下弹出、整个界面跟着下移）
     check(
-      '「更多」菜单展开时外壳临时加高、菜单不被页面盖住，收起后高度复原（B1）',
+      '「更多」菜单改成独立浮层：展开与收起时外壳高度都不变（v1.20.1）',
       toolbarFlow
         && toolbarFlow.noUi !== true
-        && toolbarFlow.opened.menuBottom <= toolbarFlow.opened.shellBottom
-        && toolbarFlow.opened.shellH > toolbarFlow.before.shellH
-        && toolbarFlow.opened.cssShell === toolbarFlow.opened.shellH + 'px'
-        && Math.abs(toolbarFlow.closed.shellH - toolbarFlow.before.shellH) <= 1,
+        && toolbarFlow.opened.shellH === toolbarFlow.before.shellH
+        && toolbarFlow.opened.cssShell === toolbarFlow.before.cssShell
+        && toolbarFlow.closed.shellH === toolbarFlow.before.shellH
+        && toolbarFlow.closed.cssShell === toolbarFlow.before.cssShell,
       JSON.stringify({
         before: toolbarFlow && toolbarFlow.before,
-        opened: toolbarFlow && {
-          menuBottom: toolbarFlow.opened.menuBottom,
-          shellBottom: toolbarFlow.opened.shellBottom,
-          shellH: toolbarFlow.opened.shellH,
-          cssShell: toolbarFlow.opened.cssShell,
-        },
+        opened: toolbarFlow && { shellH: toolbarFlow.opened.shellH, cssShell: toolbarFlow.opened.cssShell },
         closed: toolbarFlow && toolbarFlow.closed,
       }),
     );

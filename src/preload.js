@@ -255,6 +255,19 @@ contextBridge.exposeInMainWorld('nyx', {
    * 不加高的话菜单会伸到标签视图那块，被原生视图盖住。
    */
   shellExtra: (payload) => ipcRenderer.invoke('nyx:shell:extra', payload || {}),
+  /**
+   * 「更多」菜单浮层（v1.20.1）。
+   *
+   * 菜单在独立窗口里画，外壳高度不变；点了哪一项由主进程经 `nyx:more:command`
+   * 回传回来，外壳再点一下隐藏菜单里对应的按钮——动作逻辑只有一份。
+   */
+  moreMenuOpen: (payload) => ipcRenderer.invoke('nyx:more:open', payload || {}),
+  moreMenuClose: () => ipcRenderer.invoke('nyx:more:close'),
+  onMoreMenuCommand: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on('nyx:more:command', listener);
+    return () => ipcRenderer.removeListener('nyx:more:command', listener);
+  },
   // 清单 A5：agent 状态面板（三色灯 + 最近动作 + 急停）
   agentPanel: (payload) => ipcRenderer.invoke('nyx:agent:panel', payload || {}),
   // 清单 D1：按当前真实状态生成的接入说明（端点 / 鉴权 / 能做什么 / 会被拦什么 / 出错看哪）

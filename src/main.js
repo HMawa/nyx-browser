@@ -542,6 +542,8 @@ const runtime = {
   onboardWindow: null,
   /** 扩展弹窗窗口（E1-2）：同一时刻只留一个，点别的图标先把旧的关掉 */
   extPopupWindow: null,
+  /** 「更多」菜单浮层（v1.20.1）：独立无边框窗口，避免把标签页顶下去 */
+  moreMenuWindow: null,
   tabManager: null,
   tray: null,
   apiServer: null,
@@ -5523,6 +5525,9 @@ function registerIpc() {
   // 扩展插件（设置中心「扩展插件」分区）
   registerExtensionsIpc();
 
+  // 「更多」菜单浮层（v1.20.1：改成独立窗口，不再把标签页顶下去）
+  registerMoreMenuIpc();
+
   // 工具箱：资源嗅探 / 网络抓包 / 开发者模式 / 页面环境
   registerToolboxIpc();
 }
@@ -9181,6 +9186,191 @@ function registerExtensionsIpc() {
     }
     return { ok: true, url, title: (item.action && item.action.title) || item.name };
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* 「更多」菜单浮层（v1.20.1）                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 为什么菜单要单独开一个窗口（v1.20.1 用户实测反馈）：
+ *
+ * 标签页是 `WebContentsView`，永远画在外壳 DOM 之上。之前把菜单放在外壳 DOM 里，
+ * 只能靠「把外壳临时加高」让它露出来——代价是标签页整体被顶下去，
+ * 点一下菜单整页内容跳一次，实测不可接受。
+ *
+ * 现在改成独立无边框透明窗口，贴在按钮下方：外壳高度一点不变，页面纹丝不动。
+ * 菜单里的文案由外壳按当前语言算好后推过来（标题、说明、扩展名都在外壳那边已经翻译过），
+ * 这个窗口只负责画和把「点了哪一项」发回去，不碰 i18n。
+ */
+
+/** 菜单宽度：面板 246 + 两侧各 8px 投影留白（与 more-menu.css 的 .mm-body padding 对齐） */
+const MORE_MENU_W = 262;
+const MORE_MENU_MIN_H = 120;
+const MORE_MENU_MAX_H = 640;
+const MORE_MENU_MAX_ITEMS = 12;
+const MORE_MENU_MAX_EXTS = 12;
+
+/** 关掉菜单浮层（幂等） */
+function closeMoreMenuWindow() {
+  const win = runtime.moreMenuWindow;
+  runtime.moreMenuWindow = null;
+  if (win && !win.isDestroyed()) win.destroy();
+}
+
+/** 浮层量完内容高度后把窗口调到刚好，并做一次工作区回避 */
+function resizeMoreMenuWindow(payload) {
+  const win = runtime.moreMenuWindow;
+  if (!win || win.isDestroyed()) return { ok: false, error: '菜单没有打开' };
+  const wanted = Math.round(Number(payload && payload.height) || 0);
+  const height = Math.max(MORE_MENU_MIN_H, Math.min(MORE_MENU_MAX_H, wanted || MORE_MENU_MIN_H));
+  const bounds = win.getBounds();
+  let y = bounds.y;
+  try {
+    const display = screen.getDisplayNearestPoint({ x: bounds.x, y: bounds.y });
+    const work = display.workArea;
+    if (y + height > work.y + work.height) y = Math.max(work.y, work.y + work.height - height);
+    if (y < work.y) y = work.y;
+  } catch {
+    /* 屏幕信息不可用时按原位置放，不影响功能 */
+  }
+  win.setBounds({ x: bounds.x, y, width: MORE_MENU_W, height });
+  return { ok: true, height };
+}
+
+/** 只留短字符串，防止外壳把整段 HTML 塞进菜单 */
+function cleanMenuText(value, limit) {
+  return String(value == null ? '' : value)
+    .replace(/[\u0000-\u001f]/g, ' ')
+    .slice(0, limit);
+}
+
+/**
+ * 打开 / 复用「更多」菜单浮层。
+ * payload: { anchor: { x, y }, items: [{ kind, icon, title, hint }], extensions: [{ id, icon, title, hint }] }
+ * anchor 是按钮右下角的屏幕坐标（外壳用自己的 window.screenX/Y 加元素 rect 算好）。
+ */
+async function openMoreMenuWindow(payload) {
+  const mainWin = runtime.mainWindow;
+  if (!mainWin || mainWin.isDestroyed()) return { ok: false, error: '主窗口未就绪' };
+
+  const input = payload && typeof payload === 'object' ? payload : {};
+  const anchor = input.anchor && typeof input.anchor === 'object' ? input.anchor : {};
+  const items = (Array.isArray(input.items) ? input.items : [])
+    .slice(0, MORE_MENU_MAX_ITEMS)
+    .map((item) => ({
+      kind: cleanMenuText(item && item.kind, 40),
+      icon: cleanMenuText(item && item.icon, 4),
+      title: cleanMenuText(item && item.title, 80),
+      hint: cleanMenuText(item && item.hint, 120),
+    }))
+    .filter((item) => item.kind && item.title);
+  const extensions = (Array.isArray(input.extensions) ? input.extensions : [])
+    .slice(0, MORE_MENU_MAX_EXTS)
+    .map((ext) => ({
+      id: cleanMenuText(ext && ext.id, 120),
+      icon: /^data:image\//.test(String((ext && ext.icon) || '')) ? String(ext.icon) : '',
+      title: cleanMenuText(ext && ext.title, 80),
+      hint: cleanMenuText(ext && ext.hint, 120),
+    }))
+    .filter((ext) => ext.id && ext.title);
+
+  if (!items.length) return { ok: false, error: '菜单没有可显示的项' };
+
+  const anchorX = Math.round(Number(anchor.x) || 0);
+  const anchorY = Math.round(Number(anchor.y) || 0);
+  const data = { items, extensions };
+
+  const existing = runtime.moreMenuWindow;
+  if (existing && !existing.isDestroyed()) {
+    existing.webContents.send('nyx:more:data', data);
+    placeAddressSuggest(existing, anchorX - MORE_MENU_W, anchorY, MORE_MENU_W, existing.getBounds().height);
+    existing.show();
+    existing.focus();
+    return { ok: true, reused: true, items: items.length, extensions: extensions.length };
+  }
+
+  const prefs = {
+    preload: path.join(__dirname, 'renderer', 'more-menu-preload.js'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    spellcheck: false,
+  };
+  // 登记到外壳防护现值表：无 preload 之外的能力，沙箱开、Node 关
+  registerSecurityWindow('more-menu', prefs);
+
+  const win = new BrowserWindow({
+    width: MORE_MENU_W,
+    height: MORE_MENU_MIN_H,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: prefs,
+  });
+
+  runtime.moreMenuWindow = win;
+
+  // 菜单里没有可导航的东西：不许开新窗口，也不许跳走
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event, target) => {
+    if (!target.startsWith('file://')) event.preventDefault();
+  });
+
+  win.loadFile(path.join(__dirname, 'renderer', 'more-menu.html'));
+  win.webContents.once('did-finish-load', () => {
+    if (win.isDestroyed()) return;
+    win.webContents.send('nyx:more:data', data);
+    placeAddressSuggest(win, anchorX - MORE_MENU_W, anchorY, MORE_MENU_W, MORE_MENU_MIN_H);
+    win.show();
+    win.focus();
+  });
+
+  // 失焦自动收起：延迟一点，避免「点按钮 → 焦点转移」瞬间被误关
+  win.on('blur', () => {
+    setTimeout(() => {
+      if (win && !win.isDestroyed() && !win.webContents.isFocused()) closeMoreMenuWindow();
+    }, 150);
+  });
+
+  win.on('closed', () => {
+    if (runtime.moreMenuWindow === win) runtime.moreMenuWindow = null;
+  });
+
+  return { ok: true, reused: false, items: items.length, extensions: extensions.length };
+}
+
+/** 「更多」菜单浮层的四个通道：打开 / 选中 / 收起 / 报高度 */
+function registerMoreMenuIpc() {
+  ipcMain.handle('nyx:more:open', async (_event, payload) => openMoreMenuWindow(payload));
+
+  ipcMain.handle('nyx:more:pick', async (_event, payload) => {
+    const input = payload && typeof payload === 'object' ? payload : {};
+    const kind = cleanMenuText(input.kind, 40);
+    const extId = cleanMenuText(input.extId, 120);
+    const mainWin = runtime.mainWindow;
+    // 先收起再转发：动作里可能有打开设置 / 弹窗，菜单留在上面挡视线
+    closeMoreMenuWindow();
+    if (!mainWin || mainWin.isDestroyed()) return { ok: false, error: '主窗口未就绪' };
+    mainWin.webContents.send('nyx:more:command', { kind, extId });
+    return { ok: true, kind, extId };
+  });
+
+  ipcMain.handle('nyx:more:close', async () => {
+    closeMoreMenuWindow();
+    return { ok: true };
+  });
+
+  ipcMain.handle('nyx:more:resize', async (_event, payload) => resizeMoreMenuWindow(payload));
 }
 
 /* ------------------------------------------------------------------ */

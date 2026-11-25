@@ -178,7 +178,11 @@ async function main() {
     assert.match(block, /partition: 'persist:nyx-normal'/);
     assert.match(block, /sandbox: true/);
     assert.match(block, /nodeIntegration: false/);
-    assert.doesNotMatch(block, /preload:/, '扩展页面不该挂 preload');
+    // 只查扩展弹窗自己那份 webPreferences：block 会一直切到下一个 ipcMain.handle，
+    // 中间现在还有「更多」菜单浮层（它自己的 preload 是应该有的），拿整段断言会误判
+    const prefsMatch = block.match(/const prefs = \{([\s\S]*?)\};/);
+    assert.ok(prefsMatch, '找不到扩展弹窗的 webPreferences 对象');
+    assert.doesNotMatch(prefsMatch[1], /preload:/, '扩展页面不该挂 preload');
     assert.match(block, /registerSecurityWindow\('ext-popup'/);
   });
 
@@ -231,7 +235,9 @@ async function main() {
     assert.match(js, /window\.nyx\.extensionActions\(\)/);
     assert.match(js, /window\.nyx\.openExtensionPopup\(/);
     assert.match(js, /slice\(0, 1\)\.toUpperCase\(\)/, '没有图标时用首字母块兜底');
-    assert.match(js, /applyShellExtra\(moreMenuHeight\(\)\)/, '异步清单插入后要补量高度');
+    // v1.20.1：菜单搬进独立浮层窗口，清单只当数据源，不再改外壳高度
+    assert.doesNotMatch(js, /applyShellExtra\(moreMenuHeight\(\)\)/, '浮层化之后不许再让外壳加高');
+    assert.match(js, /collectMoreMenuExtensions\(\)/, '浮层数据源要读隐藏菜单里的扩展行');
     const css = readFile('src/renderer/style.css');
     assert.match(css, /\.more-ext\s*\{/);
     const preload = readFile('src/preload.js');

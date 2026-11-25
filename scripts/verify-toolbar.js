@@ -109,8 +109,32 @@ check('8. 渲染层接线：菜单开合、Esc 关闭、点外面关闭、截图
   }
   assert.ok(/window\.nyx\.pageScreenshot\(\)/.test(rendererJs), '截图必须走 preload 的 pageScreenshot');
   assert.ok(/addEventListener\('keydown'/.test(rendererJs) && /Escape/.test(rendererJs), 'Esc 要能关菜单');
-  assert.ok(/els\.moreMenu\.hidden = true/.test(rendererJs), '关闭菜单要真的置 hidden');
   assert.ok(/toolbarLabels !== false/.test(rendererJs), '小字开关要读 ui.toolbarLabels');
+});
+
+check('8b. 「更多」菜单改成独立浮层窗口：外壳不再加高，动作回执单一路径（v1.20.1）', () => {
+  // 外壳：不再改 --height-shell 来给菜单让位
+  assert.ok(!/applyShellExtra\(moreMenuHeight\(\)\)/.test(rendererJs), '菜单不该再让外壳加高');
+  assert.ok(/window\.nyx\.moreMenuOpen\(/.test(rendererJs), '外壳要能把菜单交给主进程开');
+  assert.ok(/function runMoreMenuCommand/.test(rendererJs), '外壳要能执行浮层报回的动作');
+  assert.ok(/onMoreMenuCommand\(runMoreMenuCommand\)/.test(rendererJs), '启动时要订阅动作回执');
+  // 主进程：无边框透明窗 + 四个通道 + 只放行 file:// 导航
+  const menuBlock = mainJs.slice(mainJs.indexOf('async function openMoreMenuWindow'), mainJs.indexOf('function registerMoreMenuIpc'));
+  assert.ok(menuBlock.length > 500, 'main.js 缺「更多」菜单浮层实现');
+  for (const key of ['frame: false', 'transparent: true', 'skipTaskbar: true', 'hasShadow: false']) {
+    assert.ok(menuBlock.includes(key), `浮层窗口缺 ${key}`);
+  }
+  assert.ok(/more-menu-preload\.js/.test(menuBlock), '浮层要挂自己的 preload');
+  assert.ok(/setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/.test(menuBlock), '浮层不许开新窗口');
+  assert.ok(/file:\/\//.test(menuBlock), '浮层只许在本地页面里导航');
+  assert.ok(/placeAddressSuggest\(/.test(menuBlock), '浮层要复用已有的定位与工作区回避');
+  for (const ch of ["'nyx:more:open'", "'nyx:more:pick'", "'nyx:more:close'", "'nyx:more:resize'"]) {
+    assert.ok(mainJs.includes(ch), `main.js 缺通道 ${ch}`);
+  }
+  // 浮层页面自己：只画、只回执，不碰 i18n（文案由外壳算好推过来）
+  const overlayJs = read('src/renderer/more-menu.js');
+  assert.ok(/nyx:more/.test(preloadJs), 'preload 要暴露浮层通道');
+  assert.ok(/resize\(/.test(overlayJs), '浮层要按内容高度回报尺寸');
 });
 
 check('9. 主进程接线：截图先定落点、再截、失败说原因、成功落诊断', () => {
