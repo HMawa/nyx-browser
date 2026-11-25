@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="ink">
+<html lang="zh-CN" data-theme="ink" data-i18n-document="onboard.title">
   <head>
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:" />
@@ -12,23 +12,24 @@
     <main class="onboard">
       <header class="onboard-head">
         <div class="onboard-brand">Nyx</div>
-        <h1>几步就设好，之后随时能改</h1>
-        <p class="onboard-sub">
+        <h1 data-i18n="onboard.heading">几步就设好，之后随时能改</h1>
+        <p class="onboard-sub" data-i18n-html="onboard.sub">
           这些都不是"必须选"的。不知道选什么就点「全部默认」，一步进主界面；所有选项之后都能在
           <strong>设置 → 主题与显示 / 下载 / 隐私与安全 / 接入通道 / Agent 访问</strong> 里找到。
         </p>
       </header>
 
-      <section class="onboard-steps" id="onboard-steps" aria-label="首次设置"></section>
+      <section class="onboard-steps" id="onboard-steps" aria-label="首次设置" data-i18n-aria-label="onboard.stepsLabel"></section>
 
       <p class="onboard-note" id="onboard-note" role="status" aria-live="polite"></p>
 
       <footer class="onboard-foot">
-        <button type="button" class="btn" id="btn-onboard-skip">全部默认</button>
-        <button type="button" class="btn btn-primary" id="btn-onboard-done">就这样，开始用</button>
+        <button type="button" class="btn" id="btn-onboard-skip" data-i18n="onboard.skip">全部默认</button>
+        <button type="button" class="btn btn-primary" id="btn-onboard-done" data-i18n="onboard.done">就这样，开始用</button>
       </footer>
     </main>
 
+    <script src="page-i18n.js"></script>
     <script src="onboard.js"></script>
   </body>
 </html>

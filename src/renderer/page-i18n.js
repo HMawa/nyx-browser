@@ -71,6 +71,8 @@
     for (const [attr, selector] of [
       ['title', '[data-i18n-title]'],
       ['placeholder', '[data-i18n-placeholder]'],
+      // 无障碍名（引导页的分步区域靠 aria-label 说明用途），读屏也要跟着换语言
+      ['aria-label', '[data-i18n-aria-label]'],
     ]) {
       for (const node of document.querySelectorAll(selector)) {
         if (node.closest('[data-net-keep]')) continue;

@@ -39,6 +39,8 @@ const ALLOWED_NAMESPACES = [
   'addrSuggest',
   // 书签三件套（i18n-10）：下拉浮层、管理窗口、收藏浮层
   'bookmarks',
+  // 首装引导（i18n-11）：五步设置页，自己在 render() 里拼文案
+  'onboard',
 ];
 
 let passed = 0;
@@ -574,6 +576,7 @@ check('小页面（起始页 / 空白页 / 下载中心 / 地址建议）的键�
       read('bm-folder.html'),
       read('bm-folder.js'),
     ],
+    onboard: [read('onboard.html'), read('onboard.js')],
     page: [read('page-i18n.js')],
   };
   const zh = i18n.dictionaryFor('zh-CN');
@@ -583,13 +586,19 @@ check('小页面（起始页 / 空白页 / 下载中心 / 地址建议）的键�
    * 除了这几条，其余键必须真的翻过——否则等于漏翻还看不出来。
    */
   const SAME_OK = new Set(['start.tile.github']);
+  /**
+   * 从数据列表里拼出来的键（主题名按 id 循环取词），源码里只会出现前缀而不是完整键名，
+   * 所以这类键只要前缀在文件里出现过就算"用到"。
+   */
+  const DYNAMIC_PREFIXES = ['onboard.theme.'];
   const orphans = [];
   for (const [namespace, files] of Object.entries(PAGE_FILES)) {
     const joined = files.join('\n');
     for (const key of Object.keys(zh)) {
       if (!key.startsWith(`${namespace}.`)) continue;
       // 用到 = 文件里出现这个键（HTML 标记或脚本里的字符串字面量都算）
-      if (!joined.includes(key)) orphans.push(key);
+      const dynamic = DYNAMIC_PREFIXES.some((prefix) => key.startsWith(prefix) && joined.includes(prefix));
+      if (!dynamic && !joined.includes(key)) orphans.push(key);
       assert.strictEqual(typeof en[key], 'string', `en-US 缺 ${key}`);
       if (!SAME_OK.has(key)) {
         assert.notStrictEqual(zh[key], en[key], `${key} 中英文一样，等于没翻`);
@@ -629,6 +638,9 @@ check('小页面（起始页 / 空白页 / 下载中心 / 地址建议）的键�
       `${page} 没接 page-i18n.js`
     );
   }
+  // 引导页的步骤是脚本拼出来的，静态标记只有六处，接不上脚本就等于白标
+  assert.match(read('onboard.html'), /<script src="page-i18n\.js"><\/script>/);
+  assert.match(read('onboard.html'), /data-i18n-aria-label="onboard\.stepsLabel"/);
 });
 
 check('下载中心脚本里的中文兜底与语言包中文逐字一致（切回中文不走样）', () => {
@@ -729,6 +741,49 @@ check('书签三件套脚本里的中文兜底与语言包一致（切回中文�
   }
   assert.ok(total >= 12, `书签三件套里的 t() 调用太少：${total}`);
   assert.deepStrictEqual(mismatched, [], `书签三件套的兜底与语言包不一致：${mismatched.join('、')}`);
+});
+
+check('首装引导脚本里的中文兜底与语言包一致，且步骤文案不许再写死', () => {
+  const zh = i18n.dictionaryFor('zh-CN');
+  const source = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'renderer', 'onboard.js'),
+    'utf8'
+  );
+  const calls = [
+    ...source.matchAll(/t\(\s*'(onboard\.[a-zA-Z0-9_.]+)'\s*,\s*'((?:[^'\\]|\\.)*)'/g),
+  ];
+  assert.ok(calls.length >= 20, `引导页里的 t() 调用太少：${calls.length}`);
+  const mismatched = [];
+  for (const [, key, fallback] of calls) {
+    if (typeof zh[key] !== 'string') {
+      mismatched.push(`${key}（语言包没有）`);
+      continue;
+    }
+    if (zh[key] !== fallback) mismatched.push(`${key}（包内「${zh[key]}」≠ 脚本「${fallback}」）`);
+  }
+  assert.deepStrictEqual(mismatched, [], `引导页的兜底与语言包不一致：${mismatched.join('、')}`);
+
+  // 抹掉 t() 的兜底、去掉注释后不许还剩中文；console.* 开发者日志照例放行。
+  // THEME_NAMES 是主题 id → 中文名的兜底表，与 t() 的第二参同性质，一起抹掉再查。
+  const codeOnly = source
+    .replace(/t\(\s*'(onboard\.[a-zA-Z0-9_.]+)'\s*,\s*'(?:[^'\\]|\\.)*'/g, 't($1, ')
+    .replace(/const THEME_NAMES = \{[\s\S]*?\};/, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '')
+    .split('\n')
+    .filter((line) => !/console\.(warn|error|log|info)/.test(line))
+    .join('\n');
+  assert.ok(
+    !CJK.test(codeOnly),
+    `引导页里还写死着中文：${(codeOnly.match(/'[^'\n]*[\u4e00-\u9fa5][^'\n]*'/g) || [])
+      .slice(0, 3)
+      .join('、')}`
+  );
+
+  // 步骤是 render() 里拼出来的：切语言必须整块重画，否则英文只换了标题、步骤还是中文
+  assert.match(source, /onApplied:\s*\(result\)\s*=>\s*\{[\s\S]{0,200}pageDict/);
+  assert.match(source, /if \(state\.info\) render\(state\.info\)/);
+  assert.match(source, /\{name\}/); // 占位符替换口径写在注释里，缺了说明有人把 t() 改回拼串
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);
