@@ -22,7 +22,19 @@ const I18N_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'i
 const UI_STORE_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ui-store.js'), 'utf8');
 
 const CJK = /[\u4e00-\u9fff]/;
-const ALLOWED_NAMESPACES = ['app', 'toolbar', 'tab', 'more', 'start', 'status', 'common', 'settings'];
+const ALLOWED_NAMESPACES = [
+  'app',
+  'toolbar',
+  'tab',
+  'more',
+  'start',
+  'status',
+  'common',
+  'settings',
+  // 小页面自己的命名空间（i18n-7）：起始页、空白页，以及 page-i18n 的通用键
+  'page',
+  'blank',
+];
 
 let passed = 0;
 const failures = [];
@@ -539,6 +551,60 @@ check('短徽标与按钮文案都走 tr()，改回硬编码中文就红（覆�
   // 覆盖面兜底：33 处替换如果被谁删回去，tr() 的调用次数会掉下来。
   const trCalls = (SETTINGS_JS.match(/tr\('settings\./g) || []).length;
   assert.ok(trCalls >= 33, `tr() 调用只有 ${trCalls} 处，少于这批改造的 33 处`);
+});
+
+check('小页面（起始页 / 空白页）的键都在各自文件里用到，中文兜底逐字一致', () => {
+  const read = (name) =>
+    fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', name), 'utf8');
+  const PAGE_FILES = {
+    start: [read('start.html'), read('start.js')],
+    blank: [read('blank.html'), read('blank.js')],
+    page: [read('page-i18n.js')],
+  };
+  const zh = i18n.dictionaryFor('zh-CN');
+  const en = i18n.dictionaryFor('en-US');
+  /**
+   * 品牌名在两种语言里本来就一样（GitHub 不译），这一类**允许**中英取值相同；
+   * 除了这几条，其余键必须真的翻过——否则等于漏翻还看不出来。
+   */
+  const SAME_OK = new Set(['start.tile.github']);
+  const orphans = [];
+  for (const [namespace, files] of Object.entries(PAGE_FILES)) {
+    const joined = files.join('\n');
+    for (const key of Object.keys(zh)) {
+      if (!key.startsWith(`${namespace}.`)) continue;
+      // 用到 = 文件里出现这个键（HTML 标记或脚本里的字符串字面量都算）
+      if (!joined.includes(key)) orphans.push(key);
+      assert.strictEqual(typeof en[key], 'string', `en-US 缺 ${key}`);
+      if (!SAME_OK.has(key)) {
+        assert.notStrictEqual(zh[key], en[key], `${key} 中英文一样，等于没翻`);
+      }
+      assert.ok(!CJK.test(en[key]), `${key} 的英文里还有中文：${en[key]}`);
+    }
+  }
+  assert.deepStrictEqual(orphans, [], `小页面语言包里有没用到的死键：${orphans.join('、')}`);
+
+  // 中文兜底必须与页面上的原文一字不差：切英文再切回来才和进来时一样
+  const START_HTML = read('start.html');
+  const BLANK_HTML = read('blank.html');
+  const tight = (text) => text.replace(/\s+/g, '');
+  for (const [html, sample] of [
+    [START_HTML, ['start.tagline', 'start.quickLinks', 'start.empty', 'start.actions']],
+    [BLANK_HTML, ['blank.heading', 'blank.why']],
+  ]) {
+    for (const key of sample) {
+      const value = tight(zh[key]);
+      assert.ok(
+        tight(html).includes(`>${value}<`) || tight(html).includes(`"${value}"`),
+        `${key} 的中文取值与页面兜底不一致：页面里找不到 ${zh[key]}`,
+      );
+    }
+  }
+
+  // 页面必须真的接上共享贴字脚本，否则标记只是摆设
+  assert.match(START_HTML, /<script src="page-i18n\.js"><\/script>/);
+  assert.match(BLANK_HTML, /<script src="page-i18n\.js"><\/script>/);
+  assert.match(BLANK_HTML, /script-src 'self'/);
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);

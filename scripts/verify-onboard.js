@@ -153,7 +153,24 @@ check('11. 启动方式选「空白页」时打开的是一张真页面，不是
   assert.ok(/空白页/.test(blank), '空白页上一个字都没有');
   assert.ok(/启动与主页/.test(blank), '空白页要告诉用户去哪儿改启动方式');
   assert.ok(!/https?:\/\//.test(blank), '空白页不许引用任何网络资源');
-  assert.ok(!/<script/i.test(blank), '空白页不该有脚本');
+  /**
+   * 判据从「不许有脚本」改成「只许有本地脚本，且不许内联」。
+   *
+   * 为什么改：i18n-7 要让空白页也能切英文，必须加载同目录的 `page-i18n.js`
+   * 与 `blank.js`；原来那条断言是"这一页不需要脚本"的代理，真正要守的是
+   * **不联网、不内联**。所以换成下面三条，比原来更严：
+   * ① 每个 <script> 都必须带 src（不许内联）；② 只许这两个文件；
+   * ③ CSP 仍是 `default-src 'none'`，只额外放行 `script-src 'self'`。
+   */
+  const scriptTags = blank.match(/<script\b[^>]*>/gi) || [];
+  assert.ok(scriptTags.length > 0, '空白页应当加载本地脚本（否则切不了语言）');
+  for (const tag of scriptTags) {
+    assert.ok(/\bsrc=/.test(tag), `空白页出现内联脚本：${tag}`);
+  }
+  const srcs = scriptTags.map((tag) => (tag.match(/src="([^"]+)"/) || [])[1]).sort();
+  assert.deepStrictEqual(srcs, ['blank.js', 'page-i18n.js'], `空白页只许加载这两个本地脚本，实际：${srcs.join('、')}`);
+  assert.match(blank, /default-src 'none'/, '空白页的 CSP 必须以 default-src \'none\' 为基线');
+  assert.match(blank, /script-src 'self'/, '空白页必须显式只放行同目录脚本');
 });
 
 check('12. 启动方式的白名单仍是 blank / newTab / custom，默认不是 blank', () => {

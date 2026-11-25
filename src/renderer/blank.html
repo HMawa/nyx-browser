@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-i18n-document="blank.title">
   <head>
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'"
     />
     <title>空白页</title>
     <style>
@@ -82,9 +82,11 @@
   <body>
     <main>
       <div class="mark" aria-hidden="true">N</div>
-      <h1>空白页</h1>
-      <p>这是你在设置里选的启动方式；想换成起始页，在「设置 → 启动与主页」改。</p>
-      <p><kbd>Ctrl</kbd> + <kbd>L</kbd> 输入网址　·　<kbd>Ctrl</kbd> + <kbd>T</kbd> 开新标签</p>
+      <h1 data-i18n="blank.heading">空白页</h1>
+      <p data-i18n="blank.why">这是你在设置里选的启动方式；想换成起始页，在「设置 → 启动与主页」改。</p>
+      <p data-i18n-html="blank.keys"><kbd>Ctrl</kbd> + <kbd>L</kbd> 输入网址　·　<kbd>Ctrl</kbd> + <kbd>T</kbd> 开新标签</p>
     </main>
+    <script src="page-i18n.js"></script>
+    <script src="blank.js"></script>
   </body>
 </html>
