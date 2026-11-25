@@ -4654,6 +4654,18 @@ async function main() {
         }))()`);
 
         /**
+         * 代理中心的中英对照表（proxy-l10n.js）是另一套：它按「中文原串」查表。
+         * 这里只证明两件事——模块真的加载了、语言切换真的传到了它手上；
+         * 具体每条翻得对不对由纯逻辑脚本 verify-proxy-l10n.js 管。
+         */
+        const englishProxy = await settings.eval(`(() => ({
+          hasModule: typeof window.PC === 'object' && typeof window.PC.pc === 'function',
+          locale: window.PC ? window.PC.getLocale() : '',
+          empty: window.PC ? window.PC.pc('暂无订阅，请在下方添加。') : '',
+          counted: window.PC ? window.PC.pc('已过滤 {v1} 个', { v1: 3 }) : '',
+        }))()`);
+
+        /**
          * 英文句子普遍比中文长 30–50%，卡片最容易横向溢出的就是这时候。
          * 这里只量「有没有横向溢出」，不评价好不好看（好不好看要人眼看）。
          */
@@ -4689,6 +4701,23 @@ async function main() {
           back: document.getElementById('btn-back').title,
           screenshot: (document.querySelector('#more-screenshot strong') || {}).textContent || '',
         }))()`);
+
+        const chineseProxy = await settings.eval(`(() => ({
+          locale: window.PC ? window.PC.getLocale() : '',
+          empty: window.PC ? window.PC.pc('暂无订阅，请在下方添加。') : '',
+        }))()`);
+
+        check(
+          '代理中心的中英对照表跟着语言走：加载到了、切英文后取英文、切回中文逐字还原（i18n-5）',
+          englishProxy.hasModule &&
+            englishProxy.locale === 'en-US' &&
+            englishProxy.empty === 'No subscriptions yet — add one below.' &&
+            englishProxy.counted === '3 filtered out' &&
+            chineseProxy.locale === 'zh-CN' &&
+            chineseProxy.empty === '暂无订阅，请在下方添加。',
+          JSON.stringify({ englishProxy, chineseProxy }),
+        );
+
 
         check(
           '界面语言可切换：切英文后外壳立即变、设置页徽标同步、切回中文能还原（i18n-2）',

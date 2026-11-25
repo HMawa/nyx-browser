@@ -1986,6 +1986,16 @@
     };
     window.nyxApplySettingsLanguage = applySettingsLanguage;
 
+    /**
+     * 代理中心的中英文对照表：语言一变就把 locale 交给它，并让它整块重铺。
+     * 只看 window.PC 在不在——proxy-l10n.js 没加载时静默跳过（界面仍是中文，不影响功能）。
+     */
+    const syncProxyLanguage = (locale) => {
+      if (typeof window.PC === 'undefined' || typeof window.PC.setLocale !== 'function') return;
+      window.PC.setLocale(locale);
+      document.dispatchEvent(new CustomEvent('nyx:language-change', { detail: locale }));
+    };
+
     const renderLanguage = () => {
       if (!languageState) return;
       select.textContent = '';
@@ -1998,6 +2008,7 @@
       select.value = languageState.resolved.locale;
       if (byId('lang-state')) byId('lang-state').textContent = languageState.describe || '';
       applySettingsLanguage(languageState.dict);
+      syncProxyLanguage(languageState.resolved.locale);
     };
 
     const loadLanguage = async () => {

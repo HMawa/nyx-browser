@@ -3,9 +3,20 @@
 /**
  * 代理中心渲染层。
  *
- * 只通过 preload 暴露的 window.nyx 与主进程交互；界面文案全中文，
+ * 只通过 preload 暴露的 window.nyx 与主进程交互；界面文案默认中文，
  * 只有 IP 这类专有名词保留原样。
+ *
+ * 中英切换：所有用户可见文案都过 PC(...)（实现在 proxy-l10n.js 的中英对照表里）。
+ * PC 查不到就当原文返回，所以数字、IP、格式化后的时间可以直接给 PC()；
+ * 万一 proxy-l10n.js 没加载（例如单独打开某个页面），这里退化成「原样返回」，
+ * 界面仍然可读，不会因为缺一个脚本整块空掉。
  */
+
+const PC = (key, vars) => (
+  typeof globalThis.PC !== 'undefined' && typeof globalThis.PC.pc === 'function'
+    ? globalThis.PC.pc(key, vars)
+    : key
+);
 
 const els = {
   kernelDot: document.getElementById('kernel-dot'),
@@ -83,13 +94,13 @@ let ifaceLoaded = false;
 
 /** 节点状态标签：当前使用 / 可用 / 偏慢 / 超时 / 不可用 / 未测 */
 const STATE_LABELS = {
-  current: '当前使用',
-  picked: '已选用',
-  ok: '可用',
-  slow: '偏慢',
-  timeout: '超时',
-  unavailable: '不可用',
-  idle: '未测',
+  get current() { return PC('当前使用'); },
+  get picked() { return PC('已选用'); },
+  get ok() { return PC('可用'); },
+  get slow() { return PC('偏慢'); },
+  get timeout() { return PC('超时'); },
+  get unavailable() { return PC('不可用'); },
+  get idle() { return PC('未测'); },
 };
 
 /**
@@ -151,24 +162,24 @@ function formatSpan(ms) {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  if (h > 0) return `${h} 小时 ${m} 分`;
-  if (m > 0) return `${m} 分 ${s} 秒`;
-  return `${s} 秒`;
+  if (h > 0) return PC('{v1} 小时 {v2} 分', { v1: h, v2: m });
+  if (m > 0) return PC('{v1} 分 {v2} 秒', { v1: m, v2: s });
+  return PC('{v1} 秒', { v1: s });
 }
 
 /** 测速结果状态文案：超时 / 不可用 / 待测 */
 const TEST_STATUS_LABELS = {
-  timeout: '超时',
-  unavailable: '不可用',
-  skipped: '未测（内核未运行）',
-  idle: '待测',
+  get timeout() { return PC('超时'); },
+  get unavailable() { return PC('不可用'); },
+  get skipped() { return PC('未测（内核未运行）'); },
+  get idle() { return PC('待测'); },
 };
 
 function delayText(delay, testStatus) {
-  if (typeof delay === 'number' && delay > 0) return `${delay} 毫秒`;
+  if (typeof delay === 'number' && delay > 0) return PC('{v1} 毫秒', { v1: delay });
   if (testStatus && TEST_STATUS_LABELS[testStatus]) return TEST_STATUS_LABELS[testStatus];
-  if (typeof delay === 'number' && delay < 0) return '超时';
-  return '未测';
+  if (typeof delay === 'number' && delay < 0) return PC('超时');
+  return PC('未测');
 }
 
 function setBusy(next) {
@@ -234,10 +245,10 @@ function renderStatus() {
 
   els.kernelDot.className = `status-dot ${fetching ? 'busy' : running ? 'on' : 'off'}`;
   els.kernelBadge.textContent = fetching
-    ? '正在拉取配置…'
+    ? PC('正在拉取配置…')
     : running
-      ? '内核运行中'
-      : '内核未启动';
+      ? PC('内核运行中')
+      : PC('内核未启动');
 
   els.btnStart.disabled = busy || running;
   els.btnStop.disabled = busy || !running;
@@ -245,13 +256,13 @@ function renderStatus() {
 
   // 顶栏关键参数：当前订阅 / 混合端口 / 出口 IP，一眼可见
   // 当前订阅名是用户自己起的，换词扫描不许碰（审计 F5）
-  els.activeSub.textContent = (status && status.activeName) || '未配置';
+  els.activeSub.textContent = (status && status.activeName) || PC('未配置');
   els.activeSub.dataset.netKeep = '1';
 
   els.mixedPort.textContent = kernel.mixedPort ? String(kernel.mixedPort) : '—';
 
   const exitIp = (status && status.exitIp) || '';
-  els.exitIp.textContent = exitIp || '未检测';
+  els.exitIp.textContent = exitIp || PC('未检测');
   els.exitIp.className = `meta-v ${exitIp ? 'ok' : ''}`.trim();
 
   // 概览卡片
@@ -261,28 +272,28 @@ function renderStatus() {
   const summary = (test && test.summary) || null;
 
   const cards = [
-    { k: '内核状态', v: fetching ? '正在拉取配置' : running ? '运行中' : '未启动', cls: running ? 'ok' : 'bad' },
+    { k: PC('内核状态'), v: fetching ? PC('正在拉取配置') : running ? PC('运行中') : PC('未启动'), cls: running ? 'ok' : 'bad' },
     {
-      k: '可用节点',
-      v: stats.measured ? `${stats.ok} / ${stats.measured} 个` : total ? `${total} 个待测` : '—',
+      k: PC('可用节点'),
+      v: stats.measured ? PC('{v1} / {v2} 个', { v1: stats.ok, v2: stats.measured }) : total ? PC('{v1} 个待测', { v1: total }) : '—',
       cls: stats.measured && stats.ok ? 'ok' : stats.measured ? 'bad' : '',
       num: true,
     },
     {
-      k: '运行时长',
+      k: PC('运行时长'),
       v: running ? formatSpan(Date.now() - (kernel.startedAt || Date.now())) : '—',
       num: true,
     },
     {
-      k: '上次测速',
-      v: summary ? `${formatTime(summary.finishedAt || test.at)}` : '未测速',
+      k: PC('上次测速'),
+      v: summary ? `${formatTime(summary.finishedAt || test.at)}` : PC('未测速'),
     },
-    { k: '控制端口', v: kernel.controllerPort ? String(kernel.controllerPort) : '—', num: true },
-    { k: '出口链路', v: running ? LINK_LABELS[(status.egress || {}).link] || '未知' : '—' },
+    { k: PC('控制端口'), v: kernel.controllerPort ? String(kernel.controllerPort) : '—', num: true },
+    { k: PC('出口链路'), v: running ? LINK_LABELS[(status.egress || {}).link] || PC('未知') : '—' },
   ];
 
   if (kernel.lastError) {
-    cards.push({ k: '内核异常', v: kernel.lastError, cls: 'bad' });
+    cards.push({ k: PC('内核异常'), v: kernel.lastError, cls: 'bad' });
   }
 
   els.statGrid.textContent = '';
@@ -303,7 +314,7 @@ function renderStatus() {
     els.statGrid.appendChild(box);
   }
 
-  els.logBox.textContent = ((kernel.logs || []).map((entry) => entry.text).join('\n') || '（暂无日志）');
+  els.logBox.textContent = ((kernel.logs || []).map((entry) => entry.text).join('\n') || PC('（暂无日志）'));
 }
 
 /* ---------------- 智能遨游调度区 ---------------- */
@@ -320,7 +331,7 @@ function renderSmartRules() {
   if (!recent.length) {
     const note = document.createElement('p');
     note.className = 'info-note';
-    note.textContent = '暂无判定记录。开启智能分流并启动代理后，每 15 秒会自动巡检当前站点。';
+    note.textContent = PC('暂无判定记录。开启智能分流并启动代理后，每 15 秒会自动巡检当前站点。');
     body.appendChild(note);
     return;
   }
@@ -331,7 +342,7 @@ function renderSmartRules() {
 
     const dot = document.createElement('span');
     dot.className = `smart-dot ${item.kind === 'direct' ? 'direct' : 'proxy'}`;
-    dot.title = item.kind === 'direct' ? '判定为国内可直连' : '判定为需走代理';
+    dot.title = item.kind === 'direct' ? PC('判定为国内可直连') : PC('判定为需走代理');
 
     const name = document.createElement('span');
     name.className = 'smart-host';
@@ -339,7 +350,7 @@ function renderSmartRules() {
 
     const verdict = document.createElement('span');
     verdict.className = `smart-kind ${item.kind}`;
-    verdict.textContent = item.kind === 'direct' ? '直连' : '代理';
+    verdict.textContent = item.kind === 'direct' ? PC('直连') : PC('代理');
 
     const rtt = document.createElement('span');
     rtt.className = 'smart-rtt';
@@ -367,7 +378,7 @@ function renderSmart() {
 
   const running = Boolean(smartStatus && smartStatus.running);
   const enabled = prefs.smartPatrol !== false;
-  const badgeText = !enabled ? '已关闭' : running ? '巡检中' : '待启动';
+  const badgeText = !enabled ? PC('已关闭') : running ? PC('巡检中') : PC('待启动');
   els.smartBadge.textContent = badgeText;
   els.smartBadge.className = `badge ${running ? 'ok' : enabled ? '' : 'off'}`;
 
@@ -375,20 +386,20 @@ function renderSmart() {
   const line = document.createElement('p');
   line.className = 'smart-summary';
   if (!enabled) {
-    line.textContent = '智能分流已关闭：遨游模式下全部流量直走代理，不做国内 / 被墙分流。';
+    line.textContent = PC('智能分流已关闭：遨游模式下全部流量直走代理，不做国内 / 被墙分流。');
   } else if (running) {
     const probe = (smartStatus && smartStatus.lastProbe) || null;
     const parts = [
-      `已判定站点 ${smartStatus.siteCount || 0} 个`,
-      `直连 ${smartStatus.directCount || 0}`,
-      `代理 ${smartStatus.proxyCount || 0}`,
+      PC('已判定站点 {v1} 个', { v1: smartStatus.siteCount || 0 }),
+      PC('直连 {v1}', { v1: smartStatus.directCount || 0 }),
+      PC('代理 {v1}', { v1: smartStatus.proxyCount || 0 }),
     ];
     if (probe && probe.host) {
-      parts.push(`最近：${probe.host} → ${probe.kind === 'direct' ? '直连' : probe.kind === 'proxy' ? '代理' : '待定'}`);
+      parts.push(PC('最近：{v1} → {v2}', { v1: probe.host, v2: probe.kind === 'direct' ? PC('直连') : probe.kind === 'proxy' ? PC('代理') : PC('待定') }));
     }
     line.textContent = parts.join(' ｜ ');
   } else {
-    line.textContent = '巡检器未运行：启动内置代理后自动进入智能分流。';
+    line.textContent = PC('巡检器未运行：启动内置代理后自动进入智能分流。');
   }
   els.smartBody.textContent = '';
   els.smartBody.appendChild(line);
@@ -400,17 +411,17 @@ function renderSmart() {
 
 /** 出口自查结论 → 界面文案与配色 */
 const VERDICT_LABELS = {
-  ok: { text: '代理生效（出口与直连不同）', cls: 'ok' },
-  leak: { text: '疑似泄漏（出口与直连相同）', cls: 'bad' },
-  unknown: { text: '无法判定（缺少直连对照）', cls: 'warn' },
-  fail: { text: '自检失败（拿不到出口 IP）', cls: 'bad' },
+  get ok() { return { text: PC('代理生效（出口与直连不同）'), cls: 'ok' }; },
+  get leak() { return { text: PC('疑似泄漏（出口与直连相同）'), cls: 'bad' }; },
+  get unknown() { return { text: PC('无法判定（缺少直连对照）'), cls: 'warn' }; },
+  get fail() { return { text: PC('自检失败（拿不到出口 IP）'), cls: 'bad' }; },
 };
 
 /** 出口链路归属 */
 const LINK_LABELS = {
-  'builtin-kernel': '内置内核混合端口',
-  external: '外置系统代理',
-  none: '无可用代理端口',
+  get 'builtin-kernel'() { return PC('内置内核混合端口'); },
+  get external() { return PC('外置系统代理'); },
+  get none() { return PC('无可用代理端口'); },
 };
 
 function renderEgress() {
@@ -425,31 +436,31 @@ function renderEgress() {
     const note = document.createElement('p');
     note.className = 'info-note';
     note.textContent = status && status.running
-      ? '未检测。点上方「出口自查」会经当前代理端口取公网 IP、归属地、ISP/ASN 与时区，并与直连线路比对。'
-      : '未检测。启动内置代理后可执行出口自查。';
+      ? PC('未检测。点上方「出口自查」会经当前代理端口取公网 IP、归属地、ISP/ASN 与时区，并与直连线路比对。')
+      : PC('未检测。启动内置代理后可执行出口自查。');
     body.appendChild(note);
     return;
   }
 
   const geo = egress.geo || {};
 
-  body.appendChild(kv('出口 IP', egress.ip || '未取到', egress.ip ? 'ok' : 'bad'));
+  body.appendChild(kv(PC('出口 IP'), egress.ip || PC('未取到'), egress.ip ? 'ok' : 'bad'));
   body.appendChild(
     kv(
-      '直连对照',
+      PC('直连对照'),
       egress.directIp
         ? `${egress.directIp}${egress.directProvider ? `（${egress.directProvider}）` : ''}`
-        : `未取到（${egress.directError || '未知原因'}）`,
+        : PC('未取到（{v1}）', { v1: egress.directError || PC('未知原因') }),
       egress.directIp ? '' : 'warn',
     ),
   );
 
   const place = [geo.country, geo.region, geo.city].filter(Boolean).join(' / ');
-  body.appendChild(kv('归属地', place || '未取到'));
-  body.appendChild(kv('ISP', geo.isp || geo.org || '未取到'));
+  body.appendChild(kv(PC('归属地'), place || PC('未取到')));
+  body.appendChild(kv('ISP', geo.isp || geo.org || PC('未取到')));
 
   const asn = geo.asnNumber ? `${geo.asnNumber}${geo.asnOrg ? ` ${geo.asnOrg}` : ''}` : geo.asn || '';
-  body.appendChild(kv('ASN', asn || '未取到'));
+  body.appendChild(kv('ASN', asn || PC('未取到')));
 
   const timezone = geo.timezone || '';
   const localTimezone = egress.localTimezone || '';
@@ -458,23 +469,23 @@ function renderEgress() {
     const known = typeof egress.timezoneMatch === 'boolean';
     body.appendChild(
       kv(
-        '时区',
-        `${timezone}（本地 ${localTimezone}${known ? (same ? '，一致' : '，不一致') : ''}）`,
+        PC('时区'),
+        PC('{v1}（本地 {v2}{v3}）', { v1: timezone, v2: localTimezone, v3: known ? (same ? PC('，一致') : PC('，不一致')) : '' }),
         known ? (same ? 'ok' : 'warn') : '',
       ),
     );
   } else {
-    body.appendChild(kv('时区', timezone || '未取到'));
+    body.appendChild(kv(PC('时区'), timezone || PC('未取到')));
   }
 
   const verdict = VERDICT_LABELS[egress.verdict] || VERDICT_LABELS.unknown;
-  body.appendChild(kv('判定', verdict.text, verdict.cls));
-  body.appendChild(kv('出口链路', LINK_LABELS[egress.link] || '未知'));
+  body.appendChild(kv(PC('判定'), verdict.text, verdict.cls));
+  body.appendChild(kv(PC('出口链路'), LINK_LABELS[egress.link] || PC('未知')));
   if (geo.proxy === true || geo.hosting === true) {
-    body.appendChild(kv('出口属性', geo.hosting === true ? '机房 / 数据中心出口' : '服务标注为代理出口', 'warn'));
+    body.appendChild(kv(PC('出口属性'), geo.hosting === true ? PC('机房 / 数据中心出口') : PC('服务标注为代理出口'), 'warn'));
   }
-  body.appendChild(kv('自查时间', formatTime(egress.at)));
-  if (egress.geoProvider) body.appendChild(kv('归属查询', egress.geoProvider));
+  body.appendChild(kv(PC('自查时间'), formatTime(egress.at)));
+  if (egress.geoProvider) body.appendChild(kv(PC('归属查询'), egress.geoProvider));
 
   if (egress.note) {
     const note = document.createElement('p');
@@ -494,14 +505,14 @@ function renderFilter() {
   const filter = kernel.filter || null;
 
   if (!filter) {
-    els.filterCount.textContent = '已过滤 — 个';
+    els.filterCount.textContent = PC('已过滤 — 个');
     els.tabCountFilter.textContent = '';
     const note = document.createElement('p');
     note.className = 'info-note';
     note.textContent =
       status && status.running
-        ? '本次内核未返回过滤报告，可点「重新拉取配置」重试。'
-        : '启动内置代理后，这里会显示订阅中被剔除的广告 / 推广 / 失效节点。';
+        ? PC('本次内核未返回过滤报告，可点「重新拉取配置」重试。')
+        : PC('启动内置代理后，这里会显示订阅中被剔除的广告 / 推广 / 失效节点。');
     body.appendChild(note);
     return;
   }
@@ -509,23 +520,23 @@ function renderFilter() {
   const stats = filter.stats || {};
   const filtered = Array.isArray(filter.filtered) ? filter.filtered : [];
   const filteredCount = stats.filtered || filtered.length || 0;
-  els.filterCount.textContent = `已过滤 ${filteredCount} 个`;
+  els.filterCount.textContent = PC('已过滤 {v1} 个', { v1: filteredCount });
   els.tabCountFilter.textContent = filteredCount ? String(filteredCount) : '';
 
-  body.appendChild(kv('扫描条目', `${stats.scanned || 0} 个`));
-  body.appendChild(kv('保留可用', `${stats.kept || 0} 个`, 'ok'));
-  body.appendChild(kv('白名单放行', `${stats.whitelisted || 0} 个`));
-  body.appendChild(kv('DNS 加固', filter.dnsHardened ? '已启用（防 DNS 泄漏）' : '未启用', filter.dnsHardened ? 'ok' : ''));
+  body.appendChild(kv(PC('扫描条目'), PC('{v1} 个', { v1: stats.scanned || 0 })));
+  body.appendChild(kv(PC('保留可用'), PC('{v1} 个', { v1: stats.kept || 0 }), 'ok'));
+  body.appendChild(kv(PC('白名单放行'), PC('{v1} 个', { v1: stats.whitelisted || 0 })));
+  body.appendChild(kv(PC('DNS 加固'), filter.dnsHardened ? PC('已启用（防 DNS 泄漏）') : PC('未启用'), filter.dnsHardened ? 'ok' : ''));
 
   const emptyGroups = Array.isArray(stats.emptyGroups) ? stats.emptyGroups : [];
   if (emptyGroups.length) {
-    body.appendChild(kv('空策略组', `${emptyGroups.length} 个已补 DIRECT 占位`, 'warn'));
+    body.appendChild(kv(PC('空策略组'), PC('{v1} 个已补 DIRECT 占位', { v1: emptyGroups.length }), 'warn'));
   }
 
   if (filtered.length) {
     const details = document.createElement('details');
     const summary = document.createElement('summary');
-    summary.textContent = `展开被过滤的 ${filtered.length} 个条目明细`;
+    summary.textContent = PC('展开被过滤的 {v1} 个条目明细', { v1: filtered.length });
     details.appendChild(summary);
 
     const list = document.createElement('ul');
@@ -536,11 +547,11 @@ function renderFilter() {
 
       const name = document.createElement('span');
       name.className = 'filter-name';
-      name.textContent = item.name || '（无名称条目）';
+      name.textContent = item.name || PC('（无名称条目）');
 
       const reason = document.createElement('span');
       reason.className = 'filter-reason';
-      reason.textContent = `原因：${item.reason || '命中广告 / 失效特征'}`;
+      reason.textContent = PC('原因：{v1}', { v1: item.reason || PC('命中广告 / 失效特征') });
 
       li.appendChild(name);
       li.appendChild(reason);
@@ -551,14 +562,14 @@ function renderFilter() {
   } else {
     const note = document.createElement('p');
     note.className = 'info-note';
-    note.textContent = '本次订阅未发现广告 / 推广 / 失效条目。';
+    note.textContent = PC('本次订阅未发现广告 / 推广 / 失效条目。');
     body.appendChild(note);
   }
 
   for (const warning of Array.isArray(filter.warnings) ? filter.warnings : []) {
     const note = document.createElement('p');
     note.className = 'info-note';
-    note.textContent = `提示：${warning}`;
+    note.textContent = PC('提示：{v1}', { v1: warning });
     body.appendChild(note);
   }
 }
@@ -571,25 +582,25 @@ function renderTestSummary() {
 
   // 节点数总览永远展示，让"哪些节点还没测"一目了然
   const overview = total
-    ? `节点 ${total} 个：可用 ${stats.ok} · 超时 ${stats.timeout} · 不可用 ${stats.unavailable} · 未测 ${stats.idle}`
-    : '暂无节点。';
+    ? PC('节点 {v1} 个：可用 {v2} · 超时 {v3} · 不可用 {v4} · 未测 {v5}', { v1: total, v2: stats.ok, v3: stats.timeout, v4: stats.unavailable, v5: stats.idle })
+    : PC('暂无节点。');
 
   const test = status && status.test;
   const summary = (test && test.summary) || null;
 
   if (!summary) {
-    els.testSummary.textContent = `${overview}；尚无测速记录，点「测速全部节点」会并发探测全部节点（并发上限 32），结果仅留在内存。`;
+    els.testSummary.textContent = PC('{v1}；尚无测速记录，点「测速全部节点」会并发探测全部节点（并发上限 32），结果仅留在内存。', { v1: overview });
     return;
   }
 
-  const reasonLabel = test.reason === 'auto' ? '自动测速' : test.reason === 'single' ? '单节点重测' : '手动测速';
-  const avg = typeof summary.avg === 'number' && summary.avg > 0 ? `${summary.avg} 毫秒` : '—';
-  const best = typeof summary.min === 'number' && summary.min > 0 ? `${summary.min} 毫秒` : '—';
+  const reasonLabel = test.reason === 'auto' ? PC('自动测速') : test.reason === 'single' ? PC('单节点重测') : PC('手动测速');
+  const avg = typeof summary.avg === 'number' && summary.avg > 0 ? PC('{v1} 毫秒', { v1: summary.avg }) : '—';
+  const best = typeof summary.min === 'number' && summary.min > 0 ? PC('{v1} 毫秒', { v1: summary.min }) : '—';
 
   els.testSummary.textContent =
-    `${overview}；${reasonLabel}（${formatTime(summary.finishedAt || test.at)}，用时 ${formatSpan(summary.durationMs)}）：` +
-    `可用 ${summary.ok || 0} / 超时 ${summary.timeout || 0} / 不可用 ${summary.unavailable || 0}，` +
-    `最快 ${best}，平均 ${avg}。`;
+    PC('{v1}；{v2}（{v3}，用时 {v4}）：', { v1: overview, v2: reasonLabel, v3: formatTime(summary.finishedAt || test.at), v4: formatSpan(summary.durationMs) }) +
+    PC('可用 {v1} / 超时 {v2} / 不可用 {v3}，', { v1: summary.ok || 0, v2: summary.timeout || 0, v3: summary.unavailable || 0 }) +
+    PC('最快 {v1}，平均 {v2}。', { v1: best, v2: avg });
 }
 
 /* ---------------- 订阅区 ---------------- */
@@ -597,12 +608,12 @@ function renderTestSummary() {
 function renderSubs() {
   const list = (status && status.subscriptions) || [];
   els.subList.textContent = '';
-  els.subCount.textContent = list.length ? `${list.length} 条` : '暂无';
+  els.subCount.textContent = list.length ? PC('{v1} 条', { v1: list.length }) : PC('暂无');
 
   if (!list.length) {
     const empty = document.createElement('li');
     empty.className = 'hint';
-    empty.textContent = '暂无订阅，请在下方添加。';
+    empty.textContent = PC('暂无订阅，请在下方添加。');
     els.subList.appendChild(empty);
     return;
   }
@@ -621,7 +632,7 @@ function renderSubs() {
     if (sub.active) {
       const tag = document.createElement('span');
       tag.className = 'sub-tag';
-      tag.textContent = '已启用';
+      tag.textContent = PC('已启用');
       title.appendChild(tag);
     }
     item.appendChild(title);
@@ -636,8 +647,8 @@ function renderSubs() {
     const meta = document.createElement('div');
     meta.className = `sub-meta${sub.lastError ? ' error' : ''}`;
     meta.textContent = sub.lastError
-      ? `上次拉取失败：${sub.lastError}`
-      : `节点 ${sub.nodeCount || 0} 个 · 上次更新 ${formatTime(sub.lastFetchAt)}`;
+      ? PC('上次拉取失败：{v1}', { v1: sub.lastError })
+      : PC('节点 {v1} 个 · 上次更新 {v2}', { v1: sub.nodeCount || 0, v2: formatTime(sub.lastFetchAt) });
     meta.title = meta.textContent;
     // 失败原文是内核/网络返回的原话，改字等于篡改证据（与日志区同一条规矩）
     if (sub.lastError) meta.dataset.netKeep = '1';
@@ -650,14 +661,14 @@ function renderSubs() {
       const useBtn = document.createElement('button');
       useBtn.type = 'button';
       useBtn.className = 'btn btn-mini';
-      useBtn.textContent = '启用';
+      useBtn.textContent = PC('启用');
       useBtn.addEventListener('click', () => switchSubscription(sub.id));
       actions.appendChild(useBtn);
     } else {
       const refreshBtn = document.createElement('button');
       refreshBtn.type = 'button';
       refreshBtn.className = 'btn btn-mini';
-      refreshBtn.textContent = '重新拉取';
+      refreshBtn.textContent = PC('重新拉取');
       refreshBtn.addEventListener('click', () => refreshSubscription());
       actions.appendChild(refreshBtn);
     }
@@ -665,7 +676,7 @@ function renderSubs() {
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-mini btn-danger';
-    delBtn.textContent = '删除';
+    delBtn.textContent = PC('删除');
     delBtn.addEventListener('click', () => removeSubscription(sub));
     actions.appendChild(delBtn);
 
@@ -733,7 +744,7 @@ function renderGroupTabs() {
     activeGroupName = '';
     const note = document.createElement('span');
     note.className = 'hint';
-    note.textContent = status && status.running ? '内核未返回策略组。' : '启动内置代理后显示策略组。';
+    note.textContent = status && status.running ? PC('内核未返回策略组。') : PC('启动内置代理后显示策略组。');
     bar.appendChild(note);
     return;
   }
@@ -745,10 +756,10 @@ function renderGroupTabs() {
 
   bar.appendChild(
     buildChip({
-      label: '全部节点',
-      sub: `${nodes.length} 个`,
+      label: PC('全部节点'),
+      sub: PC('{v1} 个', { v1: nodes.length }),
       active: !activeGroupName,
-      title: '不分策略组，展示全部节点',
+      title: PC('不分策略组，展示全部节点'),
       onClick: () => {
         if (!activeGroupName) return;
         activeGroupName = '';
@@ -763,9 +774,9 @@ function renderGroupTabs() {
     bar.appendChild(
       buildChip({
         label: group.name,
-        sub: `${typeLabel(group.type)} · ${members.length} 个`,
+        sub: PC('{v1} · {v2} 个', { v1: typeLabel(group.type), v2: members.length }),
         active: group.name === activeGroupName,
-        title: group.now ? `${group.name}：当前使用「${group.now}」` : `${group.name}：尚未选择节点`,
+        title: group.now ? PC('{v1}：当前使用「{v2}」', { v1: group.name, v2: group.now }) : PC('{v1}：尚未选择节点', { v1: group.name }),
         onClick: () => {
           if (activeGroupName === group.name) return;
           activeGroupName = group.name;
@@ -779,23 +790,23 @@ function renderGroupTabs() {
 
 // 策略组类型中文名（内核 /proxies 返回驼峰类型名 Selector / URLTest / Fallback…，统一小写比对）
 const GROUP_TYPE_LABELS = {
-  selector: '手动选择',
-  select: '手动选择',
-  urltest: '自动测速',
-  'url-test': '自动测速',
-  fallback: '故障转移',
-  'fallback-select': '故障转移',
-  loadbalance: '负载均衡',
-  'load-balance': '负载均衡',
-  relay: '链路转发',
-  direct: '直连',
-  reject: '拦截',
-  compatible: '兼容模式',
+  get selector() { return PC('手动选择'); },
+  get select() { return PC('手动选择'); },
+  get urltest() { return PC('自动测速'); },
+  get 'url-test'() { return PC('自动测速'); },
+  get fallback() { return PC('故障转移'); },
+  get 'fallback-select'() { return PC('故障转移'); },
+  get loadbalance() { return PC('负载均衡'); },
+  get 'load-balance'() { return PC('负载均衡'); },
+  get relay() { return PC('链路转发'); },
+  get direct() { return PC('直连'); },
+  get reject() { return PC('拦截'); },
+  get compatible() { return PC('兼容模式'); },
 };
 
 function typeLabel(type) {
-  if (!type) return '自定义策略组';
-  return GROUP_TYPE_LABELS[String(type).toLowerCase()] || '自定义策略组';
+  if (!type) return PC('自定义策略组');
+  return GROUP_TYPE_LABELS[String(type).toLowerCase()] || PC('自定义策略组');
 }
 
 // 节点协议名规范化（专有名词，保留英文惯例写法；未知协议原样大写）
@@ -814,8 +825,8 @@ const PROTOCOL_LABELS = {
   wireguard: 'WireGuard',
   http: 'HTTP',
   socks5: 'SOCKS5',
-  direct: '直连',
-  reject: '拦截',
+  direct: PC('直连'),
+  reject: PC('拦截'),
 };
 
 function protoLabel(type) {
@@ -837,11 +848,11 @@ function updateSortHeaders() {
     arrow.textContent = mark;
     th.appendChild(arrow);
   };
-  label(els.thName, '节点', mode === 'name' ? '按名称' : '', mode === 'name');
+  label(els.thName, PC('节点'), mode === 'name' ? PC('按名称') : '', mode === 'name');
   label(
     els.thDelay,
-    '延迟',
-    mode === 'delay-asc' ? '升序 ↑' : mode === 'delay-desc' ? '降序 ↓' : '',
+    PC('延迟'),
+    mode === 'delay-asc' ? PC('升序 ↑') : mode === 'delay-desc' ? PC('降序 ↓') : '',
     mode === 'delay-asc' || mode === 'delay-desc',
   );
 }
@@ -879,7 +890,7 @@ function renderNodes() {
   // 「全部节点」视图下也要能切换节点，这里明确告知「使用」按钮落到哪个策略组
   if (els.switchHint) {
     const target = group || primaryGroup();
-    els.switchHint.textContent = target ? `「使用」作用于策略组：${target.name}` : '';
+    els.switchHint.textContent = target ? PC('「使用」作用于策略组：{v1}', { v1: target.name }) : '';
   }
   // 有策略组时按组展示成员（组内顺序即优先级顺序），「全部节点」视图展示所有节点
   let list;
@@ -920,8 +931,8 @@ function renderNodes() {
   els.nodeEmpty.hidden = rows.length > 0;
   if (!rows.length) {
     els.nodeEmpty.textContent = nodes.length
-      ? '当前筛选条件下没有节点：清空搜索、取消「只看可用」或切换策略组试试。'
-      : '暂无节点，请先启动内置代理。';
+      ? PC('当前筛选条件下没有节点：清空搜索、取消「只看可用」或切换策略组试试。')
+      : PC('暂无节点，请先启动内置代理。');
   }
 
   els.tabCountNodes.textContent = rows.length === nodes.length
@@ -1002,21 +1013,21 @@ function renderNodes() {
     const useBtn = document.createElement('button');
     useBtn.type = 'button';
     useBtn.className = `btn btn-mini${inUse ? ' btn-on' : ''}`;
-    useBtn.textContent = inUse ? '使用中' : '使用';
+    useBtn.textContent = inUse ? PC('使用中') : PC('使用');
     useBtn.disabled = !target || inUse || busy;
     useBtn.title = !target
-      ? '内核未返回策略组，暂时无法切换节点'
+      ? PC('内核未返回策略组，暂时无法切换节点')
       : inUse
-        ? `「${target.name}」正在使用该节点`
-        : `把「${target.name}」切换到该节点`;
+        ? PC('「{v1}」正在使用该节点', { v1: target.name })
+        : PC('把「{v1}」切换到该节点', { v1: target.name });
     useBtn.addEventListener('click', () => selectNode(target, node.name));
     actTd.appendChild(useBtn);
 
     const retestBtn = document.createElement('button');
     retestBtn.type = 'button';
     retestBtn.className = 'btn btn-mini';
-    retestBtn.textContent = '重测';
-    retestBtn.title = '只重新测这一个节点';
+    retestBtn.textContent = PC('重测');
+    retestBtn.title = PC('只重新测这一个节点');
     retestBtn.disabled = busy || !(status && status.running);
     retestBtn.addEventListener('click', () => retestNode(node.name));
     actTd.appendChild(retestBtn);
@@ -1100,7 +1111,7 @@ function renderInterfaceSelect() {
   if (!ifaceItems.length) {
     const opt = document.createElement('option');
     opt.value = '';
-    opt.textContent = ifaceLoaded ? '未检测到可用网卡' : '正在读取网卡…';
+    opt.textContent = ifaceLoaded ? PC('未检测到可用网卡') : PC('正在读取网卡…');
     els.ifaceSelect.appendChild(opt);
     return;
   }
@@ -1109,8 +1120,8 @@ function renderInterfaceSelect() {
     const opt = document.createElement('option');
     opt.value = item.name;
     const tags = [];
-    if (item.isDefault) tags.push('系统默认出口');
-    if (item.virtual) tags.push('虚拟');
+    if (item.isDefault) tags.push(PC('系统默认出口'));
+    if (item.virtual) tags.push(PC('虚拟'));
     opt.textContent = `${item.name} · ${item.ipv4}${tags.length ? `（${tags.join('，')}）` : ''}`;
     els.ifaceSelect.appendChild(opt);
   }
@@ -1195,29 +1206,29 @@ function renderInterface() {
   const missing = Boolean(name) && ifaceLoaded && !known;
 
   if (mode === 'auto') {
-    els.ifaceBadge.textContent = pending ? '自动选择 · 待应用' : running ? '自动选择 · 已生效' : '自动选择';
+    els.ifaceBadge.textContent = pending ? PC('自动选择 · 待应用') : running ? PC('自动选择 · 已生效') : PC('自动选择');
     els.ifaceHint.textContent = pending
-      ? '将取消手动绑定，改由系统默认路由决定出口。点「应用」保存。'
-      : '自动模式跟随系统默认路由，由系统决定出口网卡。';
+      ? PC('将取消手动绑定，改由系统默认路由决定出口。点「应用」保存。')
+      : PC('自动模式跟随系统默认路由，由系统决定出口网卡。');
     return;
   }
 
-  els.ifaceBadge.textContent = `手动 · ${name || '未选择'}${pending ? ' · 待应用' : ''}`;
+  els.ifaceBadge.textContent = PC('手动 · {v1}{v2}', { v1: name || PC('未选择'), v2: pending ? PC(' · 待应用') : '' });
   if (!name) {
-    els.ifaceHint.textContent = '请在下拉框中选择一张网卡，再点「应用」。';
+    els.ifaceHint.textContent = PC('请在下拉框中选择一张网卡，再点「应用」。');
   } else if (missing) {
-    els.ifaceHint.textContent = `所选网卡「${name}」当前不在本机可用列表中，请重新选择后点「应用」。`;
+    els.ifaceHint.textContent = PC('所选网卡「{v1}」当前不在本机可用列表中，请重新选择后点「应用」。', { v1: name });
   } else if (pending) {
     els.ifaceHint.textContent = running
-      ? `点「应用」后内核会重建，出站连接与 DNS 解析将从「${name}」发出。`
-      : `点「应用」保存，启动内置代理后出站连接与 DNS 解析将从「${name}」发出。`;
+      ? PC('点「应用」后内核会重建，出站连接与 DNS 解析将从「{v1}」发出。', { v1: name })
+      : PC('点「应用」保存，启动内置代理后出站连接与 DNS 解析将从「{v1}」发出。', { v1: name });
   } else if (running) {
     els.ifaceHint.textContent =
       active === name
-        ? `内核出站连接与 DNS 解析均从「${name}」发出。`
-        : `已设置为「${name}」，当前内核尚未生效，点「应用」重建内核。`;
+        ? PC('内核出站连接与 DNS 解析均从「{v1}」发出。', { v1: name })
+        : PC('已设置为「{v1}」，当前内核尚未生效，点「应用」重建内核。', { v1: name });
   } else {
-    els.ifaceHint.textContent = `已设置为「${name}」，启动内置代理后生效。`;
+    els.ifaceHint.textContent = PC('已设置为「{v1}」，启动内置代理后生效。', { v1: name });
   }
 }
 
@@ -1231,7 +1242,7 @@ async function loadInterfaces() {
     ifaceLoaded = true;
     renderInterfaceSelect();
     renderInterface();
-    setStatusText(`读取网卡失败：${(result && result.error) || '未知原因'}`, true);
+    setStatusText(PC('读取网卡失败：{v1}', { v1: (result && result.error) || PC('未知原因') }), true);
     return;
   }
 
@@ -1249,11 +1260,11 @@ async function applyInterface() {
   const name = mode === 'manual' ? ifaceDraft.name : '';
 
   if (mode === 'manual' && !name) {
-    setStatusText('请先选择一张网卡', true);
+    setStatusText(PC('请先选择一张网卡'), true);
     return;
   }
 
-  const result = await guard('正在切换上网网卡', () =>
+  const result = await guard(PC('正在切换上网网卡'), () =>
     window.nyx.setOutboundInterface({ mode, name }),
   );
   // guard 在已有操作执行中时会拦下本次点击（返回 undefined），不属于失败
@@ -1264,20 +1275,20 @@ async function applyInterface() {
 
   if (result && result.ok) {
     if (result.unchanged) {
-      setStatusText('上网网卡设置未变化');
+      setStatusText(PC('上网网卡设置未变化'));
     } else if (mode === 'manual') {
       setStatusText(
         result.restarted
-          ? `已切换到网卡「${name}」，内核已重建`
-          : `已切换到网卡「${name}」，启动内置代理后生效`,
+          ? PC('已切换到网卡「{v1}」，内核已重建', { v1: name })
+          : PC('已切换到网卡「{v1}」，启动内置代理后生效', { v1: name }),
       );
     } else {
-      setStatusText(result.restarted ? '已恢复自动选择网卡，内核已重建' : '已恢复自动选择网卡');
+      setStatusText(result.restarted ? PC('已恢复自动选择网卡，内核已重建') : PC('已恢复自动选择网卡'));
     }
     return;
   }
 
-  setStatusText(`切换上网网卡失败：${(result && result.error) || '未知原因'}`, true);
+  setStatusText(PC('切换上网网卡失败：{v1}', { v1: (result && result.error) || PC('未知原因') }), true);
 }
 
 /* ---------------- 动作 ---------------- */
@@ -1295,27 +1306,27 @@ async function guard(label, fn) {
 }
 
 async function startKernel() {
-  const result = await guard('正在拉取订阅并启动内核', () => window.nyx.startProxy());
+  const result = await guard(PC('正在拉取订阅并启动内核'), () => window.nyx.startProxy());
   await loadAll();
   setStatusText(
     result && result.ok
-      ? `内核已启动，混合端口 ${(status && status.mixedPort) || '—'}`
-      : `启动失败：${(result && result.error) || (status && status.activeLastError) || '未知原因'}`,
+      ? PC('内核已启动，混合端口 {v1}', { v1: (status && status.mixedPort) || '—' })
+      : PC('启动失败：{v1}', { v1: (result && result.error) || (status && status.activeLastError) || PC('未知原因') }),
     !(result && result.ok),
   );
 }
 
 async function stopKernel() {
-  await guard('正在停止内核', () => window.nyx.stopProxy());
+  await guard(PC('正在停止内核'), () => window.nyx.stopProxy());
   await loadAll();
-  setStatusText('内核已停止，配置文件与进程均已清理');
+  setStatusText(PC('内核已停止，配置文件与进程均已清理'));
 }
 
 async function restartKernel() {
-  const result = await guard('正在重新拉取订阅并重启内核', () => window.nyx.restartProxy());
+  const result = await guard(PC('正在重新拉取订阅并重启内核'), () => window.nyx.restartProxy());
   await loadAll();
   setStatusText(
-    result && result.ok ? '配置已重新加载' : `重载失败：${(result && result.error) || '未知原因'}`,
+    result && result.ok ? PC('配置已重新加载') : PC('重载失败：{v1}', { v1: (result && result.error) || PC('未知原因') }),
     !(result && result.ok),
   );
 }
@@ -1325,19 +1336,19 @@ async function refreshSubscription() {
 }
 
 async function switchSubscription(id) {
-  const result = await guard('正在切换订阅并重启内核', () => window.nyx.switchProxySubscription(id));
+  const result = await guard(PC('正在切换订阅并重启内核'), () => window.nyx.switchProxySubscription(id));
   await loadAll();
   setStatusText(
-    result && result.ok ? '订阅已切换' : `切换失败：${(result && result.error) || '未知原因'}`,
+    result && result.ok ? PC('订阅已切换') : PC('切换失败：{v1}', { v1: (result && result.error) || PC('未知原因') }),
     !(result && result.ok),
   );
 }
 
 async function removeSubscription(sub) {
-  const result = await guard('正在删除订阅', () => window.nyx.removeProxySubscription(sub.id));
+  const result = await guard(PC('正在删除订阅'), () => window.nyx.removeProxySubscription(sub.id));
   await loadAll();
   setStatusText(
-    result && result.ok ? `已删除订阅「${sub.name}」` : `删除失败：${(result && result.error) || '未知原因'}`,
+    result && result.ok ? PC('已删除订阅「{v1}」', { v1: sub.name }) : PC('删除失败：{v1}', { v1: (result && result.error) || PC('未知原因') }),
     !(result && result.ok),
   );
 }
@@ -1355,7 +1366,7 @@ function mergeTestResult(result, { single = false } = {}) {
 }
 
 async function testNodes() {
-  const result = await guard('正在并发测速全部节点', () => window.nyx.testProxyNodes(null));
+  const result = await guard(PC('正在并发测速全部节点'), () => window.nyx.testProxyNodes(null));
 
   if (result && result.ok) {
     mergeTestResult(result);
@@ -1365,51 +1376,51 @@ async function testNodes() {
     renderTestSummary();
     const summary = result.summary || {};
     setStatusText(
-      `测速完成：可用 ${summary.ok || 0}，超时 ${summary.timeout || 0}，不可用 ${summary.unavailable || 0}`,
+      PC('测速完成：可用 {v1}，超时 {v2}，不可用 {v3}', { v1: summary.ok || 0, v2: summary.timeout || 0, v3: summary.unavailable || 0 }),
     );
   } else {
-    setStatusText(`测速失败：${(result && result.error) || '未知原因'}`, true);
+    setStatusText(PC('测速失败：{v1}', { v1: (result && result.error) || PC('未知原因') }), true);
   }
 }
 
 async function retestNode(nodeName) {
-  const result = await guard(`正在重测「${nodeName}」`, () => window.nyx.testProxyNodes([nodeName]));
+  const result = await guard(PC('正在重测「{v1}」', { v1: nodeName }), () => window.nyx.testProxyNodes([nodeName]));
 
   if (result && result.ok) {
     mergeTestResult(result, { single: true });
     renderNodes();
     renderTestSummary();
     const one = (result.results || {})[nodeName] || {};
-    setStatusText(`「${nodeName}」重测结果：${delayText(one.delay, one.status)}`);
+    setStatusText(PC('「{v1}」重测结果：{v2}', { v1: nodeName, v2: delayText(one.delay, one.status) }));
   } else {
-    setStatusText(`重测失败：${(result && result.error) || '未知原因'}`, true);
+    setStatusText(PC('重测失败：{v1}', { v1: (result && result.error) || PC('未知原因') }), true);
   }
 }
 
 async function selectNode(group, nodeName) {
   if (!group) return;
 
-  const result = await guard(`正在切换到 ${nodeName}`, () =>
+  const result = await guard(PC('正在切换到 {v1}', { v1: nodeName }), () =>
     window.nyx.selectProxyNode(group.name, nodeName),
   );
 
   await loadNodes();
   setStatusText(
-    result && result.ok ? `已切换到「${nodeName}」` : `切换失败：${(result && result.error) || '未知原因'}`,
+    result && result.ok ? PC('已切换到「{v1}」', { v1: nodeName }) : PC('切换失败：{v1}', { v1: (result && result.error) || PC('未知原因') }),
     !(result && result.ok),
   );
 }
 
 async function checkEgress() {
-  const result = await guard('正在经内核出口自查', () => window.nyx.checkProxyEgress());
+  const result = await guard(PC('正在经内核出口自查'), () => window.nyx.checkProxyEgress());
   await loadStatus();
   renderNodes();
 
   if (result && result.ok) {
     const verdict = VERDICT_LABELS[result.verdict] || VERDICT_LABELS.unknown;
-    setStatusText(`出口 IP：${result.ip} · ${verdict.text}`, result.verdict === 'leak');
+    setStatusText(PC('出口 IP：{v1} · {v2}', { v1: result.ip, v2: verdict.text }), result.verdict === 'leak');
   } else {
-    setStatusText(`出口自查失败：${(result && result.error) || '未知原因'}`, true);
+    setStatusText(PC('出口自查失败：{v1}', { v1: (result && result.error) || PC('未知原因') }), true);
   }
 }
 
@@ -1441,11 +1452,11 @@ if (els.thDelay) els.thDelay.addEventListener('click', () => onSortHeaderClick('
 
 /** 页签显示名，用于底栏提示 */
 const TAB_LABELS = {
-  nodes: '节点',
-  line: '线路自检',
-  filter: '过滤明细',
-  update: '软件更新',
-  logs: '内核日志',
+  get nodes() { return PC('节点'); },
+  get line() { return PC('线路自检'); },
+  get filter() { return PC('过滤明细'); },
+  get update() { return PC('软件更新'); },
+  get logs() { return PC('内核日志'); },
 };
 
 // 分页切换：节点为默认页
@@ -1460,7 +1471,7 @@ els.tabs.addEventListener('click', (event) => {
   for (const panel of document.querySelectorAll('.tab-panel')) {
     panel.classList.toggle('active', panel.dataset.panel === name);
   }
-  setStatusText(`已切换到「${TAB_LABELS[name] || name}」页`);
+  setStatusText(PC('已切换到「{v1}」页', { v1: TAB_LABELS[name] || name }));
 });
 
 // 出口自查是真实外联请求，默认不随内核启动自动执行，由用户显式开关
@@ -1470,12 +1481,12 @@ els.prefAutoEgress.addEventListener('change', async () => {
 
   if (result && result.ok === false) {
     els.prefAutoEgress.checked = !next;
-    setStatusText(`设置失败：${result.error || '未知原因'}`, true);
+    setStatusText(PC('设置失败：{v1}', { v1: result.error || PC('未知原因') }), true);
     return;
   }
 
   await loadStatus();
-  setStatusText(next ? '已开启：内核启动后自动刷新出口信息' : '已关闭：出口信息仅手动刷新');
+  setStatusText(next ? PC('已开启：内核启动后自动刷新出口信息') : PC('已关闭：出口信息仅手动刷新'));
 });
 
 // 智能分流开关：写入代理偏好（smartPatrol），主进程会同步巡检器并复核链路
@@ -1485,15 +1496,15 @@ els.prefSmartPatrol.addEventListener('change', async () => {
 
   if (result && result.ok === false) {
     els.prefSmartPatrol.checked = !next;
-    setStatusText(`设置失败：${result.error || '未知原因'}`, true);
+    setStatusText(PC('设置失败：{v1}', { v1: result.error || PC('未知原因') }), true);
     return;
   }
 
   await loadStatus();
   setStatusText(
     next
-      ? '已开启：遨游模式将按域名智能分流（国内直连 / 被墙走代理），每 15 秒巡检'
-      : '已关闭：遨游模式全部流量直走代理',
+      ? PC('已开启：遨游模式将按域名智能分流（国内直连 / 被墙走代理），每 15 秒巡检')
+      : PC('已关闭：遨游模式全部流量直走代理'),
   );
 });
 
@@ -1501,12 +1512,12 @@ els.prefSmartPatrol.addEventListener('change', async () => {
 els.btnSmartClear.addEventListener('click', async () => {
   const result = await window.nyx.clearSmartRules();
   if (result && result.ok === false) {
-    setStatusText(`清空失败：${result.error || '未知原因'}`, true);
+    setStatusText(PC('清空失败：{v1}', { v1: result.error || PC('未知原因') }), true);
     return;
   }
   smartStatus = null;
   renderSmart();
-  setStatusText('智能分流规则表已清空');
+  setStatusText(PC('智能分流规则表已清空'));
 });
 
 els.subForm.addEventListener('submit', async (event) => {
@@ -1515,11 +1526,11 @@ els.subForm.addEventListener('submit', async (event) => {
   const url = els.subUrl.value.trim();
   const name = els.subName.value.trim();
   if (!url) {
-    setStatusText('请先填写订阅地址', true);
+    setStatusText(PC('请先填写订阅地址'), true);
     return;
   }
 
-  const result = await guard('正在添加订阅', () =>
+  const result = await guard(PC('正在添加订阅'), () =>
     window.nyx.addProxySubscription({ name, url }),
   );
 
@@ -1527,9 +1538,9 @@ els.subForm.addEventListener('submit', async (event) => {
     els.subName.value = '';
     els.subUrl.value = '';
     await loadStatus();
-    setStatusText('订阅已添加，点「启用」即可切换到该订阅');
+    setStatusText(PC('订阅已添加，点「启用」即可切换到该订阅'));
   } else {
-    setStatusText(`添加失败：${(result && result.message) || '未知原因'}`, true);
+    setStatusText(PC('添加失败：{v1}', { v1: (result && result.message) || PC('未知原因') }), true);
   }
 });
 
@@ -1568,7 +1579,7 @@ async function ensureNetworkLoaded() {
   if (networkLoaded) return;
   networkLoaded = true;
   await loadAll();
-  setStatusText('就绪');
+  setStatusText(PC('就绪'));
   if (status && status.running) loadNodes();
   // 网卡清单单独拉：查系统默认出口要跑一次 PowerShell，不塞进主状态刷新链路
   loadInterfaces();
@@ -1578,4 +1589,33 @@ async function ensureNetworkLoaded() {
 if (isNetworkSectionActive()) ensureNetworkLoaded();
 document.addEventListener('nyx:section-change', (event) => {
   if (event.detail === 'network') ensureNetworkLoaded();
+});
+
+/**
+ * 换语言后整块重铺：已经渲染进 DOM 的中文不会自己变，
+ * 这里按当前 snapshot 重新走一遍渲染函数（不重新拉数据、不重新起 PowerShell）。
+ */
+function rerenderAfterLanguageChange() {
+  try {
+    renderStatus();
+    renderSmart();
+    renderEgress();
+    renderFilter();
+    renderTestSummary();
+    renderSubs();
+    renderGroupTabs();
+    updateSortHeaders();
+    renderNodes();
+    renderInterface();
+  } catch (error) {
+    // 语言切换不该把面板弄崩：出错就把原因摊在状态栏，保留上一屏
+    setStatusText(PC('切换界面语言后重绘失败：{v1}', { v1: (error && error.message) || PC('未知原因') }), true);
+  }
+}
+
+document.addEventListener('nyx:language-change', (event) => {
+  if (typeof globalThis.PC !== 'undefined' && typeof globalThis.PC.setLocale === 'function') {
+    globalThis.PC.setLocale(event.detail);
+  }
+  rerenderAfterLanguageChange();
 });
