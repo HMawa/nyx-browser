@@ -274,5 +274,21 @@
   "downloads.hint.clearFailed": "清空失败：{reason}",
   "downloads.hint.cleared": "已清空结束的记录（正在下载的保留）",
   "downloads.hint.listFailed": "下载列表读取失败",
-  "downloads.unknown": "未知原因"
+  "downloads.unknown": "未知原因",
+  "addrSuggest.title": "地址建议",
+  "addrSuggest.monoSearch": "搜",
+  "addrSuggest.empty": "没有匹配的书签或历史记录",
+  "addrSuggest.sourceBookmark": "书签",
+  "addrSuggest.sourceSearch": "搜索",
+  "addrSuggest.sourceClipboard": "剪贴板",
+  "addrSuggest.sourcePinned": "置顶",
+  "addrSuggest.expandTitle": "展开该站点的其他命中",
+  "addrSuggest.activePage": "当前页",
+  "addrSuggest.activePageMany": "当前页 ×{n}",
+  "addrSuggest.opened": "已打开",
+  "addrSuggest.isActiveTitle": "这个页面就是当前标签",
+  "addrSuggest.cycleTitle": "打开了 {n} 个标签，点击循环切换",
+  "addrSuggest.switchTitle": "已在新标签中打开，点击切过去",
+  "addrSuggest.searchHint": "回车直接搜索",
+  "addrSuggest.visits": "{n} 次"
 }

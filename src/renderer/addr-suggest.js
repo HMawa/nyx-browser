@@ -30,6 +30,21 @@
   let query = '';
   /** host → 图标 data URL（主进程异步补全，v1.5.0） */
   const icons = {};
+  /** 当前语言的整份字典（v1.20.1：这个浮层也跟界面语言） */
+  let pageDict = {};
+
+  /**
+   * 取词：有译文用译文，没有就用中文原文。
+   * 缺键不写空串、不把键名漏到界面上；`{name}` 占位符漏传时保留原样。
+   */
+  function t(key, fallback, vars) {
+    const raw = pageDict[key];
+    const text = typeof raw === 'string' && raw ? raw : fallback;
+    if (!vars) return text;
+    return String(text).replace(/\{([a-zA-Z][\w.-]*)\}/g, (whole, name) =>
+      vars[name] == null ? whole : String(vars[name]),
+    );
+  }
 
   /** 创建元素快捷方法：el('div', 'className', '文本') */
   function el(tag, className, text) {
@@ -51,7 +66,7 @@
 
   /** 首字母（中文取第一个字，英文取首个字母大写；搜索行固定「搜」） */
   function monogramOf(item) {
-    if (item && item.source === 'search') return '搜';
+    if (item && item.source === 'search') return t('addrSuggest.monoSearch', '搜');
     const host = String((item && item.host) || '');
     const first = host.replace(/^www\./i, '').charAt(0);
     return first ? first.toUpperCase() : '?';
@@ -139,7 +154,7 @@
   function render(index) {
     listEl.textContent = '';
     if (!items.length) {
-      listEl.appendChild(el('div', 'as-empty', '没有匹配的书签或历史记录'));
+      listEl.appendChild(el('div', 'as-empty', t('addrSuggest.empty', '没有匹配的书签或历史记录')));
       return;
     }
 
@@ -154,18 +169,18 @@
 
       // 来源徽标：书签 / 搜索 / 剪贴板 / 置顶 各一种；历史条目不加噪
       if (item.source === 'bookmark') {
-        row.appendChild(el('span', 'as-src', '书签'));
+        row.appendChild(el('span', 'as-src', t('addrSuggest.sourceBookmark', '书签')));
       } else if (isSearch) {
-        row.appendChild(el('span', 'as-src as-src-search', '搜索'));
+        row.appendChild(el('span', 'as-src as-src-search', t('addrSuggest.sourceSearch', '搜索')));
       } else if (item.source === 'clipboard') {
-        row.appendChild(el('span', 'as-src as-src-clip', '剪贴板'));
+        row.appendChild(el('span', 'as-src as-src-clip', t('addrSuggest.sourceClipboard', '剪贴板')));
       } else if (item.pinned) {
-        row.appendChild(el('span', 'as-src as-src-pin', '置顶'));
+        row.appendChild(el('span', 'as-src as-src-pin', t('addrSuggest.sourcePinned', '置顶')));
       }
 
       // 置顶的普通命中（书签/历史里也置顶过）再补一个置顶徽标，避免只有来源徽标看不出来
       if (item.pinned && item.source !== 'pinned') {
-        row.appendChild(el('span', 'as-src as-src-pin', '置顶'));
+        row.appendChild(el('span', 'as-src as-src-pin', t('addrSuggest.sourcePinned', '置顶')));
       }
 
       // 置顶分组（v1.16.0）：工作 / 学习 / 其他，只在置顶条目上出现
@@ -182,7 +197,7 @@
       // 同站聚合（v1.6.0）：该站点还有 N 条命中被折叠，点「+N」展开
       if (item.expandable && Number(item.groupCount) > 1) {
         const more = el('span', 'as-more', `+${Number(item.groupCount) - 1}`);
-        more.title = '展开该站点的其他命中';
+        more.title = t('addrSuggest.expandTitle', '展开该站点的其他命中');
         more.addEventListener('mousedown', (event) => event.stopPropagation());
         more.addEventListener('click', (event) => {
           event.stopPropagation();
@@ -198,17 +213,20 @@
         const canCycle = !item.isActivePage || total > 1;
         const label = item.isActivePage
           ? total > 1
-            ? `当前页 ×${total}`
-            : '当前页'
+            ? t('addrSuggest.activePageMany', '当前页 ×{n}', { n: total })
+            : t('addrSuggest.activePage', '当前页')
           : total > 1
             ? `×${total}`
-            : '已打开';
+            : t('addrSuggest.opened', '已打开');
         const openBadge = el('span', 'as-open', label);
         if (!canCycle) {
-          openBadge.title = '这个页面就是当前标签';
+          openBadge.title = t('addrSuggest.isActiveTitle', '这个页面就是当前标签');
         } else {
           openBadge.classList.add('as-open-action');
-          openBadge.title = total > 1 ? `打开了 ${total} 个标签，点击循环切换` : '已在新标签中打开，点击切过去';
+          openBadge.title =
+            total > 1
+              ? t('addrSuggest.cycleTitle', '打开了 {n} 个标签，点击循环切换', { n: total })
+              : t('addrSuggest.switchTitle', '已在新标签中打开，点击切过去');
           openBadge.addEventListener('mousedown', (event) => event.stopPropagation());
           openBadge.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -226,7 +244,7 @@
 
       if (isSearch) {
         // 搜索行不展示那条长长的 bing 地址（对用户没有信息量）
-        row.appendChild(el('span', 'as-url', '回车直接搜索'));
+        row.appendChild(el('span', 'as-url', t('addrSuggest.searchHint', '回车直接搜索')));
       } else {
         const url = el('span', 'as-url');
         highlightInto(url, item.url || '', query, 2);
@@ -235,7 +253,7 @@
         // 访问次数（v1.4.0 频次加权的可见依据）：只对真的访问过多次的历史条目显示
         const visits = Number(item.visits) || 0;
         if (item.source === 'history' && visits >= 2) {
-          row.appendChild(el('span', 'as-visits', `${visits} 次`));
+          row.appendChild(el('span', 'as-visits', t('addrSuggest.visits', '{n} 次', { n: visits })));
         }
       }
 
@@ -288,6 +306,24 @@
         n.classList.contains('is-on'),
       );
       render(current);
+    });
+  }
+
+  /**
+   * 界面语言（v1.20.1）：这个浮层是独立窗口，拿不到外壳那套 tr()，
+   * 所以自己读一次字典；切换语言时重渲染，保留当前高亮下标。
+   */
+  if (window.PageI18n) {
+    window.PageI18n.initPageI18n({
+      api,
+      onApplied: (result) => {
+        pageDict = (result && result.dict) || {};
+        if (!items.length) return;
+        const current = Array.from(listEl.querySelectorAll('.as-item')).findIndex((n) =>
+          n.classList.contains('is-on'),
+        );
+        render(current);
+      },
     });
   }
 })();

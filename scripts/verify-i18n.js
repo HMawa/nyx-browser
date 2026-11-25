@@ -35,6 +35,8 @@ const ALLOWED_NAMESPACES = [
   'page',
   'blank',
   'downloads',
+  // 地址栏建议浮层（i18n-9）：独立无边框窗口，自己读一次字典
+  'addrSuggest',
 ];
 
 let passed = 0;
@@ -554,13 +556,14 @@ check('短徽标与按钮文案都走 tr()，改回硬编码中文就红（覆�
   assert.ok(trCalls >= 33, `tr() 调用只有 ${trCalls} 处，少于这批改造的 33 处`);
 });
 
-check('小页面（起始页 / 空白页 / 下载中心）的键都在各自文件里用到，中文兜底逐字一致', () => {
+check('小页面（起始页 / 空白页 / 下载中心 / 地址建议）的键都在各自文件里用到，中文兜底逐字一致', () => {
   const read = (name) =>
     fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', name), 'utf8');
   const PAGE_FILES = {
     start: [read('start.html'), read('start.js')],
     blank: [read('blank.html'), read('blank.js')],
     downloads: [read('downloads.html'), read('downloads.js')],
+    addrSuggest: [read('addr-suggest.html'), read('addr-suggest.js')],
     page: [read('page-i18n.js')],
   };
   const zh = i18n.dictionaryFor('zh-CN');
@@ -608,6 +611,7 @@ check('小页面（起始页 / 空白页 / 下载中心）的键都在各自文�
   assert.match(BLANK_HTML, /<script src="page-i18n\.js"><\/script>/);
   assert.match(BLANK_HTML, /script-src 'self'/);
   assert.match(read('downloads.html'), /<script src="page-i18n\.js"><\/script>/);
+  assert.match(read('addr-suggest.html'), /<script src="page-i18n\.js"><\/script>/);
 });
 
 check('下载中心脚本里的中文兜底与语言包中文逐字一致（切回中文不走样）', () => {
@@ -628,6 +632,47 @@ check('下载中心脚本里的中文兜底与语言包中文逐字一致（切�
     if (zh[key] !== fallback) mismatched.push(`${key}（包内「${zh[key]}」≠ 脚本「${fallback}」）`);
   }
   assert.deepStrictEqual(mismatched, [], `下载中心的兜底与语言包不一致：${mismatched.join('、')}`);
+});
+
+check('地址建议浮层脚本里的中文兜底与语言包中文逐字一致（且不许再写死中文）', () => {
+  const zh = i18n.dictionaryFor('zh-CN');
+  const source = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'renderer', 'addr-suggest.js'),
+    'utf8'
+  );
+  const calls = [
+    ...source.matchAll(/t\(\s*'(addrSuggest\.[a-zA-Z0-9_.]+)'\s*,\s*'((?:[^'\\]|\\.)*)'/g),
+  ];
+  assert.ok(calls.length >= 12, `地址建议里的 t() 调用太少：${calls.length}`);
+  const mismatched = [];
+  for (const [, key, fallback] of calls) {
+    if (typeof zh[key] !== 'string') {
+      mismatched.push(`${key}（语言包没有）`);
+      continue;
+    }
+    if (zh[key] !== fallback) mismatched.push(`${key}（包内「${zh[key]}」≠ 脚本「${fallback}」）`);
+  }
+  assert.deepStrictEqual(
+    mismatched,
+    [],
+    `地址建议的兜底与语言包不一致：${mismatched.join('、')}`
+  );
+
+  // 把 t('键', '中文兜底') 的兜底抹掉、去掉注释之后，脚本里不该还剩中文。
+  // 这几个词当年是直接写在渲染函数里的（el('span','as-src','书签')、.title = '…'）。
+  const withoutFallback = source.replace(
+    /t\(\s*'(addrSuggest\.[a-zA-Z0-9_.]+)'\s*,\s*'(?:[^'\\]|\\.)*'/g,
+    't($1, '
+  );
+  const codeOnly = withoutFallback
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  assert.ok(
+    !CJK.test(codeOnly),
+    `地址建议里还写死着中文：${(codeOnly.match(/'[^'\n]*[\u4e00-\u9fa5][^'\n]*'/g) || [])
+      .slice(0, 3)
+      .join('、')}`
+  );
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);

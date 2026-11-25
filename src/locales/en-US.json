@@ -274,5 +274,21 @@
   "downloads.hint.clearFailed": "Could not clear: {reason}",
   "downloads.hint.cleared": "Finished records cleared (running ones kept)",
   "downloads.hint.listFailed": "Could not read the download list",
-  "downloads.unknown": "unknown reason"
+  "downloads.unknown": "unknown reason",
+  "addrSuggest.title": "Address suggestions",
+  "addrSuggest.monoSearch": "S",
+  "addrSuggest.empty": "No matching bookmarks or history",
+  "addrSuggest.sourceBookmark": "Bookmark",
+  "addrSuggest.sourceSearch": "Search",
+  "addrSuggest.sourceClipboard": "Clipboard",
+  "addrSuggest.sourcePinned": "Pinned",
+  "addrSuggest.expandTitle": "Show the other matches on this site",
+  "addrSuggest.activePage": "Current page",
+  "addrSuggest.activePageMany": "Current page ×{n}",
+  "addrSuggest.opened": "Open",
+  "addrSuggest.isActiveTitle": "This page is the current tab",
+  "addrSuggest.cycleTitle": "Open in {n} tabs — click to cycle",
+  "addrSuggest.switchTitle": "Already open in another tab — click to switch",
+  "addrSuggest.searchHint": "Enter to search",
+  "addrSuggest.visits": "{n} visits"
 }
