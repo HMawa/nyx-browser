@@ -153,6 +153,12 @@ class TabManager {
     this.getWebrtcPolicy =
       options.getWebrtcPolicy || (() => WEBRTC_POLICY);
     this.getNetwork = options.getNetwork || (() => null);
+    /**
+     * 脚本执行策略（清单 §7）：返回 { level, sites }。
+     * 判定在 view 创建之前做——Electron 的 `javascript` 只能随 webPreferences 给，
+     * 建好之后再改不了，所以这里必须是同步回调，不能等 IPC。
+     */
+    this.getScriptPolicy = options.getScriptPolicy || (() => null);
     this.onLoadFailure = options.onLoadFailure || (() => {});
     this.onChange = options.onChange || (() => {});
     this.onTabCreated = options.onTabCreated || (() => {});
@@ -399,6 +405,31 @@ class TabManager {
     return wc && !wc.isDestroyed() ? wc : null;
   }
 
+  /**
+   * 判定某个地址在当前脚本策略下是否允许执行脚本（清单 §7）。
+   *
+   * 判定交给 `src/core/script-policy.js`（纯逻辑、可单测），这里只做两件事：
+   * 把策略对象取出来、把异常吞掉并按「允许」处理——策略是兼容性开关，
+   * 它自己坏掉时不该把用户所有页面都打残；异常会打日志，不静默。
+   */
+  resolveScriptDecision(url) {
+    const fallback = { allowed: true, layer: 'unavailable', reason: '脚本策略不可用，按允许执行。' };
+    let policy = null;
+    try {
+      policy = this.getScriptPolicy();
+    } catch (err) {
+      console.warn('[Nyx] 脚本策略读取失败，按允许处理：', err.message);
+      return fallback;
+    }
+    if (!policy) return { allowed: true, layer: 'default', reason: '脚本策略未启用。' };
+    try {
+      return require('./script-policy').resolveScriptPolicy({ url, policy });
+    } catch (err) {
+      console.warn('[Nyx] 脚本策略判定失败，按允许处理：', err.message);
+      return fallback;
+    }
+  }
+
   /** 新建标签 */
   create(input) {
     if (this.tabs.length >= this.maxTabs) {
@@ -420,6 +451,11 @@ class TabManager {
 
     const mode = this.getMode();
 
+    // 脚本执行策略（清单 §7）：判定必须在建视图之前落地。
+    // `javascript: false` 只能随 webPreferences 一起给，建好之后改不了，
+    // 所以改档位只影响「新打开的页面」——界面要把这句话说清楚，不许装作当场生效。
+    const scriptDecision = this.resolveScriptDecision(target);
+
     const webPreferences = {
       session: this.resolveSession(),
       preload: TAB_PRELOAD,
@@ -435,6 +471,9 @@ class TabManager {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      // 命中禁用时显式写 false；允许时保持内核默认（不写 javascript: true，
+      // 免得把「没设置」和「设置成允许」混成同一份 prefs，休眠唤醒时无从分辨）
+      ...(scriptDecision.allowed ? {} : { javascript: false }),
       // 安全审计 P2：普通模式的 UA 只报真实内核，不报 Nyx/Electron。
       // 隐私模式会被 attachPrivacySurface() 用画像里的 UA 覆盖（那边口径更强）。
       ...(mode === 'private' ? {} : { userAgent: normalUserAgent() }),
@@ -459,6 +498,8 @@ class TabManager {
       loadError: null,
       // 休眠相关（清单 G）：prefs 是重建视图的唯一依据，绝不能丢
       prefs: webPreferences,
+      // 脚本策略判定结果：界面要能解释「这个页面为什么坏了」，而不是只说"插件问题"
+      scriptPolicy: scriptDecision,
       asleep: false,
       sleepUrl: '',
       agentDrivenUntil: 0,

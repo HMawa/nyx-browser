@@ -88,6 +88,21 @@ const UI_PREF_DEFAULTS = {
   settingsFold: '',
 
   /**
+   * 脚本执行档位（清单 §7：三档 + 按站点例外）。
+   *
+   * 与 Tor Browser 的 Standard / Safer / Safest 对齐：允许 / 只在 HTTPS 允许 / 全部禁用。
+   * 这里只存档位名，判定逻辑在 `src/core/script-policy.js`；存字符串是因为
+   * 界面偏好通道只收布尔与字符串（不为它放开校验）。
+   */
+  scriptPolicy: 'allow',
+
+  /**
+   * 站点例外名单，JSON 字符串：`[{"host":"example.com","mode":"allow"}]`。
+   * mode=allow 放行、mode=block 禁止；子域继承由判定模块处理，最长匹配优先。
+   */
+  scriptPolicySites: '[]',
+
+  /**
    * 离线阅读缓存（候选③）：默认开启，但用户可以在「隐私与安全」里一键关掉。
    * 关掉时不只是以后不写，还会把已经落盘的正文快照一起清掉——
    * 普通模式的快照由这个开关说了算；隐私模式的快照另见 privateSnapshotEnabled。

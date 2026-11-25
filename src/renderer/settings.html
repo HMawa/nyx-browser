@@ -732,6 +732,39 @@
                 <div id="vault-table-wrap"></div>
               </div>
             </section>
+
+            <section class="info-card fx-reveal" style="--fx-delay: 0.26s;">
+              <div class="info-head" role="button" tabindex="0" title="脚本执行策略：点击铺开或收回">
+                <h3 data-i18n="settings.card.scriptPolicy">脚本执行策略</h3>
+                <span class="badge" id="script-policy-badge">—</span>
+              </div>
+              <div class="info-body">
+                <p class="hint">
+                  关掉脚本能少掉一大块「执行别人代码」的风险面，但它不是反指纹措施：CSS、字体、TLS 握手指纹、IP 与时区照样能区分你。
+                </p>
+                <div class="set-row">
+                  <label class="set-row-main">
+                    <span class="set-row-title">档位</span>
+                    <select class="set-select" id="script-level-select">
+                      <option value="allow">允许脚本（默认）</option>
+                      <option value="safer">只在 HTTPS 页面允许脚本</option>
+                      <option value="block">禁用脚本</option>
+                    </select>
+                  </label>
+                </div>
+                <p class="hint" id="script-level-hint">新打开的页面立即生效；已经打开的页面由视图创建时就定了脚本开关，需要重新打开。</p>
+                <div class="set-row">
+                  <label class="set-row-main" for="script-sites">
+                    <span class="set-row-title">站点例外（每行一个域名，行首 - 表示禁止）</span>
+                  </label>
+                </div>
+                <textarea id="script-sites" class="set-textarea" rows="5" spellcheck="false" placeholder="example.com&#10;-pay.example.com"></textarea>
+                <div class="set-actions">
+                  <button type="button" class="btn btn-mini" id="btn-script-sites-save">保存例外名单</button>
+                  <span class="hint" id="script-sites-status" role="status" aria-live="polite"></span>
+                </div>
+              </div>
+            </section>
           <div class="fx-progress" style="--fx-progress: 0.0000;"></div></div>
             </section>
 

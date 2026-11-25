@@ -1135,7 +1135,92 @@
   }
 
   /** 只绑一次：改完立刻落盘并重铺界面，失败必须说出来并把选择器拨回去（不静默） */
-  function wireNetIdentity() {
+  /* ---------------------- 脚本执行策略（清单 §7） ---------------------- */
+
+let scriptPolicyWired = false;
+
+function applyScriptPolicy(payload) {
+  if (!payload || payload.ok === false) {
+    const badge = byId('script-policy-badge');
+    if (badge) {
+      badge.textContent = tr('settings.dynamic.unreadable', '读不到');
+      badge.className = 'badge warn';
+    }
+    return;
+  }
+  const badge = byId('script-policy-badge');
+  if (badge) {
+    const level = payload.policy && payload.policy.level;
+    badge.textContent = payload.summary || '—';
+    badge.className = level === 'block' ? 'badge bad' : level === 'safer' ? 'badge warn' : 'badge ok';
+  }
+  const select = byId('script-level-select');
+  if (select && payload.policy && payload.policy.level) select.value = payload.policy.level;
+  const hint = byId('script-level-hint');
+  if (hint && payload.effective) hint.textContent = payload.effective;
+  const sites = byId('script-sites');
+  if (sites && typeof payload.sitesText === 'string' && document.activeElement !== sites) {
+    sites.value = payload.sitesText;
+  }
+}
+
+async function loadScriptPolicy() {
+  try {
+    const res = await window.nyx.scriptPolicyGet();
+    applyScriptPolicy(res);
+  } catch (err) {
+    applyScriptPolicy({ ok: false, error: err.message });
+  }
+}
+
+function wireScriptPolicy() {
+  if (scriptPolicyWired) return;
+  scriptPolicyWired = true;
+
+  const select = byId('script-level-select');
+  if (select) {
+    select.addEventListener('change', async () => {
+      const level = select.value;
+      const res = await window.nyx.scriptPolicySet(level).catch((err) => ({ ok: false, error: err.message }));
+      if (!res || res.ok === false) {
+        setStatus(`档位没改成：${(res && res.error) || '未知原因'}`);
+        loadScriptPolicy();
+        return;
+      }
+      applyScriptPolicy(res);
+      setStatus(`脚本档位已改成「${select.options[select.selectedIndex].textContent}」，新打开的页面立即生效。`);
+    });
+  }
+
+  const save = byId('btn-script-sites-save');
+  if (save) {
+    save.addEventListener('click', async () => {
+      const area = byId('script-sites');
+      const text = area ? area.value : '';
+      const res = await window.nyx.scriptPolicySitesSet(text).catch((err) => ({ ok: false, error: err.message }));
+      const status = byId('script-sites-status');
+      if (!res || res.ok === false) {
+        const message = (res && res.error) || '未知原因';
+        if (status) {
+          status.textContent = `没保存：${message}`;
+          status.className = 'hint is-warn';
+        }
+        return;
+      }
+      applyScriptPolicy(res);
+      if (status) {
+        status.textContent = '已保存。';
+        status.className = 'hint is-ok';
+      }
+    });
+  }
+
+  if (window.nyx.onScriptPolicyChanged) {
+    window.nyx.onScriptPolicyChanged((payload) => applyScriptPolicy(payload));
+  }
+}
+
+function wireNetIdentity() {
     const select = byId('net-identity-select');
     if (!select || select.dataset.wired === '1') return;
     select.dataset.wired = '1';
@@ -1221,6 +1306,9 @@
       loadOfflineCache();
       // 隐私自检（1.18.0）：只绑一次按钮，结果不主动跑（跑一次要观测页面，别偷偷跑）
       wirePrivacyCheck();
+      // 脚本执行策略（清单 §7）：档位与例外名单都是随时可改的，进分区回读
+      wireScriptPolicy();
+      loadScriptPolicy();
     }
 
     // 扩展清单按需拉取：装载状态与文件系统耦合，进分区时读一次最新值

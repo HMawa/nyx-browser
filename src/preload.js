@@ -89,6 +89,30 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 写入单项界面偏好；仅接受白名单键与布尔值 */
   setUiPref: (key, value) => ipcRenderer.invoke('nyx:ui:prefs-set', { key, value }),
 
+  /* ---------------- 脚本执行策略（清单 §7：三档 + 按站点例外） ---------------- */
+
+  /** 当前档位、三档说明、例外名单原文与「改档位只影响新页面」的边界说明 */
+  scriptPolicyGet: () => ipcRenderer.invoke('nyx:script-policy:get'),
+
+  /** 切档位：allow / safer（只在 HTTPS 允许） / block */
+  scriptPolicySet: (level) => ipcRenderer.invoke('nyx:script-policy:set', { level }),
+
+  /** 保存例外名单（多行文本，每行一个域名，行首 - 表示禁止） */
+  scriptPolicySitesSet: (text) => ipcRenderer.invoke('nyx:script-policy:sites-set', { text }),
+
+  /** 策略变更广播（设置页与外壳共用） */
+  onScriptPolicyChanged: (handler) => {
+    const wrapped = (_event, payload) => {
+      try {
+        handler(payload);
+      } catch (err) {
+        console.error('[Nyx] 脚本策略变更回调异常：', err);
+      }
+    };
+    ipcRenderer.on('nyx:script-policy:changed', wrapped);
+    return () => ipcRenderer.removeListener('nyx:script-policy:changed', wrapped);
+  },
+
   /* ---------------- 接入方式（VPN 接入外壳清单 B1） ---------------- */
 
   /** 当前该用哪一档接入方式：identity / 是否自动推断 / 三档选项 / 词表 / 定位声明 */

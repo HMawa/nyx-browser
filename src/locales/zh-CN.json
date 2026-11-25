@@ -82,6 +82,7 @@
   "settings.card.siteDecisions": "站点授权决策轨迹",
   "settings.card.sitePermissions": "设备与站点权限",
   "settings.card.passwords": "密码与表单记忆",
+  "settings.card.scriptPolicy": "脚本执行策略",
   "settings.card.networkInterface": "上网网卡",
   "settings.card.routing": "智能遨游调度",
   "settings.card.egressInfo": "出口信息",

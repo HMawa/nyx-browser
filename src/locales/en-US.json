@@ -82,6 +82,7 @@
   "settings.card.siteDecisions": "Site authorization decisions",
   "settings.card.sitePermissions": "Device and site permissions",
   "settings.card.passwords": "Passwords and form memory",
+  "settings.card.scriptPolicy": "Script execution",
   "settings.card.networkInterface": "Outbound network interface",
   "settings.card.routing": "Smart routing",
   "settings.card.egressInfo": "Egress information",

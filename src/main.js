@@ -71,6 +71,7 @@ const digestAssets = require('./core/digest-assets');
 const fullshot = require('./core/fullshot');
 // 主进程取图的目标地址安检：页面给的地址先过这里，别拿"图省事"换一次内网探测
 const netSafety = require('./core/net-safety');
+const scriptPolicyCore = require('./core/script-policy');
 // 界面语言：语言包与判定都在纯逻辑模块里，主进程只负责"取系统语言、存偏好、广播"
 const i18n = require('./core/i18n');
 // 设备权限的默认档位：自检里的 D3 要看"普通模式默认放行了什么"
@@ -3860,6 +3861,8 @@ function createMainWindow() {
       runtime.hardening ? runtime.hardening.webrtcPolicy(mode) : 'disable_non_proxied_udp',
     // 出站链路随标签状态一起下发（普通模式可能为 direct，见 networkSnapshot）
     getNetwork: () => networkSnapshot(),
+    // 脚本执行策略（清单 §7）：建标签时同步取一次，决定 webPreferences.javascript
+    getScriptPolicy: () => readScriptPolicy(),
     // 加载失败兜底：普通模式下代理中途消失时自动切直连并重载（隐私模式不动）
     onLoadFailure: (info) => {
       handleProxyLoadFailure(info).catch((err) => {
@@ -4901,8 +4904,110 @@ function installIpcSenderGuard() {
   ipcMain.once = wrapEvented(rawOnce);
 }
 
+/* ------------------------- 脚本执行策略（清单 §7） ------------------------- */
+
+/**
+ * 读当前脚本策略。ui-store 只收布尔与字符串，所以站点名单是 JSON 字符串；
+ * 解析失败按「空名单」处理并打日志——绝不因为一行坏 JSON 就把所有站点放行。
+ */
+function readScriptPolicy() {
+  const prefs = runtime.uiStore ? runtime.uiStore.get() : {};
+  const level = prefs && typeof prefs.scriptPolicy === 'string' ? prefs.scriptPolicy : 'allow';
+  let sites = [];
+  try {
+    const raw = prefs && typeof prefs.scriptPolicySites === 'string' ? prefs.scriptPolicySites : '[]';
+    const parsed = JSON.parse(raw);
+    sites = Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.warn('[Nyx] 脚本例外名单解析失败，按空名单处理：', err.message);
+    sites = [];
+  }
+  return scriptPolicyCore.normalizePolicy({ level, sites });
+}
+
+function writeScriptPolicy(policy) {
+  const normalized = scriptPolicyCore.normalizePolicy(policy);
+  if (!runtime.uiStore) return { ok: false, error: '偏好存储还没准备好，稍后再试。' };
+  const levelRes = runtime.uiStore.set('scriptPolicy', normalized.level);
+  if (levelRes && levelRes.ok === false) return levelRes;
+  const sitesRes = runtime.uiStore.set('scriptPolicySites', JSON.stringify(normalized.sites));
+  if (sitesRes && sitesRes.ok === false) return sitesRes;
+  return { ok: true, policy: normalized };
+}
+
+/** 策略变了要让用户看见：已打开的页面不会自动改变（javascript 只在建视图时能设） */
+function pushScriptPolicyChanged(policy) {
+  const payload = {
+    ok: true,
+    policy,
+    summary: scriptPolicyCore.describePolicy(policy),
+    disclaimer: scriptPolicyCore.DISCLAIMER,
+    levels: scriptPolicyCore.LEVELS.map((level) => ({
+      level,
+      label: scriptPolicyCore.LEVEL_LABELS[level],
+      note: scriptPolicyCore.LEVEL_NOTES[level],
+    })),
+    sitesText: scriptPolicyCore.formatSitesText(policy.sites),
+    // 这句是界面必须显示的边界：改档位只影响之后打开的页面
+    effective: '新打开的页面立即生效；已经打开的页面由视图创建时就定了脚本开关，需要重新打开。',
+  };
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('nyx:script-policy:changed', payload);
+  }
+  pushAgentStatus();
+  return payload;
+}
+
+function registerScriptPolicyIpc() {
+  const payload = () => {
+    const policy = readScriptPolicy();
+    return {
+      ok: true,
+      policy,
+      summary: scriptPolicyCore.describePolicy(policy),
+      disclaimer: scriptPolicyCore.DISCLAIMER,
+      levels: scriptPolicyCore.LEVELS.map((level) => ({
+        level,
+        label: scriptPolicyCore.LEVEL_LABELS[level],
+        note: scriptPolicyCore.LEVEL_NOTES[level],
+      })),
+      sitesText: scriptPolicyCore.formatSitesText(policy.sites),
+      effective: '新打开的页面立即生效；已经打开的页面由视图创建时就定了脚本开关，需要重新打开。',
+    };
+  };
+
+  ipcMain.handle('nyx:script-policy:get', () => payload());
+
+  ipcMain.handle('nyx:script-policy:set', (_event, input) => {
+    const level = input && typeof input.level === 'string' ? input.level : '';
+    if (!scriptPolicyCore.LEVELS.includes(level)) {
+      return { ok: false, error: `档位只能是：${scriptPolicyCore.LEVELS.join(' / ')}。` };
+    }
+    const current = readScriptPolicy();
+    const result = writeScriptPolicy({ level, sites: current.sites });
+    if (result.ok !== true) {
+      diagnostics.error('SCRIPT_POLICY_SAVE_FAILED', '脚本档位没能保存', { error: result.error || '' });
+      return { ok: false, error: result.error || '保存失败。' };
+    }
+    diagnostics.info('SCRIPT_POLICY_CHANGED', '脚本执行档位已更新', { level, sites: current.sites.length });
+    return pushScriptPolicyChanged(result.policy);
+  });
+
+  ipcMain.handle('nyx:script-policy:sites-set', (_event, input) => {
+    const text = input && typeof input.text === 'string' ? input.text : '';
+    const parsed = scriptPolicyCore.parseSitesText(text);
+    if (parsed.ok !== true) return { ok: false, error: parsed.error };
+    const current = readScriptPolicy();
+    const result = writeScriptPolicy({ level: current.level, sites: parsed.sites });
+    if (result.ok !== true) return { ok: false, error: result.error || '保存失败。' };
+    diagnostics.info('SCRIPT_POLICY_SITES_CHANGED', '脚本例外名单已更新', { count: parsed.sites.length });
+    return pushScriptPolicyChanged(result.policy);
+  });
+}
+
 function registerIpc() {
   installIpcSenderGuard();
+  registerScriptPolicyIpc();
   /* ---------------- 首次安装引导（清单 D2） ---------------- */  ipcMain.handle('nyx:onboard:state', () => ({
     ok: true,
     steps: ONBOARD_STEPS,

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把六十个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把六十一个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -64,6 +64,7 @@
  * 58. scripts/verify-i18n.js（界面语言骨架与落地：语言包键集合一致、缺键必须可见、英文包不许有中文、设置页 data-i18n* 全覆盖、{n} 占位符与漏传保留、富文本白名单、属性型文案、短词走 tr()、小页面（起始页/空白页/下载中心/地址建议/书签三件套/首装引导）键不被漏用且中文兜底逐字一致、各页面脚本兜底跟包内中文一致且不许残留中文，46 项；纯 Node）
  * 59. scripts/verify-proxy-l10n.js（代理中心中英对照表：210 条中文串全部在表里且无死键、每条都被 PC(...) 包住、六张标签表用 getter、页面脚本顺序、语言变更事件接线、英文/中文/未知串/漏传占位符/脏 locale 五种取词行为，15 项；纯 Node）
  * 60. scripts/verify-toolbox-l10n.js（工具箱中英对照表：227 条纯文本短句在表里且无死键、每处都被 TB(...) 包住、未翻译预算 ≤140、脚本顺序、语言广播触发整块重铺、五种取词行为，13 项；纯 Node）
+ * 61. scripts/verify-script-policy.js（脚本执行策略：三档 × HTTPS/HTTP 判定、站点例外优先于档位、子域最长匹配、本机页面不参与、脏数据兜底、名单增删与多行文本坏行给行号、建标签时落成 webPreferences.javascript、设置页与 preload 接线，18 项；纯 Node）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -478,6 +479,12 @@ const STEPS = [
     label: '工具箱中英对照表',
     script: 'verify-toolbox-l10n.js',
     items: '13 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: '脚本执行策略',
+    script: 'verify-script-policy.js',
+    items: '18 项',
     timeoutMs: 60000,
   },
 ];
