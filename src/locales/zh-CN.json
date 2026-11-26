@@ -372,5 +372,16 @@
   "onboard.noteSaved": "已保存：{summary}",
   "onboard.reasonUnknown": "未知原因",
   "onboard.noteNoApi": "当前内核不支持首次引导，直接开始用就好。",
-  "onboard.noteReadFailed": "读取设置失败：{reason}"
+  "onboard.noteReadFailed": "读取设置失败：{reason}",
+  "settings.body.privacyCheckHead": "隐私自检：点击铺开或收回",
+  "settings.body.privateEgressHead": "隐私模式的出站方式：点击铺开或收回",
+  "settings.body.runCheck": "运行自检",
+  "settings.body.copyReport": "复制报告",
+  "settings.body.checkIdle": "还没跑过。点「运行自检」，大约一秒出结果。",
+  "settings.body.baselineIdle": "对照基准：还没检查。",
+  "settings.body.egressProxy": "经代理",
+  "settings.body.egressProxyNote": "出站流量强制走本机代理，站点看不到你的真实公网 IP。",
+  "settings.body.egressDirect": "真实 IP（直连）",
+  "settings.body.egressDirectNote": "不经过代理，直接用本机网络出口访问站点。",
+  "settings.body.egressAck": "我已了解上述风险，仍要让隐私模式直连"
 }

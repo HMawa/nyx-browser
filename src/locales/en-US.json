@@ -372,5 +372,16 @@
   "onboard.noteSaved": "Saved: {summary}",
   "onboard.reasonUnknown": "unknown reason",
   "onboard.noteNoApi": "This build does not support first-run setup. Just start using it.",
-  "onboard.noteReadFailed": "Could not read settings: {reason}"
+  "onboard.noteReadFailed": "Could not read settings: {reason}",
+  "settings.body.privacyCheckHead": "Privacy self-check: click to expand or collapse",
+  "settings.body.privateEgressHead": "Private mode egress: click to expand or collapse",
+  "settings.body.runCheck": "Run the check",
+  "settings.body.copyReport": "Copy report",
+  "settings.body.checkIdle": "Not run yet. Click Run the check; it takes about a second.",
+  "settings.body.baselineIdle": "Baseline: not checked yet.",
+  "settings.body.egressProxy": "Through the local proxy",
+  "settings.body.egressProxyNote": "All outbound traffic is forced through the local proxy, so sites cannot see your real public IP.",
+  "settings.body.egressDirect": "Real IP (direct)",
+  "settings.body.egressDirectNote": "Bypasses the proxy and uses this machine's network egress directly.",
+  "settings.body.egressAck": "I understand the risk and still want private mode to connect directly"
 }

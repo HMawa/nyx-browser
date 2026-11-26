@@ -473,7 +473,7 @@
 
           <div class="sec-scroll" data-fx-progress="1">
             <section class="info-card fx-reveal card-wide" id="privacy-check-card" style="--fx-delay: 0s;">
-              <div class="info-head" role="button" tabindex="0" title="隐私自检：点击铺开或收回">
+              <div class="info-head" role="button" tabindex="0" title="隐私自检：点击铺开或收回" data-i18n-title="settings.body.privacyCheckHead">
                 <h3 data-i18n="settings.card.privacyCheck">隐私自检</h3>
                 <span class="badge" id="privacy-check-badge">还没跑过</span>
               </div>
@@ -483,14 +483,14 @@
                   页面自己报的数值只当观察值，所以这张表不会自问自答。判断只在本机做，不联网、不上传。
                 </p>
                 <div class="btn-row">
-                  <button type="button" class="btn btn-primary" id="btn-privacy-check">运行自检</button>
-                  <button type="button" class="btn" id="btn-privacy-check-copy" disabled>复制报告</button>
+                  <button type="button" class="btn btn-primary" id="btn-privacy-check" data-i18n="settings.body.runCheck">运行自检</button>
+                  <button type="button" class="btn" id="btn-privacy-check-copy" disabled data-i18n="settings.body.copyReport">复制报告</button>
                 </div>
-                <p class="hint" id="privacy-check-summary" role="status" aria-live="polite">还没跑过。点「运行自检」，大约一秒出结果。</p>
+                <p class="hint" id="privacy-check-summary" role="status" aria-live="polite" data-i18n="settings.body.checkIdle">还没跑过。点「运行自检」，大约一秒出结果。</p>
                 <div class="privacy-check-table" id="privacy-check-table" hidden></div>
                 <p class="hint" id="privacy-check-notes"></p>
                 <div class="privacy-baseline" id="privacy-baseline">
-                  <p class="hint" id="privacy-baseline-head" role="status" aria-live="polite">对照基准：还没检查。</p>
+                  <p class="hint" id="privacy-baseline-head" role="status" aria-live="polite" data-i18n="settings.body.baselineIdle">对照基准：还没检查。</p>
                   <ul class="privacy-baseline-diff" id="privacy-baseline-diff" hidden></ul>
                   <p class="hint" data-i18n-html="settings.body.baselineIntro">
                     基准是「某一版、某一台机器上跑出来的结论」的快照，只存 <strong>项号、结论、理由</strong>——
@@ -506,7 +506,7 @@
             </section>
 
             <section class="info-card fx-reveal" style="--fx-delay: 0.02s;">
-              <div class="info-head" role="button" tabindex="0" title="隐私模式的出站方式：点击铺开或收回">
+              <div class="info-head" role="button" tabindex="0" title="隐私模式的出站方式：点击铺开或收回" data-i18n-title="settings.body.privateEgressHead">
                 <h3 data-i18n="settings.card.privateEgress">隐私模式的出站方式</h3>
                 <span class="badge" id="privacy-link-badge">—</span>
               </div>
@@ -519,22 +519,22 @@
                   <label class="radio-item">
                     <input type="radio" name="privacy-link" id="privacy-link-proxy" value="proxy" checked="">
                     <span>
-                      <strong>经代理</strong>
-                      <em>出站流量强制走本机代理，站点看不到你的真实公网 IP。</em>
+                      <strong data-i18n="settings.body.egressProxy">经代理</strong>
+                      <em data-i18n="settings.body.egressProxyNote">出站流量强制走本机代理，站点看不到你的真实公网 IP。</em>
                     </span>
                   </label>
                   <label class="radio-item">
                     <input type="radio" name="privacy-link" id="privacy-link-direct" value="direct">
                     <span>
-                      <strong>真实 IP（直连）</strong>
-                      <em>不经过代理，直接用本机网络出口访问站点。</em>
+                      <strong data-i18n="settings.body.egressDirect">真实 IP（直连）</strong>
+                      <em data-i18n="settings.body.egressDirectNote">不经过代理，直接用本机网络出口访问站点。</em>
                     </span>
                   </label>
                 </div>
                 <ul class="link-lost" id="privacy-link-lost"></ul>
                 <label class="ack-row" id="privacy-link-ack-row">
                   <input type="checkbox" id="privacy-link-ack">
-                  <span>我已了解上述风险，仍要让隐私模式直连</span>
+                  <span data-i18n="settings.body.egressAck">我已了解上述风险，仍要让隐私模式直连</span>
                 </label>
                 <p class="hint" id="privacy-link-status" role="status" aria-live="polite"></p>
               </div>
