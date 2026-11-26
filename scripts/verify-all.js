@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把六十四个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把六十五个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -506,6 +506,12 @@ const STEPS = [
     label: '媒体下载落盘',
     script: 'verify-media-download.js',
     items: '16 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: '媒体取数与接线',
+    script: 'verify-media-fetch.js',
+    items: '21 项',
     timeoutMs: 60000,
   },
 ];

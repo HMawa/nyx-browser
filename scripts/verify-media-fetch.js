@@ -1,0 +1,217 @@
+'use strict';
+
+/**
+ * 媒体取数层的回归：不启动 Electron，直接跑 src/core/media-fetch.js。
+ *
+ * 这一层守的是"请求该带什么、失败怎么说人话"——两类事一旦写错，
+ * 单看代码看不出来，只有真站点 403 或者用户看到「取这一段失败」这种废话时才发现。
+ */
+
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const mediaFetch = require('../src/core/media-fetch');
+
+const results = [];
+function check(label, fn) {
+  try {
+    fn();
+    results.push({ ok: true, label });
+  } catch (err) {
+    results.push({ ok: false, label, error: err && err.message ? err.message : String(err) });
+  }
+}
+
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'media-fetch.js'), 'utf8');
+
+/* ---------------- 请求参数 ---------------- */
+
+check('请求带 Cookie（credentials include）且跟随重定向', () => {
+  const init = mediaFetch.buildRequestInit({ referer: 'https://a.example/watch' });
+  assert.equal(init.method, 'GET');
+  assert.equal(init.credentials, 'include');
+  assert.equal(init.redirect, 'follow');
+  assert.equal(init.headers.accept, '*/*');
+  assert.equal(init.headers.referer, 'https://a.example/watch');
+});
+
+check('没有 referer / origin 时不写空头', () => {
+  const init = mediaFetch.buildRequestInit({});
+  assert.equal('referer' in init.headers, false);
+  assert.equal('origin' in init.headers, false);
+});
+
+check('取消信号会透传给 fetch', () => {
+  const controller = new AbortController();
+  const init = mediaFetch.buildRequestInit({ signal: controller.signal });
+  assert.equal(init.signal, controller.signal);
+});
+
+check('自定义 accept 生效（清单与切片可以不同）', () => {
+  const init = mediaFetch.buildRequestInit({ accept: 'application/vnd.apple.mpegurl' });
+  assert.equal(init.headers.accept, 'application/vnd.apple.mpegurl');
+});
+
+/* ---------------- 地址判定 ---------------- */
+
+check('本机 / 内网 / 云元数据地址一律不取', () => {
+  for (const url of [
+    'http://127.0.0.1:8080/a.ts',
+    'http://localhost:3000/a.ts',
+    'http://192.168.1.5/a.ts',
+    'http://10.0.0.9/a.ts',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://[::1]/a.ts',
+  ]) {
+    const verdict = mediaFetch.checkTarget(url);
+    assert.equal(verdict.ok, false, `${url} 本该被拒`);
+    assert.match(verdict.error, /不能取/);
+  }
+});
+
+check('公网 https 切片放行', () => {
+  assert.equal(mediaFetch.checkTarget('https://cdn.example.com/hls/seg-1.ts').ok, true);
+  assert.equal(mediaFetch.checkTarget('https://cdn.example.com:8443/a/b.ts?token=1').ok, true);
+});
+
+check('非 http(s) 协议拒绝', () => {
+  assert.equal(mediaFetch.checkTarget('file:///C:/a.ts').ok, false);
+  assert.equal(mediaFetch.checkTarget('javascript:alert(1)').ok, false);
+});
+
+/* ---------------- 失败原因 ---------------- */
+
+check('403 / 404 / 410 各有各的说法，不混成一句', () => {
+  const forbidden = mediaFetch.describeFetchFailure({ status: 403 });
+  const missing = mediaFetch.describeFetchFailure({ status: 404 });
+  const gone = mediaFetch.describeFetchFailure({ status: 410 });
+  assert.match(forbidden, /防盗链/);
+  assert.match(missing, /过期/);
+  assert.match(gone, /不再提供/);
+  assert.notEqual(forbidden, missing);
+  assert.notEqual(missing, gone);
+});
+
+check('超时与网络中断分开说', () => {
+  assert.match(mediaFetch.describeFetchFailure({ timeout: true }), /超时/);
+  assert.match(mediaFetch.describeFetchFailure({ message: 'net::ERR_CONNECTION_RESET' }), /网络中断/);
+});
+
+check('5xx 与 416 有专门文案，兜底也不空', () => {
+  assert.match(mediaFetch.describeFetchFailure({ status: 503 }), /源站出错/);
+  assert.match(mediaFetch.describeFetchFailure({ status: 416 }), /范围/);
+  assert.match(mediaFetch.describeFetchFailure({}), /没有拿到原因/);
+});
+
+check('清单失败的文案和切片不一样', () => {
+  const manifest = mediaFetch.describeManifestFailure({ timeout: true });
+  assert.match(manifest, /清单/);
+  assert.match(mediaFetch.describeManifestFailure({ status: 404 }), /清单地址已失效/);
+});
+
+/* ---------------- 进度与收尾 ---------------- */
+
+check('进度行给出段数与百分比，没有总量时不编', () => {
+  assert.match(mediaFetch.describeTaskLine({ done: 3, total: 6 }), /3 \/ 6/);
+  assert.match(mediaFetch.describeTaskLine({ done: 0, total: 0 }), /还没有开始/);
+});
+
+check('收尾三种结论：成功给落点、取消直说、失败给原因', () => {
+  assert.match(mediaFetch.describeTaskEnd({ ok: true, path: 'C:/a.ts' }), /已保存/);
+  assert.match(mediaFetch.describeTaskEnd({ cancelled: true }), /已取消/);
+  assert.match(mediaFetch.describeTaskEnd({ ok: false, error: '磁盘满了' }), /磁盘满了/);
+});
+
+check('常量合理：超时与上限都是正数，并发不超 8', () => {
+  assert.ok(mediaFetch.SEGMENT_TIMEOUT_MS > 0 && mediaFetch.SEGMENT_TIMEOUT_MS <= 120000);
+  assert.ok(mediaFetch.MANIFEST_TIMEOUT_MS > 0 && mediaFetch.MANIFEST_TIMEOUT_MS <= 120000);
+  assert.ok(mediaFetch.SEGMENT_MAX_BYTES >= 1024 * 1024);
+  assert.ok(mediaFetch.MAX_PARALLEL_SEGMENTS >= 1 && mediaFetch.MAX_PARALLEL_SEGMENTS <= 8);
+});
+
+/* ---------------- 静态守卫 ---------------- */
+
+check('这一层不碰 Electron、不发请求、不写盘', () => {
+  assert.doesNotMatch(SOURCE, /require\(['"]electron['"]\)/);
+  assert.doesNotMatch(SOURCE, /\bfetch\(/);
+  assert.doesNotMatch(SOURCE, /writeFileSync|createWriteStream|fs\.promises/);
+});
+
+check('只依赖 net-safety 一层', () => {
+  const requires = [...SOURCE.matchAll(/require\(['"]([^'"]+)['"]\)/g)].map((m) => m[1]);
+  assert.deepEqual(requires, ['./net-safety']);
+});
+
+/* ---------------- 主进程接线 ---------------- */
+
+const MAIN = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
+const PRELOAD = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload.js'), 'utf8');
+
+/** 按"下一个 ipcMain.handle("切出单个 handler 的实现片段 */
+function handlerBlock(channel) {
+  const at = MAIN.indexOf(`ipcMain.handle('${channel}'`);
+  assert.ok(at >= 0, `没有注册 ${channel}`);
+  const next = MAIN.indexOf('ipcMain.handle(', at + 10);
+  return MAIN.slice(at, next > at ? next : MAIN.length);
+}
+
+check('五条 IPC 都注册了，且都指向真函数（不是空壳）', () => {
+  for (const [channel, fn] of [
+    ['nyx:media:plan', 'planMediaDownload'],
+    ['nyx:media:start', 'startMediaDownload'],
+    ['nyx:media:cancel', 'cancelMediaTask'],
+    ['nyx:media:reveal', 'revealMediaTask'],
+    ['nyx:media:list', 'listMediaTasks'],
+  ]) {
+    assert.match(handlerBlock(channel), new RegExp(fn));
+    assert.match(MAIN, new RegExp(`function ${fn}\\(`));
+  }
+});
+
+check('隐私模式一律拒绝，且原因说清"不落盘"', () => {
+  const block = MAIN.slice(MAIN.indexOf('async function planMediaDownload'), MAIN.indexOf('async function startMediaDownload'));
+  assert.match(block, /sessions\.getMode\(\) === 'private'/);
+  assert.match(block, /不落盘/);
+  // start 先走 plan，所以隐私拒绝只需要一处，但 start 自己不能绕过 plan 直接取数
+  const start = MAIN.slice(MAIN.indexOf('async function startMediaDownload'), MAIN.indexOf('async function mediaTasksRun'));
+  assert.match(start, /const plan = await planMediaDownload\(payload\)/);
+});
+
+check('取数带 Referer 与页面 Cookie，走标签自己的 session', () => {
+  const block = MAIN.slice(MAIN.indexOf('async function fetchTextThroughTab'), MAIN.indexOf('async function planMediaDownload'));
+  assert.match(block, /ctx\.session\.fetch\(/);
+  assert.match(block, /mediaFetch\.buildRequestInit\(/);
+  assert.match(block, /referer: opts\.referer \|\| ctx\.pageUrl/);
+  assert.match(block, /AbortController/);
+  assert.match(block, /mediaFetch\.MANIFEST_MAX_BYTES/);
+});
+
+check('落点由用户选，清理由下载器负责，任务有痕迹', () => {
+  const start = MAIN.slice(MAIN.indexOf('async function startMediaDownload'), MAIN.indexOf('async function mediaTasksRun'));
+  assert.match(start, /dialog\.showSaveDialogSync\(/);
+  assert.match(start, /mediaDownload\.buildTarget\(/);
+  assert.match(start, /\.ts/);
+  const run = MAIN.slice(MAIN.indexOf('async function mediaTasksRun'), MAIN.indexOf('function cancelMediaTask'));
+  assert.match(run, /mediaDownload\.downloadToFile\(/);
+  assert.match(run, /MEDIA_DOWNLOAD_DONE/);
+  assert.match(run, /MEDIA_DOWNLOAD_FAILED/);
+  assert.match(run, /pushMediaTaskEvent\('end'/);
+});
+
+check('preload 把六个接口与进度订阅暴露出去', () => {
+  for (const name of ['mediaPlan', 'mediaStart', 'mediaCancel', 'mediaReveal', 'mediaList', 'onMediaProgress']) {
+    assert.match(PRELOAD, new RegExp(`${name}:`), `preload 缺 ${name}`);
+  }
+  assert.match(PRELOAD, /removeListener\('nyx:media:progress'/);
+});
+
+/* ---------------- 汇总 ---------------- */
+
+const failed = results.filter((r) => !r.ok);
+for (const r of results) {
+  if (r.ok) console.log(`  ✔ ${r.label}`);
+  else console.log(`  ✘ ${r.label}\n      ${r.error}`);
+}
+console.log(`\n共 ${results.length} 项，失败 ${failed.length} 项。`);
+process.exitCode = failed.length ? 1 : 0;

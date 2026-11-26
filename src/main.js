@@ -67,6 +67,10 @@ const nodeOs = require('node:os');
 const privacyCheck = require('./core/privacy-check');
 const privacyBaseline = require('./core/privacy-baseline');
 const mediaCollector = require('./core/media-collector');
+// 媒体下载三层（1.21.0 P0）：清单解析、调度、落盘，加上取数规则，全部纯逻辑
+const hls = require('./core/hls');
+const mediaDownload = require('./core/media-download');
+const mediaFetch = require('./core/media-fetch');
 const digestAssets = require('./core/digest-assets');
 const fullshot = require('./core/fullshot');
 // 主进程取图的目标地址安检：页面给的地址先过这里，别拿"图省事"换一次内网探测
@@ -2734,6 +2738,348 @@ const MEDIA_BATCH_MAX = 120;
  * 不把"我发出去了"当成"已经存好了"。
  */
 const MEDIA_DOWNLOAD_WAIT_MS = 60000;
+
+/* ---------------- HLS 媒体下载（1.21.0 P0 第四步） ---------------- */
+
+/**
+ * 正在跑/刚跑完的任务表。键是任务 id，值是任务的账本。
+ *
+ * 为什么要留"刚跑完"的：界面在任务结束后还要读落点、错误原因与字节数，
+ * 立刻删掉就只能靠事件里的一句提示，用户点"打开目录"时无处可查。
+ * 只留最近 MEDIA_TASK_KEEP 条，避免长会话里越攒越多。
+ */
+const mediaTasks = new Map();
+let mediaTaskSeq = 0;
+const MEDIA_TASK_KEEP = 20;
+
+/** 广播任务进展：外壳与工具箱都订阅同一个通道，谁开着谁看见 */
+function pushMediaTaskEvent(kind, task, extra) {
+  const payload = Object.assign(
+    {
+      kind,
+      id: task ? task.id : '',
+      state: task ? task.state : '',
+      line: task ? task.line : '',
+      url: task ? task.url : '',
+    },
+    extra || {},
+  );
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue;
+    win.webContents.send('nyx:media:progress', payload);
+  }
+  return payload;
+}
+
+/** 收尾时把老任务裁掉，保留最近若干条供界面回读 */
+function trimMediaTasks() {
+  if (mediaTasks.size <= MEDIA_TASK_KEEP) return;
+  const finished = [...mediaTasks.values()].filter((t) => t.state !== 'running');
+  finished.sort((a, b) => a.startedAt - b.startedAt);
+  while (mediaTasks.size > MEDIA_TASK_KEEP && finished.length) {
+    const victim = finished.shift();
+    mediaTasks.delete(victim.id);
+  }
+}
+
+/** 取当前活动标签（下载要借它的 session 带 Cookie 与代理链路） */
+function mediaTabContext() {
+  const wc = runtime.tabManager ? runtime.tabManager.getActiveWebContents() : null;
+  if (!wc || wc.isDestroyed()) return null;
+  return { wc, session: wc.session, pageUrl: wc.getURL() || '' };
+}
+
+/**
+ * 用标签自己的 session 取文本（清单）。
+ *
+ * 用 session 而不是 net.fetch 的原因：清单与切片都要页面同款 Cookie/UA/代理，
+ * 另起一条默认链路等于换了个"陌生人"去要资源，防盗链站点直接 403。
+ */
+async function fetchTextThroughTab(ctx, url, options) {
+  const opts = options || {};
+  const verdict = mediaFetch.checkTarget(url);
+  if (!verdict.ok) return { ok: false, error: verdict.error };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs || mediaFetch.MANIFEST_TIMEOUT_MS);
+  try {
+    const res = await ctx.session.fetch(
+      url,
+      mediaFetch.buildRequestInit({
+        referer: opts.referer || ctx.pageUrl || '',
+        accept: opts.accept || 'application/vnd.apple.mpegurl,application/x-mpegURL,*/*',
+        signal: controller.signal,
+      }),
+    );
+    if (!res.ok) {
+      return { ok: false, error: mediaFetch.describeManifestFailure({ status: res.status }) };
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const limit = opts.maxBytes || mediaFetch.MANIFEST_MAX_BYTES;
+    if (buffer.length > limit) {
+      return { ok: false, error: `清单太大（${Math.round(buffer.length / 1024)} KB），不像多码率索引` };
+    }
+    return { ok: true, text: buffer.toString('utf8'), bytes: buffer.length };
+  } catch (err) {
+    return {
+      ok: false,
+      error: mediaFetch.describeManifestFailure({
+        timeout: controller.signal.aborted,
+        message: err && err.message ? err.message : '',
+      }),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 解析清单并给出"能不能下、下出来是什么"的结论。
+ *
+ * 主清单（多码率）会按最高码率自动选一路，并把选中的子清单地址一并回给界面——
+ * 用户看的还是原始 m3u8，下载时不需要自己再点一次。
+ */
+async function planMediaDownload(payload) {
+  const url = payload && payload.url ? String(payload.url) : '';
+  if (!url) return { ok: false, error: '没有给清单地址' };
+
+  if (sessions.getMode() === 'private') {
+    return {
+      ok: false,
+      error: '隐私模式下不下载媒体：这个模式不落盘，扫描与解析只能看，切回普通模式再存。',
+    };
+  }
+
+  const ctx = mediaTabContext();
+  if (!ctx) return { ok: false, error: '当前没有可用标签' };
+
+  const first = await fetchTextThroughTab(ctx, url, { timeoutMs: mediaFetch.MANIFEST_TIMEOUT_MS });
+  if (!first.ok) return first;
+
+  let media = hls.parseMedia(first.text, url);
+  let sourceUrl = url;
+  let master = null;
+
+  if (!media.isMedia && hls.parseMaster(first.text, url).isMaster) {
+    master = hls.parseMaster(first.text, url);
+    const picked = hls.resolveVariant(master, { prefer: 'highest' });
+    if (!picked || !picked.uri) {
+      return { ok: false, error: '这份主清单里没有可用的码率' };
+    }
+    sourceUrl = picked.uri;
+    const second = await fetchTextThroughTab(ctx, sourceUrl, { timeoutMs: mediaFetch.MANIFEST_TIMEOUT_MS });
+    if (!second.ok) return second;
+    media = hls.parseMedia(second.text, sourceUrl);
+  }
+
+  if (!media.isMedia) {
+    return { ok: false, error: '这个地址不像 m3u8 清单（没有分片记录）' };
+  }
+
+  const plan = hls.planDownload(media);
+  const body = {
+    ok: true,
+    url,
+    sourceUrl,
+    plan,
+    summary: hls.describePlan(media),
+    segments: media.segments.length,
+    // 分片清单直接带回给 start 用：再请求一次既慢又可能拿到不同版本（清单会变）
+    segmentsData: media.segments,
+    live: media.live === true,
+    encrypted: media.encrypted === true,
+    drm: media.drm === true,
+    variants: master ? master.variants.length : 0,
+  };
+  diagnostics.info('MEDIA_PLAN', `解析媒体清单：${body.segments} 段${plan.ok ? '' : `（不可下载：${plan.reason}）`}`, {
+    segments: body.segments,
+    live: body.live,
+    encrypted: body.encrypted,
+    drm: body.drm,
+  });
+  return body;
+}
+
+/**
+ * 开始下载：先让用户选落点，再按分片取、按序号拼。
+ *
+ * 三条硬约束：
+ *   1. 隐私模式一律拒绝（不落盘是产品红线）；
+ *   2. 落点由用户选（保存对话框），不偷偷塞进下载目录；
+ *   3. 失败与取消都要清干净，界面上要能看到"为什么没成"。
+ */
+async function startMediaDownload(payload) {
+  const plan = await planMediaDownload(payload);
+  if (!plan.ok) return plan;
+  if (!plan.plan || plan.plan.ok !== true) {
+    return { ok: false, error: plan.plan && plan.plan.reason ? plan.plan.reason : '这份清单不能下载' };
+  }
+
+  const ctx = mediaTabContext();
+  if (!ctx) return { ok: false, error: '当前没有可用标签' };
+
+  const rawName = payload && payload.name ? String(payload.name) : '媒体';
+  // 扩展名由这里决定：下载出来的是 MPEG-TS 字节流，不转码（P0 边界）
+  const suggested = mediaDownload.buildTarget(
+    app.getPath('downloads'),
+    /\.[a-z0-9]{2,5}$/i.test(rawName) ? rawName : `${rawName}.ts`,
+  );
+  const picked = dialog.showSaveDialogSync(dialogParent(), {
+    title: '把媒体存到哪里',
+    defaultPath: suggested,
+    filters: [{ name: 'MPEG-TS 视频', extensions: ['ts'] }],
+  });
+  if (!picked) return { ok: false, error: '已取消：没有选择保存位置' };
+
+  const segments = Array.isArray(plan.segmentsData) ? plan.segmentsData : [];
+  if (!segments.length) return { ok: false, error: '清单里没有分片，没什么可下的' };
+  const media = { segments };
+
+  const id = `media-${Date.now()}-${mediaTaskSeq += 1}`;
+  const controller = new AbortController();
+  const task = {
+    id,
+    url: plan.url,
+    state: 'running',
+    line: '准备中',
+    startedAt: Date.now(),
+    path: '',
+    bytes: 0,
+    total: media.segments.length,
+    error: '',
+    controller,
+  };
+  mediaTasks.set(id, task);
+  pushMediaTaskEvent('start', task, { path: picked, total: task.total });
+
+  // 分段取数：走标签 session，带 Cookie/Referer，超时与大小都有上限
+  const fetchSegment = async (segment) => {
+    const verdict = mediaFetch.checkTarget(segment.url);
+    if (!verdict.ok) throw new Error(verdict.error);
+    const timeout = setTimeout(() => controller.abort(), mediaFetch.SEGMENT_TIMEOUT_MS);
+    try {
+      const res = await ctx.session.fetch(
+        segment.url,
+        mediaFetch.buildRequestInit({ referer: ctx.pageUrl, signal: controller.signal }),
+      );
+      if (!res.ok) {
+        const err = new Error(mediaFetch.describeFetchFailure({ status: res.status }));
+        err.status = res.status;
+        throw err;
+      }
+      const buffer = Buffer.from(await res.arrayBuffer());
+      if (buffer.length > mediaFetch.SEGMENT_MAX_BYTES) {
+        throw new Error(`这一段有 ${Math.round(buffer.length / 1024 / 1024)} MB，超过单段上限`);
+      }
+      return buffer;
+    } catch (err) {
+      if (controller.signal.aborted) throw new Error('已取消');
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  mediaTasksRun(task, {
+    segments: media.segments,
+    fetchSegment,
+    target: picked,
+    onProgress: (progress) => {
+      task.line = mediaFetch.describeTaskLine(progress);
+      task.bytes = progress.bytes || 0;
+      pushMediaTaskEvent('progress', task, { done: progress.done || 0, percent: progress.percent || 0 });
+    },
+    shouldCancel: () => controller.signal.aborted,
+  }).catch(() => {});
+
+  return { ok: true, id, path: picked, total: task.total, summary: `开始下载 ${task.total} 段` };
+}
+
+/**
+ * 跑任务并统一收尾：成功、失败、取消三种结局都要落进任务表并广播。
+ *
+ * 单独抽出来是为了让 IPC 只负责"发起"，不把 await 卡在 IPC 上——
+ * 一个几百段的片子要几分钟，IPC 不该挂那么久（界面靠进度事件推进度）。
+ */
+async function mediaTasksRun(task, options) {
+  const opts = options || {};
+  try {
+    const result = await mediaDownload.downloadToFile({
+      segments: opts.segments,
+      fetchSegment: opts.fetchSegment,
+      target: opts.target,
+      fsApi: fs,
+      shouldCancel: opts.shouldCancel,
+      onProgress: opts.onProgress,
+      confirmLarge: async () => true, // 用户已经选了保存位置，超过 4 GB 也不再弹第二次
+    });
+    if (result.ok) {
+      task.state = 'done';
+      task.path = result.path || opts.target;
+      task.bytes = result.bytes || task.bytes;
+      task.line = mediaFetch.describeTaskEnd({ ok: true, path: task.path });
+      diagnostics.info('MEDIA_DOWNLOAD_DONE', `媒体已保存：${task.path}`, {
+        id: task.id,
+        bytes: task.bytes,
+        segments: task.total,
+      });
+    } else if (opts.shouldCancel && opts.shouldCancel()) {
+      task.state = 'cancelled';
+      task.line = mediaFetch.describeTaskEnd({ cancelled: true });
+    } else {
+      task.state = 'failed';
+      task.error = result.reason || '没有拿到原因';
+      task.line = mediaFetch.describeTaskEnd({ ok: false, error: task.error });
+      diagnostics.error('MEDIA_DOWNLOAD_FAILED', '媒体没能保存', { id: task.id, error: task.error });
+    }
+  } catch (err) {
+    task.state = 'failed';
+    task.error = err && err.message ? err.message : String(err);
+    task.line = mediaFetch.describeTaskEnd({ ok: false, error: task.error });
+    diagnostics.error('MEDIA_DOWNLOAD_FAILED', '媒体下载抛出异常', { id: task.id, error: task.error });
+  } finally {
+    trimMediaTasks();
+    pushMediaTaskEvent('end', task, { path: task.path, error: task.error, bytes: task.bytes });
+  }
+}
+
+/** 取消：只置 abort 标志，真正的收尾在 mediaTasksRun 里统一做 */
+function cancelMediaTask(payload) {
+  const id = payload && payload.id ? String(payload.id) : '';
+  const task = id ? mediaTasks.get(id) : null;
+  if (!task) return { ok: false, error: '没有这个任务' };
+  if (task.state !== 'running') return { ok: false, error: '这个任务已经结束了' };
+  task.controller.abort();
+  task.line = '正在取消…';
+  pushMediaTaskEvent('progress', task, {});
+  return { ok: true };
+}
+
+/** 打开落点所在的目录（用户在结束提示里点"打开目录"） */
+function revealMediaTask(payload) {
+  const target = payload && payload.path ? String(payload.path) : '';
+  if (!target) return { ok: false, error: '没有给路径' };
+  if (!fs.existsSync(target)) return { ok: false, error: '这个文件已经不在了' };
+  shell.showItemInFolder(target);
+  return { ok: true };
+}
+
+/** 任务列表：给界面回读"刚才那一条到底成没成" */
+function listMediaTasks() {
+  const rows = [...mediaTasks.values()].map((t) => ({
+    id: t.id,
+    url: t.url,
+    state: t.state,
+    line: t.line,
+    path: t.path,
+    bytes: t.bytes,
+    total: t.total,
+    error: t.error,
+    startedAt: t.startedAt,
+  }));
+  rows.sort((a, b) => b.startedAt - a.startedAt);
+  return { ok: true, items: rows };
+}
 
 /* ---------------- 扩展工具栏与弹窗（v1.20.0，E1-2） ---------------- */
 
@@ -10677,6 +11023,13 @@ function registerToolboxIpc() {
   ipcMain.handle('nyx:tb:media-scan', () => scanPageMedia());
   ipcMain.handle('nyx:tb:media-save', (_event, payload) => downloadSelectedMedia(payload));
   ipcMain.handle('nyx:tb:media-thumb', (_event, payload) => loadMediaThumb(payload));
+
+  /* HLS 媒体下载（1.21.0 P0）：解析清单 → 选落点 → 分片取数拼 TS */
+  ipcMain.handle('nyx:media:plan', (_event, payload) => planMediaDownload(payload));
+  ipcMain.handle('nyx:media:start', (_event, payload) => startMediaDownload(payload));
+  ipcMain.handle('nyx:media:cancel', (_event, payload) => cancelMediaTask(payload));
+  ipcMain.handle('nyx:media:reveal', (_event, payload) => revealMediaTask(payload));
+  ipcMain.handle('nyx:media:list', () => listMediaTasks());
 
   /* 视频增强：倍速解锁 / 进度解锁 / 鼠标保活 */
 

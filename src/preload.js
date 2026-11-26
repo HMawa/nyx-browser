@@ -616,6 +616,17 @@ contextBridge.exposeInMainWorld('nyx', {
 
   /** 取一条媒体的预览图（回 data: URL）：{ url } */
   mediaThumb: (payload) => ipcRenderer.invoke('nyx:tb:media-thumb', payload || {}),
+  // HLS 媒体下载（1.21.0 P0）：解析清单、开始、取消、打开目录、回读任务
+  mediaPlan: (payload) => ipcRenderer.invoke('nyx:media:plan', payload || {}),
+  mediaStart: (payload) => ipcRenderer.invoke('nyx:media:start', payload || {}),
+  mediaCancel: (payload) => ipcRenderer.invoke('nyx:media:cancel', payload || {}),
+  mediaReveal: (payload) => ipcRenderer.invoke('nyx:media:reveal', payload || {}),
+  mediaList: () => ipcRenderer.invoke('nyx:media:list'),
+  onMediaProgress: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on('nyx:media:progress', listener);
+    return () => ipcRenderer.removeListener('nyx:media:progress', listener);
+  },
 
   /* 调试：修改页面 HTML 与控制台 */
 
