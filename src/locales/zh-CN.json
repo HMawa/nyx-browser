@@ -383,5 +383,13 @@
   "settings.body.egressProxyNote": "出站流量强制走本机代理，站点看不到你的真实公网 IP。",
   "settings.body.egressDirect": "真实 IP（直连）",
   "settings.body.egressDirectNote": "不经过代理，直接用本机网络出口访问站点。",
-  "settings.body.egressAck": "我已了解上述风险，仍要让隐私模式直连"
+  "settings.body.egressAck": "我已了解上述风险，仍要让隐私模式直连",
+  "settings.body.egressGroup": "隐私模式的出站方式",
+  "settings.body.badgeIdle": "还没跑过",
+  "settings.dynamic.linkProxy": "经代理",
+  "settings.dynamic.linkDirect": "真实 IP",
+  "settings.dynamic.linkStatusProxy": "当前：经代理",
+  "settings.dynamic.linkStatusProxyPrivate": "当前：经代理（隐私模式生效中）",
+  "settings.dynamic.linkStatusDirect": "当前：真实 IP 直连",
+  "settings.dynamic.linkStatusDirectPrivate": "当前：真实 IP 直连（隐私模式正在直连，站点能看到你的真实 IP）"
 }

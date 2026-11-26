@@ -5,7 +5,7 @@
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
- *  2. scripts/verify-ui-polish.js（界面体验，149 项；含接入外壳的声明豁免与 custom 逐字还原、换词 × 换语言的三种组合、界面语言切换与英文横向溢出）
+ *  2. scripts/verify-ui-polish.js（界面体验，150 项；含接入外壳的声明豁免与 custom 逐字还原、换词 × 换语言的三种组合、界面语言切换与英文横向溢出、跑完的自检摘要不被语言切换打回空状态）
  *  3. scripts/verify-link-guard.js（出站链路守卫，14 项；纯 Node，不启动 Electron）
  *  4. scripts/verify-downloads.js（下载链路，16 项；纯 Node，不启动 Electron）
  *  5. scripts/verify-gpu-policy.js（图形性能策略，15 项；含「硬件信息 IPC 不会挂死」五条；纯 Node，不启动 Electron）
@@ -61,7 +61,7 @@
  * 55. scripts/verify-fullshot.js（整页长截图：尺寸上限与截断交代、量不出就拒绝、总量超限按比例缩、文件名与提示、量尺寸脚本只读、主进程先弹框再截且只摘自己挂的调试通道、界面三处接线，11 项；纯 Node）
  * 56. scripts/verify-page-tools.js（页面环境能力层：默认设置不发任何 CDP 命令、通道晚到仍能把视口下发下去、通道始终不就绪给结论不抛异常且等待有上限、限速与禁用 JS 也算需要 CDP、UA 走原生接口、旧 toolbox 不被钉死、实现顺序约束，27 项；纯 Node）
  * 57. scripts/verify-extensions-toolbar.js（扩展工具栏入口：MV3/MV2 的 action 解析、图标多尺寸取最大并回落 manifest.icons、没有 action 时四字段全空、弹窗与选项页路径不许逃出扩展目录、主进程两条通道与普通分区沙箱窗口、只在自己源里导航、失败留痕、安全角色表登记、界面异步清单与首字母兜底、老索引补读 manifest，16 项；纯 Node）
- * 58. scripts/verify-i18n.js（界面语言骨架与落地：语言包键集合一致、缺键必须可见、英文包不许有中文、设置页 data-i18n* 全覆盖、{n} 占位符与漏传保留、富文本白名单、属性型文案、短词走 tr()、小页面（起始页/空白页/下载中心/地址建议/书签三件套/首装引导）键不被漏用且中文兜底逐字一致、各页面脚本兜底跟包内中文一致且不许残留中文，46 项；纯 Node）
+ * 58. scripts/verify-i18n.js（界面语言骨架与落地：语言包键集合一致、缺键必须可见、英文包不许有中文、设置页 data-i18n* 全覆盖、{n} 占位符与漏传保留、富文本白名单、属性型文案（含 aria-label）、短词走 tr()、小页面（起始页/空白页/下载中心/地址建议/书签三件套/首装引导）键不被漏用且中文兜底逐字一致、各页面脚本兜底跟包内中文一致且不许残留中文、自检摘要与基准行不许挂 data-i18n（结果不被语言切换覆盖），47 项；纯 Node）
  * 59. scripts/verify-proxy-l10n.js（代理中心中英对照表：210 条中文串全部在表里且无死键、每条都被 PC(...) 包住、六张标签表用 getter、页面脚本顺序、语言变更事件接线、英文/中文/未知串/漏传占位符/脏 locale 五种取词行为，15 项；纯 Node）
  * 60. scripts/verify-toolbox-l10n.js（工具箱中英对照表：227 条纯文本短句在表里且无死键、每处都被 TB(...) 包住、未翻译预算 ≤140、脚本顺序、语言广播触发整块重铺、五种取词行为，13 项；纯 Node）
  * 61. scripts/verify-script-policy.js（脚本执行策略：三档 × HTTPS/HTTP 判定、站点例外优先于档位、子域最长匹配、本机页面不参与、脏数据兜底、名单增删与多行文本坏行给行号、建标签时落成 webPreferences.javascript、设置页与 preload 接线，18 项；纯 Node）
@@ -122,7 +122,7 @@ const STEPS = [
   {
     label: '界面体验回归',
     script: 'verify-ui-polish.js',
-    items: '148 项',
+    items: '150 项',
     timeoutMs: 360000,
   },
   {
@@ -466,7 +466,7 @@ const STEPS = [
   {
     label: '界面语言骨架',
     script: 'verify-i18n.js',
-    items: '46 项',
+    items: '47 项',
     timeoutMs: 60000,
   },
   {

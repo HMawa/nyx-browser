@@ -321,7 +321,7 @@ check('语言包里的扩展弹窗两条提示键都在（渲染层动态取词�
 // 文本型：data-i18n="key" → 贴 textContent
 const SETTINGS_TEXT_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n="([^"]+)"/g), (m) => m[1]);
 // 属性型：data-i18n-title / data-i18n-placeholder="key" → 贴 title / placeholder
-const SETTINGS_ATTR_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n-(title|placeholder)="([^"]+)"/g), (m) => m[2]);
+const SETTINGS_ATTR_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n-(title|placeholder|aria-label)="([^"]+)"/g), (m) => m[2]);
 // 富文本型：data-i18n-html="key" → 语言包存带 <strong>/<code> 的整句，白名单清洗后贴
 const SETTINGS_HTML_KEYS = Array.from(SETTINGS_HTML.matchAll(/data-i18n-html="([^"]+)"/g), (m) => m[1]);
 // 死键检测与命名空间检测要连属性型一起算，否则属性型键会被当成"没人用"
@@ -784,6 +784,36 @@ check('首装引导脚本里的中文兜底与语言包一致，且步骤文案�
   assert.match(source, /onApplied:\s*\(result\)\s*=>\s*\{[\s\S]{0,200}pageDict/);
   assert.match(source, /if \(state\.info\) render\(state\.info\)/);
   assert.match(source, /\{name\}/); // 占位符替换口径写在注释里，缺了说明有人把 t() 改回拼串
+});
+
+// 第 47 项（复核后补的回归守卫）：跑完的结果不许被语言切换打回去。
+// 复现路径：给 #privacy-check-summary 加 data-i18n 之后，applySettingsLanguage 会无条件覆盖
+// textContent —— 用户跑完自检再切语言，摘要被打回「还没跑过」，但表格与徽标还在。
+check('自检摘要与基准行不许挂 data-i18n（结果不能被语言切换覆盖），且空态由 localizePrivacyIdle 负责', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'settings.html'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'settings.js'), 'utf8');
+
+  for (const id of ['privacy-check-summary', 'privacy-baseline-head']) {
+    const tag = (html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`)) || [''])[0];
+    assert.ok(tag, `设置页里没有 #${id}`);
+    assert.ok(!/data-i18n=/.test(tag), `#${id} 又挂上 data-i18n 了——语言切换会把跑完的结果打回空状态`);
+  }
+
+  // 空态必须由专门的函数改写，而且只在「确实还没跑」时改写
+  assert.match(source, /const localizePrivacyIdle = \(\) => \{/);
+  assert.match(source, /localizePrivacyIdle\(\);/);
+  assert.match(source, /if \(!privacyCheckReport\) \{[\s\S]{0,400}settings\.body\.checkIdle/);
+  assert.match(source, /privacyBaselineState === 'idle'/);
+  assert.match(source, /let privacyBaselineState = 'idle';/);
+
+  // 属性型通道必须包含 aria-label 这一路（单选组的无障碍名字也要跟着切）
+  assert.match(source, /\['aria-label', '\[data-i18n-aria-label\]'\]/);
+  assert.match(html, /data-i18n-aria-label="settings\.body\.egressGroup"/);
+
+  // 徽标与出站状态句必须走 tr()，不许再写死中文
+  assert.ok(!/'经代理'\s*:\s*'真实 IP'/.test(source), '出站徽标又写死中文了');
+  assert.match(source, /tr\('settings\.dynamic\.linkProxy'/);
+  assert.match(source, /tr\('settings\.dynamic\.linkDirect'/);
 });
 
 console.log(`\n共 ${passed + failures.length} 项：通过 ${passed}，失败 ${failures.length}`);

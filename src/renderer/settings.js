@@ -2043,9 +2043,9 @@ function wireNetIdentity() {
           changed += 1;
         }
       }
-      // 属性型文案（卡片头的 title、输入框的 placeholder）：
+      // 属性型文案（卡片头的 title、输入框的 placeholder、单选组的 aria-label）：
       // 中文原文留在 HTML 里当兜底，缺键时保持原样。
-      for (const [attr, selector] of [['title', '[data-i18n-title]'], ['placeholder', '[data-i18n-placeholder]']]) {
+      for (const [attr, selector] of [['title', '[data-i18n-title]'], ['placeholder', '[data-i18n-placeholder]'], ['aria-label', '[data-i18n-aria-label]']]) {
         for (const node of document.querySelectorAll(selector)) {
           if (node.closest('[data-net-keep]')) continue;
           const key = node.getAttribute(`data-i18n-${attr}`);
@@ -2084,6 +2084,34 @@ function wireNetIdentity() {
       document.dispatchEvent(new CustomEvent('nyx:language-change', { detail: locale }));
     };
 
+    /**
+     * 空状态文案跟着语言走，但**跑完的结果不许被覆盖**：
+     * 用户跑完自检/读过基准之后再切语言，那一行必须还是结果，不能被打回「还没跑过」。
+     * 所以这里只在「确实还没跑」时改写；有结果时由 renderPrivacyCheck / loadPrivacyBaseline 负责。
+     */
+    const localizePrivacyIdle = () => {
+      const dict = settingsDict || {};
+      if (!privacyCheckReport) {
+        const summaryEl = byId('privacy-check-summary');
+        // dataset.state 是「这一行现在装的是什么」的唯一凭据：只有没跑过（idle）才允许被语言切换改写。
+        if (summaryEl && summaryEl.dataset.state !== 'done' && dict['settings.body.checkIdle']) {
+          summaryEl.textContent = dict['settings.body.checkIdle'];
+          summaryEl.className = 'hint';
+          summaryEl.dataset.state = 'idle';
+        }
+        const badge = byId('privacy-check-badge');
+        if (badge && dict['settings.body.badgeIdle']) badge.textContent = dict['settings.body.badgeIdle'];
+      }
+      if (privacyBaselineState === 'idle') {
+        const headEl = byId('privacy-baseline-head');
+        if (headEl && headEl.dataset.state !== 'done' && dict['settings.body.baselineIdle']) {
+          headEl.textContent = dict['settings.body.baselineIdle'];
+          headEl.className = 'hint';
+          headEl.dataset.state = 'idle';
+        }
+      }
+    };
+
     const renderLanguage = () => {
       if (!languageState) return;
       select.textContent = '';
@@ -2096,6 +2124,7 @@ function wireNetIdentity() {
       select.value = languageState.resolved.locale;
       if (byId('lang-state')) byId('lang-state').textContent = languageState.describe || '';
       applySettingsLanguage(languageState.dict);
+      localizePrivacyIdle();
       syncProxyLanguage(languageState.resolved.locale);
     };
 
@@ -2501,7 +2530,7 @@ function wireNetIdentity() {
 
     const badge = byId('privacy-link-badge');
     if (badge) {
-      badge.textContent = link === 'proxy' ? '经代理' : '真实 IP';
+      badge.textContent = link === 'proxy' ? tr('settings.dynamic.linkProxy', '经代理') : tr('settings.dynamic.linkDirect', '真实 IP');
       badge.classList.toggle('warn', link === 'proxy');
       badge.classList.toggle('bad', link === 'direct');
     }
@@ -2526,10 +2555,16 @@ function wireNetIdentity() {
 
     const status = byId('privacy-link-status');
     if (status) {
-      status.textContent =
-        link === 'proxy'
-          ? `当前：经代理${data.mode === 'private' ? '（隐私模式生效中）' : ''}`
-          : `当前：真实 IP 直连${data.mode === 'private' ? '（隐私模式正在直连，站点能看到你的真实 IP）' : ''}`;
+      const isPrivate = data.mode === 'private';
+      if (link === 'proxy') {
+        status.textContent = isPrivate
+          ? tr('settings.dynamic.linkStatusProxyPrivate', '当前：经代理（隐私模式生效中）')
+          : tr('settings.dynamic.linkStatusProxy', '当前：经代理');
+      } else {
+        status.textContent = isPrivate
+          ? tr('settings.dynamic.linkStatusDirectPrivate', '当前：真实 IP 直连（隐私模式正在直连，站点能看到你的真实 IP）')
+          : tr('settings.dynamic.linkStatusDirect', '当前：真实 IP 直连');
+      }
       status.classList.toggle('is-warn', link === 'direct');
     }
   }
@@ -6722,6 +6757,8 @@ async function loadFootprint() {
 
   let privacyCheckWired = false;
   let privacyCheckReport = '';
+  /** 基准那一行的状态：idle / loading / ready / error。只有 idle 时才允许被语言切换改写。 */
+  let privacyBaselineState = 'idle';
 
   const PC_LEVEL_CLASS = { leak: 'is-bad', suspect: 'is-warn', unknown: 'is-neutral', masked: 'is-ok', pass: 'is-ok' };
   const PC_LEVEL_LABEL = { leak: '泄漏', suspect: '可疑', unknown: '测不到', masked: '已伪装', pass: '正常' };
@@ -6751,6 +6788,7 @@ async function loadFootprint() {
     badge.className = `badge ${worst === 'leak' ? 'bad' : worst === 'suspect' ? 'warn' : worst === 'unknown' ? '' : 'ok'}`.trim();
     summaryEl.textContent = `${summary.headline || '自检完成'}（用时 ${res && res.elapsedMs !== undefined ? res.elapsedMs : '?'} 毫秒）`;
     summaryEl.className = 'hint';
+    summaryEl.dataset.state = 'done';
 
     tableEl.textContent = '';
     tableEl.hidden = false;
@@ -6818,11 +6856,13 @@ async function loadFootprint() {
     const diffEl = byId('privacy-baseline-diff');
     if (!headEl) return;
     if (!window.nyx || !window.nyx.privacyBaseline) {
+      privacyBaselineState = 'error';
       headEl.textContent = '对照基准：当前内核没有这个接口。';
       headEl.className = 'hint is-warn';
       if (diffEl) diffEl.hidden = true;
       return;
     }
+    privacyBaselineState = 'loading';
     headEl.textContent = '对照基准：正在读…';
     headEl.className = 'hint';
     if (diffEl) {
@@ -6833,20 +6873,26 @@ async function loadFootprint() {
     try {
       res = await window.nyx.privacyBaseline({ rows: rows || null });
     } catch (err) {
+      privacyBaselineState = 'error';
       headEl.textContent = `对照基准：读不到（${err.message}）`;
       headEl.className = 'hint is-warn';
       return;
     }
     if (!res || res.ok === false) {
+      privacyBaselineState = 'error';
       headEl.textContent = `对照基准：${(res && res.error) || '读不到原因未知'}`;
       headEl.className = 'hint is-warn';
       return;
     }
     if (!res.baseline) {
+      privacyBaselineState = 'idle';
+      headEl.dataset.state = 'idle';
       headEl.textContent = `对照基准：${res.error || '还没有基准'}`;
       headEl.className = 'hint is-warn';
       return;
     }
+    privacyBaselineState = 'ready';
+    headEl.dataset.state = 'done';
     const head = `${res.baseline.headline || '已读到基准'}｜${res.baseline.fileName}${res.baseline.fromUserData ? '' : '（仓库副本）'}`;
     headEl.textContent = `对照基准：${head}`;
     headEl.className = 'hint';

@@ -4701,6 +4701,42 @@ async function main() {
           empty: window.PC ? window.PC.pc('暂无订阅，请在下方添加。') : '',
         }))()`);
 
+        // 复核（2026-11-26）发现的 P2：给摘要挂 data-i18n 之后，applySettingsLanguage 会无条件
+        // 覆盖 textContent —— 跑完自检再切语言，摘要被打回「还没跑过」，但表格与徽标还在。
+        // 这里造一份「已完成」的状态，来回切语言，确认它没被打回去。
+        await settings.eval(`(() => {
+          const s = document.getElementById('privacy-check-summary');
+          const h = document.getElementById('privacy-baseline-head');
+          s.textContent = 'RESULT-SENTINEL';
+          s.dataset.state = 'done';
+          h.textContent = 'BASELINE-SENTINEL';
+          h.dataset.state = 'done';
+          return true;
+        })()`);
+
+        await settings.eval(`window.nyx.setLanguage('en-US').then(() => true)`);
+        await sleep(600);
+        const keepAfterEn = await settings.eval(`(() => ({
+          summary: document.getElementById('privacy-check-summary').textContent,
+          head: document.getElementById('privacy-baseline-head').textContent,
+        }))()`);
+
+        await settings.eval(`window.nyx.setLanguage('zh-CN').then(() => true)`);
+        await sleep(600);
+        const keepAfterZh = await settings.eval(`(() => ({
+          summary: document.getElementById('privacy-check-summary').textContent,
+          head: document.getElementById('privacy-baseline-head').textContent,
+        }))()`);
+
+        check(
+          '跑完的自检摘要与基准行不会被语言切换打回空状态（i18n-13 复核 P2）',
+          keepAfterEn.summary === 'RESULT-SENTINEL' &&
+            keepAfterEn.head === 'BASELINE-SENTINEL' &&
+            keepAfterZh.summary === 'RESULT-SENTINEL' &&
+            keepAfterZh.head === 'BASELINE-SENTINEL',
+          JSON.stringify({ keepAfterEn, keepAfterZh }),
+        );
+
         check(
           '代理中心的中英对照表跟着语言走：加载到了、切英文后取英文、切回中文逐字还原（i18n-5）',
           englishProxy.hasModule &&

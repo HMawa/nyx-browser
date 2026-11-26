@@ -383,5 +383,13 @@
   "settings.body.egressProxyNote": "All outbound traffic is forced through the local proxy, so sites cannot see your real public IP.",
   "settings.body.egressDirect": "Real IP (direct)",
   "settings.body.egressDirectNote": "Bypasses the proxy and uses this machine's network egress directly.",
-  "settings.body.egressAck": "I understand the risk and still want private mode to connect directly"
+  "settings.body.egressAck": "I understand the risk and still want private mode to connect directly",
+  "settings.body.egressGroup": "Private mode egress",
+  "settings.body.badgeIdle": "Not run yet",
+  "settings.dynamic.linkProxy": "Through proxy",
+  "settings.dynamic.linkDirect": "Real IP",
+  "settings.dynamic.linkStatusProxy": "Current: through the local proxy",
+  "settings.dynamic.linkStatusProxyPrivate": "Current: through the local proxy (private mode is active)",
+  "settings.dynamic.linkStatusDirect": "Current: direct with the real IP",
+  "settings.dynamic.linkStatusDirectPrivate": "Current: direct with the real IP (private mode is connecting directly; sites can see your real IP)"
 }
