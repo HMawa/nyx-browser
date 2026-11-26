@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把六十三个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把六十四个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -67,6 +67,7 @@
  * 61. scripts/verify-script-policy.js（脚本执行策略：三档 × HTTPS/HTTP 判定、站点例外优先于档位、子域最长匹配、本机页面不参与、脏数据兜底、名单增删与多行文本坏行给行号、建标签时落成 webPreferences.javascript、设置页与 preload 接线，18 项；纯 Node）
  * 62. scripts/verify-media-hls.js（媒体 HLS 清单解析：master 变体与相对地址、码率选择、分片与时长、直播判定、AES-128 与 key 轮换、DRM 三连拒绝、缺省 IV 按序号大端、BYTERANGE、>5000 段拒绝、计划文案不含密钥、纯逻辑不碰网络磁盘，14 项；纯 Node）
  * 63. scripts/verify-media-tasks.js（媒体下载调度：并发 4 条上限、失败按 400/1200/3000 重试且 403/404/410 一次不重试、取消不再派发、进度只增不减、字节带「~」、四种中文收尾、run 抛异常按可重试、纯逻辑不碰网络磁盘，17 项；纯 Node）
+ * 64. scripts/verify-media-download.js（媒体下载落盘：文件名净化、4 GB 确认、分段临时文件、乱序并发按序号合并、失败与取消清掉残留、空分片与写盘失败都不冒充成功、不碰 Electron 与网络，16 项；纯 Node）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -499,6 +500,12 @@ const STEPS = [
     label: '媒体下载调度',
     script: 'verify-media-tasks.js',
     items: '17 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: '媒体下载落盘',
+    script: 'verify-media-download.js',
+    items: '16 项',
     timeoutMs: 60000,
   },
 ];
