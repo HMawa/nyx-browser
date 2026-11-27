@@ -51,6 +51,8 @@ const TB = (key, vars) =>
     tbMediaRefresh: document.getElementById('tb-media-refresh'),
     tbMediaPlan: document.getElementById('tb-media-plan'),
     tbMediaPlanSummary: document.getElementById('tb-media-plan-summary'),
+    tbMediaVariant: document.getElementById('tb-media-variant'),
+    tbMediaVariantLabel: document.getElementById('tb-media-variant-label'),
     tbMediaStart: document.getElementById('tb-media-start'),
     tbMediaCancel: document.getElementById('tb-media-cancel'),
     tbMediaReveal: document.getElementById('tb-media-reveal'),
@@ -197,6 +199,9 @@ const TB = (key, vars) =>
     sniffQuery: '',
     /** 媒体页签：正在解析/下载的那条清单地址与任务 id */
     mediaPlanUrl: '',
+    // 选中的码率序号（按带宽从高到低排）：主清单有多个码率时用户在面板里改，
+    // 开始下载要把它带过去，否则界面上选的与真正下的不是同一档。
+    mediaVariantIndex: 0,
     mediaTaskId: '',
     /**
      * 本页扫描出来的媒体：Map<url, { item, checked }>。
@@ -777,12 +782,15 @@ const TB = (key, vars) =>
     handleResult(res, '已开始下载', '这个地址存不下来');
   }
 
-  async function planMediaRow(url) {
+  async function planMediaRow(url, options) {
     setMediaMeta(TB('正在取清单…'));
     hideMediaPlan();
+    // 从列表点「解析」时不带码率（默认最高档）；在面板里改档才把序号带回来。
+    // 不带的话服务端每次都按最高档解析，下拉框会被打回 0，用户以为改档没生效。
+    const wanted = Number.isInteger(options && options.variantIndex) ? options.variantIndex : 0;
     let res;
     try {
-      res = await nyx.mediaPlan({ url });
+      res = await nyx.mediaPlan({ url, variantIndex: wanted });
     } catch (err) {
       setMediaMeta(`${TB('解析失败：')}${err && err.message ? err.message : '主进程没有响应'}`, 'err');
       return;
@@ -804,12 +812,33 @@ const TB = (key, vars) =>
     if (els.tbMediaStart) els.tbMediaStart.hidden = false;
     if (els.tbMediaCancel) els.tbMediaCancel.hidden = true;
     if (els.tbMediaReveal) els.tbMediaReveal.hidden = true;
+    // 码率下拉：只有主清单里真的有多档才出现（单档时多一个下拉只是噪声）
+    const variants = Array.isArray(res.variantList) ? res.variantList : [];
+    if (els.tbMediaVariant && els.tbMediaVariantLabel) {
+      const multi = variants.length > 1;
+      els.tbMediaVariant.hidden = !multi;
+      els.tbMediaVariantLabel.hidden = !multi;
+      if (multi) {
+        tb.mediaVariantIndex = Number.isInteger(res.variantIndex) ? res.variantIndex : 0;
+        els.tbMediaVariant.replaceChildren();
+        variants.forEach((item) => {
+          const option = document.createElement('option');
+          option.value = String(item.index);
+          option.textContent = item.label || `${item.bandwidth || 0} bps`;
+          if (item.index === tb.mediaVariantIndex) option.selected = true;
+          els.tbMediaVariant.appendChild(option);
+        });
+      }
+    }
     if (els.tbMediaPlanSummary) {
       const bits = [];
       if (res.summary) bits.push(res.summary);
       if (res.segments) bits.push(`${res.segments}${TB(' 段')}`);
       if (res.multiPeriod) bits.push(TB('这是多段清单，只解析了第一段'));
-      if (res.encrypted) bits.push(TB('AES-128 加密：1.21.0 还不会解密（P1 才做），现在下回来是密文'));
+      // 加密与"单文件"都要写在摘要里：用户点"开始下载"之前就该知道
+      // 拿到的到底是解密后的文件、还是整个文件一次取完。
+      if (res.encrypted) bits.push(TB('AES-128 加密，下载时解密（密钥只在内存里用一次）'));
+      if (res.wholeFile && res.notice) bits.push(res.notice);
       els.tbMediaPlanSummary.textContent = bits.join('｜') || TB('清单解析完成');
     }
     setMediaMeta(TB('确认无误后点「开始下载」，会先问你存到哪里。'));
@@ -823,7 +852,9 @@ const TB = (key, vars) =>
     setMediaMeta(TB('正在准备…'));
     let res;
     try {
-      res = await nyx.mediaStart({ url: tb.mediaPlanUrl });
+      // 带上用户在面板里选的码率：不带的话主进程按"最高码率"再挑一次，
+      // 界面上选的是 480p、下回来的却是 1080p。
+      res = await nyx.mediaStart({ url: tb.mediaPlanUrl, variantIndex: tb.mediaVariantIndex });
     } catch (err) {
       setMediaMeta(`${TB('没能开始：')}${err && err.message ? err.message : '主进程没有响应'}`, 'err');
       return;
@@ -928,6 +959,16 @@ const TB = (key, vars) =>
     if (els.tbMediaStart) els.tbMediaStart.addEventListener('click', () => startMediaFromPlan());
     if (els.tbMediaCancel) els.tbMediaCancel.addEventListener('click', () => cancelMediaFromPlan());
     if (els.tbMediaReveal) els.tbMediaReveal.addEventListener('click', () => revealMediaFile());
+    if (els.tbMediaVariantLabel) els.tbMediaVariantLabel.textContent = TB('码率');
+    if (els.tbMediaVariant) {
+      els.tbMediaVariant.addEventListener('change', () => {
+        const next = Number(els.tbMediaVariant.value);
+        if (!Number.isInteger(next)) return;
+        tb.mediaVariantIndex = next;
+        // 改档要重新读一遍子清单：段数、时长、加密都可能不同（AES 的 IV 也按档算）
+        if (tb.mediaPlanUrl) planMediaRow(tb.mediaPlanUrl, { variantIndex: next });
+      });
+    }
     if (els.tbMediaHistoryClear) {
       els.tbMediaHistoryClear.textContent = TB('清空记录');
       els.tbMediaHistoryClear.addEventListener('click', () => clearMediaHistory());

@@ -378,13 +378,18 @@ function planDownload(media, options) {
     };
   }
   const usesAes = (media.keys || []).some((key) => key.method === 'AES-128');
+  const aesNeedsSequenceIv = (media.keys || []).some((key) => key.method === 'AES-128' && !key.iv);
   return {
     ...base,
     ok: true,
     encrypted: usesAes ? 'aes-128' : 'none',
+    // 1.21 P1：AES-128 现在能解了。DRM 仍然在上面就拒掉了，所以这里 true 只代表
+    // "标准 AES-128、密钥能从清单给的地址取到"，不承诺任何受保护内容。
+    decryptable: usesAes,
     output: media && media.map ? 'mp4' : 'ts',
-    // P0 只拼 TS；AES-128 在 P1 才解，这里如实标出来，界面据此决定是否允许开下
-    reason: usesAes ? '这份内容丰富用了 AES-128 加密，1.21.0 还不会解密（P1 才做），现在只能看清单。' : '',
+    reason: usesAes
+      ? `这份内容用 AES-128 加密，下载时会边拼边解密（密钥只在内存里用一次，不保存、不进日志${aesNeedsSequenceIv ? '；没有 IV 的分片按序号算' : ''}）。`
+      : '',
   };
 }
 
@@ -404,7 +409,9 @@ function describePlan(plan) {
   if (!plan || !plan.ok) return (plan && plan.reason) || '这份内容现在不能下。';
   const size = plan.estimateBytes > 0 ? `，约 ${formatBytes(plan.estimateBytes)}` : '';
   const kind = plan.output === 'mp4' ? 'MP4（fMP4 直拼）' : 'TS（分片直拼）';
-  return `可以下：${plan.totalSegments} 段${size}，输出 ${kind}。`;
+  // 加密与否必须写在一行摘要里：用户看到"可以下"时才不会以为拿到的是明文原片
+  const cryptoText = plan.encrypted === 'aes-128' ? '，AES-128 加密（下载时解密）' : '';
+  return `可以下：${plan.totalSegments} 段${size}，输出 ${kind}${cryptoText}。`;
 }
 
 /** 字节数转人话（估算值前面带 `~`，避免假装精确） */

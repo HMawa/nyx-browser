@@ -31,7 +31,17 @@ const path = require('node:path');
 const { pickFreePort } = require('./lib/free-port');
 
 const ROOT = path.resolve(__dirname, '..');
-const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
+// `--exe=<路径>`：把同一套用例跑在**已发布产物**上（出厂包到底能不能下载，
+// 只有用它跑一遍才算证明；开发树里跑通只说明源码没坏）。
+const EXE_OVERRIDE = (() => {
+  const hit = process.argv.find((arg) => arg.startsWith('--exe='));
+  return hit ? path.resolve(hit.slice('--exe='.length)) : '';
+})();
+// 已发布的老版本（1.20.1）没有 AES 解密 / BYTERANGE / 码率选择这三样本轮才加的能力。
+// 用它跑这套用例时只跑到 P0 那一半（12 项），后面的用例跳过并打印原因——
+// 既不用放宽断言，也不会把"老版本本来就没有"记成"新版本坏了"。
+const P0_ONLY = process.env.NYX_MEDIA_E2E_P0_ONLY === '1';
+const ELECTRON = EXE_OVERRIDE || path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
 
 const workDir = path.join(os.tmpdir(), `nyx-media-e2e-${Date.now()}`);
 const userData = path.join(workDir, 'userdata');
@@ -92,6 +102,43 @@ function dashMediaPayload(index) {
 const DASH_INIT = dashInitPayload();
 const DASH_MEDIA = Array.from({ length: DASH_SEGMENTS }, (_, i) => dashMediaPayload(i));
 const DASH_EXPECTED = Buffer.concat([DASH_INIT, ...DASH_MEDIA]);
+
+/* ---------------- 1.21 P1：AES-128 加密源 ---------------- */
+
+const AES_SEGMENTS = 4;
+const AES_KEY = Buffer.from('0123456789abcdef', 'utf8');
+const AES_IV = Buffer.from('000102030405060708090a0b0c0d0e0f', 'hex');
+
+function aesPlainPayload(index) {
+  const bytes = Buffer.alloc(500 + index * 33, 0x30 + index);
+  const head = Buffer.from(`AES${index}|`, 'utf8');
+  head.copy(bytes, 0);
+  return bytes;
+}
+
+function aesEncrypt(plain) {
+  const cipher = crypto.createCipheriv('aes-128-cbc', AES_KEY, AES_IV);
+  return Buffer.concat([cipher.update(plain), cipher.final()]);
+}
+
+const AES_PLAIN = Array.from({ length: AES_SEGMENTS }, (_, i) => aesPlainPayload(i));
+const AES_CIPHER = AES_PLAIN.map((plain) => aesEncrypt(plain));
+// 下回来的必须是解密后的明文；如果是密文，长度会多出 PKCS#7 那一块
+const AES_EXPECTED = Buffer.concat(AES_PLAIN);
+
+/* ---------------- 1.21 P1：同一文件按区间取（EXT-X-BYTERANGE） ---------------- */
+
+const RANGE_BLOCKS = 3;
+const RANGE_BLOCK_BYTES = 400;
+
+function rangeBlock(i) {
+  const bytes = Buffer.alloc(RANGE_BLOCK_BYTES, 0x41 + i);
+  Buffer.from(`RNG${i}|`, 'utf8').copy(bytes, 0);
+  return bytes;
+}
+
+const RANGE_BLOCKS_DATA = Array.from({ length: RANGE_BLOCKS }, (_, i) => rangeBlock(i));
+const RANGE_FILE = Buffer.concat(RANGE_BLOCKS_DATA);
 
 function dashManifest() {
   // 两档码率，界面上应挑最高那档；SegmentTemplate + Number 占位符
@@ -201,6 +248,51 @@ function startWebServer() {
           send('video/mp4', DASH_MEDIA[index]);
           return;
         }
+      }
+      // AES-128：清单带 #EXT-X-KEY，分片是密文，密钥单独一个地址
+      if (clean === '/aes/index.m3u8') {
+        const lines = [
+          '#EXTM3U',
+          '#EXT-X-VERSION:3',
+          '#EXT-X-TARGETDURATION:4',
+          '#EXT-X-MEDIA-SEQUENCE:0',
+          `#EXT-X-KEY:METHOD=AES-128,URI="/aes/key.bin",IV=0x${AES_IV.toString('hex')}`,
+        ];
+        for (let i = 0; i < AES_SEGMENTS; i += 1) {
+          lines.push('#EXTINF:4.000,', `enc-${i}.ts`);
+        }
+        lines.push('#EXT-X-ENDLIST', '');
+        send('application/vnd.apple.mpegurl', lines.join('\n'));
+        return;
+      }
+      if (clean === '/aes/key.bin') {
+        send('application/octet-stream', AES_KEY);
+        return;
+      }
+      const aesSeg = clean.match(/^\/aes\/enc-(\d+)\.ts$/);
+      if (aesSeg) {
+        const index = Number(aesSeg[1]);
+        if (index >= 0 && index < AES_CIPHER.length) {
+          send('video/mp2t', AES_CIPHER[index]);
+          return;
+        }
+      }
+      // BYTERANGE：三个分片指向同一个文件的三段，第二段、第三段只写长度（隐式起点）
+      if (clean === '/range/index.m3u8') {
+        const lines = ['#EXTM3U', '#EXT-X-VERSION:4', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:0'];
+        RANGE_BLOCKS_DATA.forEach((_, i) => {
+          const range = `${RANGE_BLOCK_BYTES}@${i * RANGE_BLOCK_BYTES}`;
+          lines.push(`#EXT-X-BYTERANGE:${range}`, '#EXTINF:4.000,', 'all.ts');
+        });
+        lines.push('#EXT-X-ENDLIST', '');
+        send('application/vnd.apple.mpegurl', lines.join('\n'));
+        return;
+      }
+      if (clean === '/range/all.ts') {
+        // 故意忽略 Range：有没有真按区间取，看 requestLog 里的 range 头就够了，
+        // 这里回整文件还能顺带证明"就算源站不理 Range，拼出来的东西也必须是对的"。
+        send('video/mp2t', RANGE_FILE);
+        return;
       }
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       res.end('not found');
@@ -367,8 +459,12 @@ async function main() {
   };
   delete childEnv.ELECTRON_RUN_AS_NODE;
 
-  const child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
-    cwd: ROOT,
+  // 装了正式包才用 --exe 跑：那时 exe 自己带着 app.asar，不能再把工作区当参数
+  const spawnArgs = EXE_OVERRIDE
+    ? [`--remote-debugging-port=${PORT}`]
+    : ['.', `--remote-debugging-port=${PORT}`];
+  const child = spawn(ELECTRON, spawnArgs, {
+    cwd: EXE_OVERRIDE ? path.dirname(ELECTRON) : ROOT,
     env: childEnv,
     stdio: ['ignore', logFd, logFd],
   });
@@ -524,6 +620,95 @@ async function main() {
         actual: sha256(dashActual).slice(0, 16),
       }),
     );
+    // AES-128：密文进、明文出。这一条是 1.21 P1 的核心，
+    // 只断言"下载成功"是不够的——必须比字节，否则"把密文原样存下来"也会被判成功。
+    if (P0_ONLY) {
+      // 老版本没有这三样能力：显式跳过并说明原因（红线：不许静默通过，也不许删断言）
+      console.log('[跳过] 13–17 项（AES-128 解密 / BYTERANGE / 码率选择）在该版本里还没有，出厂包只跑 P0 的 12 项');
+    } else {
+    setPhase('AES-128 清单');
+    const aesUrl = `http://127.0.0.1:${WEB_PORT}/aes/index.m3u8`;
+    const aesPlan = await shell.eval(`window.nyx.mediaPlan({ url: ${JSON.stringify(aesUrl)} })`);
+    check(
+      '13. AES-128 清单：认出加密、可解密、四段、一把钥匙',
+      !!aesPlan && aesPlan.ok === true && aesPlan.encrypted === true && aesPlan.decryptable === true
+        && aesPlan.segments === AES_SEGMENTS && aesPlan.keyCount === 1,
+      JSON.stringify({
+        encrypted: aesPlan && aesPlan.encrypted,
+        decryptable: aesPlan && aesPlan.decryptable,
+        segments: aesPlan && aesPlan.segments,
+        keyCount: aesPlan && aesPlan.keyCount,
+        keyNotes: aesPlan && aesPlan.keyNotes,
+      }),
+    );
+
+    setPhase('AES-128 下载');
+    const aesStart = await shell.eval(`window.nyx.mediaStart({ url: ${JSON.stringify(aesUrl)}, name: 'e2e-aes' })`);
+    const aesDone = aesStart && aesStart.ok ? await waitTaskEnd(shell, aesStart.id, 60000) : null;
+    const aesTarget = path.join(saveDir, 'e2e-aes.ts');
+    const aesActual = fs.existsSync(aesTarget) ? fs.readFileSync(aesTarget) : Buffer.alloc(0);
+    check(
+      '14. AES-128 拼出来的是明文（密文会多出 PKCS#7 那一块，长度就露馅）',
+      !!aesDone && aesDone.state === 'done' && aesActual.equals(AES_EXPECTED),
+      JSON.stringify({
+        state: aesDone && aesDone.state,
+        bytes: aesActual.length,
+        expect: AES_EXPECTED.length,
+        actual: sha256(aesActual).slice(0, 16),
+        expectHash: sha256(AES_EXPECTED).slice(0, 16),
+      }),
+    );
+
+    // BYTERANGE：三段指向同一个文件。隐式起点如果算错，文件会错位但长度仍对，
+    // 所以这条也必须比字节，而且要比"源站有没有收到 Range 头"。
+    setPhase('BYTERANGE 清单');
+    const rangeUrl = `http://127.0.0.1:${WEB_PORT}/range/index.m3u8`;
+    const rangePlan = await shell.eval(`window.nyx.mediaPlan({ url: ${JSON.stringify(rangeUrl)} })`);
+    const offsets = rangePlan && Array.isArray(rangePlan.segmentsData)
+      ? rangePlan.segmentsData.map((seg) => (seg.range ? seg.range.offset : -1))
+      : [];
+    check(
+      '15. BYTERANGE：三段指向同一文件，起点 0/400/800 在计划阶段就算死',
+      !!rangePlan && rangePlan.ok === true && rangePlan.segments === RANGE_BLOCKS
+        && offsets.join(',') === '0,400,800',
+      JSON.stringify({ segments: rangePlan && rangePlan.segments, offsets }),
+    );
+
+    setPhase('BYTERANGE 下载');
+    const rangeStart = await shell.eval(`window.nyx.mediaStart({ url: ${JSON.stringify(rangeUrl)}, name: 'e2e-range' })`);
+    const rangeDone = rangeStart && rangeStart.ok ? await waitTaskEnd(shell, rangeStart.id, 60000) : null;
+    const rangeTarget = path.join(saveDir, 'e2e-range.ts');
+    const rangeActual = fs.existsSync(rangeTarget) ? fs.readFileSync(rangeTarget) : Buffer.alloc(0);
+    const rangeRequests = requestLog.filter((item) => item.url === '/range/all.ts').map((item) => item.range);
+    check(
+      '16. BYTERANGE 拼出来与整文件一致，且每次请求都真的带了 Range 头',
+      !!rangeDone && rangeDone.state === 'done' && rangeActual.equals(RANGE_FILE)
+        && rangeRequests.length === RANGE_BLOCKS && rangeRequests.every((value) => /^bytes=\d+-\d+$/.test(value)),
+      JSON.stringify({
+        state: rangeDone && rangeDone.state,
+        bytes: rangeActual.length,
+        expect: RANGE_FILE.length,
+        ranges: rangeRequests,
+      }),
+    );
+
+    // 码率选择：同一份主清单，指定第二档（最低）后必须真的走那一档
+    setPhase('码率选择');
+    const lowPlan = await shell.eval(`window.nyx.mediaPlan({ url: ${JSON.stringify(masterUrl)}, variantIndex: 1 })`);
+    check(
+      '17. 码率可选：指定第 2 档就解析第 2 档（界面上选的与真正下的必须同一档）',
+      !!lowPlan && lowPlan.ok === true && lowPlan.variantIndex === 1
+        && Array.isArray(lowPlan.variantList) && lowPlan.variantList.length === 2
+        && String(lowPlan.sourceUrl || '').endsWith('/low/index.m3u8'),
+      JSON.stringify({
+        variantIndex: lowPlan && lowPlan.variantIndex,
+        sourceUrl: lowPlan && lowPlan.sourceUrl,
+        variants: lowPlan && lowPlan.variantList && lowPlan.variantList.map((item) => item.label),
+      }),
+    );
+
+    }
+
     setPhase('收尾');
   } finally {
     clearTimeout(watchdog);

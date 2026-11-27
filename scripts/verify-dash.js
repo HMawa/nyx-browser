@@ -342,17 +342,25 @@ test('4 SegmentList：Initialization sourceURL 与逐个 SegmentURL 都补全', 
   return '3 段 / init + SegmentURL';
 });
 
-test('5 SegmentBase：标 segmentBase、不给分片，计划拒绝且说"还没支持"', () => {
+test('5 SegmentBase：标 segmentBase、不给分片，计划改成"整文件一次取完"', () => {
   const parsed = dash.parseMpd(SEGMENT_BASE_MPD, BASE);
   const first = parsed.representations[0];
   assert.strictEqual(first.segmentBase, true);
   assert.strictEqual(first.segmentCount, 0);
   assert.deepStrictEqual(first.segments, []);
+  // 单文件索引必须留下"文件在哪"，否则只能拒绝、说不出取哪个地址
+  assert.strictEqual(typeof first.baseUrl, 'string');
+  assert.match(first.baseUrl, /^https:\/\//);
   const plan = dash.planDashDownload(first);
-  assert.strictEqual(plan.ok, false);
-  assert.match(plan.reason, /还没支持/);
-  assert.match(plan.reason, /SegmentBase/);
-  return plan.reason;
+  assert.strictEqual(plan.ok, true);
+  assert.strictEqual(plan.wholeFile, true);
+  assert.strictEqual(plan.segments.length, 1);
+  assert.strictEqual(plan.segments[0].url, first.baseUrl);
+  assert.match(plan.notice, /单文件/);
+  assert.match(plan.notice, /64 MB/);
+  // 摘要不能说"0 段"：那会让人以为没东西可下
+  assert.match(dash.describePlan(parsed, first), /单文件（整文件下载）/);
+  return plan.notice;
 });
 
 test('6 type="dynamic"：live:true，下载计划拒绝并点名直播', () => {

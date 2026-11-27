@@ -561,6 +561,9 @@ function buildRepresentation(input) {
     totalDuration,
     segmentCount: segments.length,
     segmentBase,
+    // 单文件索引（SegmentBase）要的是"这个文件在哪"，那就是这一档的 BaseURL；
+    // 不留下它，planDashDownload 只能说"不支持"，说不出"去取哪个地址"。
+    baseUrl: repBase,
     // 清单级信息挂在每一档上：planDashDownload(rep) 只接一档也能说清为什么不能下
     drm: Boolean(input.drm),
     drmReason: input.drmReason || '',
@@ -738,9 +741,23 @@ function planDashDownload(rep) {
     return { ok: false, reason: '这是直播流（type="dynamic"），直播要边下边等，1.21.0 不做。' };
   }
   if (segmentBase) {
+    const fileUrl = rep && rep.baseUrl ? String(rep.baseUrl) : '';
+    if (!fileUrl) {
+      return {
+        ok: false,
+        reason: '这份清单用的是单文件索引（SegmentBase），但没有给出文件地址（BaseURL），拿不到要下的东西。',
+      };
+    }
+    // 单文件索引 = 整个文件 + 文件内的索引（SIDX）。1.21 P1 不解析 SIDX，
+    // 直接按"整个文件一次取完"处理：短视频完全够用，长片会撞上单段 64 MB 上限，
+    // 那种情况请用 SegmentTemplate 的分片清单。这条边界要对用户说清。
+    const totalDuration = roundSeconds(rep.totalDuration || 0);
     return {
-      ok: false,
-      reason: '这份清单用的是单文件索引（SegmentBase），按索引区间定位一个整文件的方式 1.21.0 还没支持，现在下不了。',
+      ok: true,
+      wholeFile: true,
+      segments: [{ url: fileUrl, index: 0, duration: totalDuration, byteRange: null }],
+      totalDuration,
+      notice: '这份清单是单文件索引（SegmentBase）：整个文件一次取完再存，不做文件内分段；超过 64 MB 会被拒绝。',
     };
   }
   if (segments.length > MAX_SEGMENTS) {
@@ -790,7 +807,12 @@ function describePlan(parsed, rep) {
   if (target && target.width && target.height) parts.push(`${target.width}×${target.height}`);
   const bandwidth = formatBandwidth(target ? target.bandwidth : 0);
   if (bandwidth) parts.push(bandwidth);
-  parts.push(`${target && Number.isFinite(target.segmentCount) ? target.segmentCount : 0} 段`);
+  // 单文件索引（SegmentBase）没有分片可数，说"0 段"会让人以为没东西可下
+  if (target && target.segmentBase) {
+    parts.push('单文件（整文件下载）');
+  } else {
+    parts.push(`${target && Number.isFinite(target.segmentCount) ? target.segmentCount : 0} 段`);
+  }
   const seconds = target && target.totalDuration > 0 ? target.totalDuration : Number(info.duration) || 0;
   parts.push(seconds > 0 ? `约 ${formatSeconds(seconds)} 秒` : '时长未知');
   const suffix = info.drm || (target && target.drm) ? '（有 DRM 保护）' : '（未加密）';

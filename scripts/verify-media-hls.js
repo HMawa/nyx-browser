@@ -111,15 +111,21 @@ check('5 缺 #EXT-X-ENDLIST 判成直播并拒绝下载', () => {
   assert.match(plan.reason, /直播/);
 });
 
-check('6 AES-128：加密方式、key 地址补全、可下但 P0 不解密', () => {
+check('6 AES-128：加密方式、key 地址补全、可下且可解密（P1 起支持）', () => {
   const media = hls.parseMedia(mediaText({ key: '#EXT-X-KEY:METHOD=AES-128,URI="keys/k1.bin",IV=0x000102030405060708090a0b0c0d0e0f' }), BASE);
   assert.strictEqual(media.keys.length, 1);
   assert.strictEqual(media.keys[0].method, 'AES-128');
   assert.strictEqual(media.keys[0].uri, 'https://cdn.example.com/vod/movie/keys/k1.bin');
   assert.strictEqual(media.drm, false);
   const plan = hls.planDownload(media);
+  assert.strictEqual(plan.ok, true);
   assert.strictEqual(plan.encrypted, 'aes-128');
+  // decryptable 是"下载时会不会真解"的唯一真相：界面与实际下载都读它
+  assert.strictEqual(plan.decryptable, true);
   assert.match(plan.reason, /AES-128/);
+  assert.match(plan.reason, /解密/);
+  // 摘要里必须写出"下载时解密"，否则用户以为拿到的是明文原片
+  assert.match(hls.describePlan(plan), /AES-128 加密（下载时解密）/);
   assert.strictEqual(media.segments.every((s) => s.keyIndex === 0), true);
 });
 

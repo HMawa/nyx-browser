@@ -266,7 +266,10 @@ check('下载器喂的是 Promise 版 fs，且分片字段对齐成 url', () => 
 check('fetchSegment 返回 { ok, bytes }，异常也转成中文原因', () => {
   const start = MAIN.slice(MAIN.indexOf('async function startMediaDownload'), MAIN.indexOf('async function mediaTasksRun'));
   const block = start.slice(start.indexOf('const fetchSegment'), start.indexOf('mediaTasksRun(task,'));
-  assert.match(block, /return \{ ok: true, bytes: buffer/, 'fetchSegment 必须返回 { ok, bytes } 而不是裸 Buffer');
+  // 1.21 P1 起 bytes 可能是解密后的（decrypted.bytes），但"必须是对象"这条不变：
+  // 调度层读的是 res.ok / res.bytes，裸 Buffer 会让六段全被判成取不到。
+  assert.match(block, /return \{ ok: true, bytes: (buffer|decrypted\.bytes)/, 'fetchSegment 必须返回 { ok, bytes } 而不是裸 Buffer');
+  assert.doesNotMatch(block, /return buffer;/, '不许直接返回裸 Buffer');
   assert.doesNotMatch(block, /return buffer;/, '裸 Buffer 会被下载层读成 ok 为 undefined');
   assert.match(block, /describeFetchFailure\(/, '失败原因要转成中文说法');
   assert.match(block, /controller\.signal\.aborted/, '取消要单独判一次，别混进失败原因');
@@ -276,6 +279,57 @@ check('进度百分比是现算的（progress 对象里没有 percent 字段）'
   const start = MAIN.slice(MAIN.indexOf('async function startMediaDownload'), MAIN.indexOf('async function mediaTasksRun'));
   assert.match(start, /percentOf\(progress\)/, '必须调 percentOf 现算');
   assert.doesNotMatch(start, /percent:\s*progress\.percent/, 'progress.percent 不存在，读到永远是 0');
+});
+
+/* ---------------- 1.21 P1：按区间取 + 密钥失败的说明 ---------------- */
+
+check('按区间取：Range 头写成 bytes=起点-终点', () => {
+  const init = mediaFetch.buildRequestInit({ range: { offset: 720, length: 480 } });
+  assert.strictEqual(init.headers.range, 'bytes=720-1199');
+  // 没有区间就不该出现这个头：带着空 Range 会让有些源站直接回 416
+  const plain = mediaFetch.buildRequestInit({});
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(plain.headers, 'range'), false);
+});
+
+check('BYTERANGE 三种写法都认：720@0、{length,offset}、0-719', () => {
+  assert.deepStrictEqual(mediaFetch.normalizeByteRange('720@0'), { length: 720, offset: 0 });
+  assert.deepStrictEqual(mediaFetch.normalizeByteRange({ length: 720, offset: 100 }), { length: 720, offset: 100 });
+  assert.deepStrictEqual(mediaFetch.normalizeByteRange('100-819'), { length: 720, offset: 100 });
+  // 认不出来就回 null，别猜一个区间出来（猜错会把文件拼坏）
+  assert.strictEqual(mediaFetch.normalizeByteRange('abc'), null);
+  assert.strictEqual(mediaFetch.normalizeByteRange(''), null);
+});
+
+check('隐式起点接在上一段末尾，显式起点听清单的', () => {
+  assert.deepStrictEqual(mediaFetch.resolveByteRange('800', 0), { length: 800, offset: 0 });
+  assert.deepStrictEqual(mediaFetch.resolveByteRange('800', 800), { length: 800, offset: 800 });
+  assert.deepStrictEqual(mediaFetch.resolveByteRange('400@2000', 0), { length: 400, offset: 2000 });
+  assert.strictEqual(mediaFetch.resolveByteRange('', 800), null);
+});
+
+check('取密钥失败的说法：与取分片失败分开，且点出"密钥"两个字', () => {
+  assert.match(mediaFetch.describeKeyFailure({ status: 403 }), /^取解密密钥失败：/);
+  assert.match(mediaFetch.describeKeyFailure({ status: 403 }), /403/);
+  assert.match(mediaFetch.describeKeyFailure({ timeout: true }), /超时/);
+  // 兜底也不能是空串：界面上空着一行等于没提示
+  assert.match(mediaFetch.describeKeyFailure({}), /^取解密密钥失败：/);
+});
+
+check('源站不理 Range 时要自己切：否则每段都写进整文件', () => {
+  // fetchSegment 在 startMediaDownload 里是箭头函数，不是 `async function`
+  const block = MAIN.slice(MAIN.indexOf('const fetchSegment = async'), MAIN.indexOf('async function mediaTasksRun'));
+  // 200 + 整份 = "要过区间但对方没照办"：必须 subarray 切出那一段
+  assert.match(block, /res\.status === 200/, '必须判"要过区间但回的是 200"');
+  assert.match(block, /subarray\(range\.offset, range\.offset \+ range\.length\)/, '必须本地切出区间');
+  // 解密/合并必须用切好的那一段，不能又拿回原始 buffer
+  assert.doesNotMatch(block, /decryptSegment\(buffer/, '切完还要用切好的字节');
+});
+
+check('码率标签不能出现 [object Object]', () => {
+  const block = MAIN.slice(MAIN.indexOf('variantList = ranked.map'), MAIN.indexOf('const wanted = Number.isInteger'));
+  // parseResolution 给的是 {width,height}，直接模板拼进去就是 [object Object]
+  assert.doesNotMatch(block, /\$\{variant\.resolution\}/, 'resolution 不是字符串，不能直接插值');
+  assert.match(block, /variant\.resolution\.width/, '要显式读 width/height');
 });
 
 /* ---------------- 汇总 ---------------- */

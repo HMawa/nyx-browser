@@ -79,6 +79,8 @@ const mediaDownload = require('./core/media-download');
 const mediaTasksLib = require('./core/media-tasks');
 const mediaHistory = require('./core/media-history');
 const mediaFetch = require('./core/media-fetch');
+// AES-128 解密（1.21 P1）：只用 node:crypto，密钥只在内存里过一遍
+const mediaCrypto = require('./core/media-crypto');
 const digestAssets = require('./core/digest-assets');
 const fullshot = require('./core/fullshot');
 // 主进程取图的目标地址安检：页面给的地址先过这里，别拿"图省事"换一次内网探测
@@ -2849,6 +2851,59 @@ async function fetchTextThroughTab(ctx, url, options) {
 }
 
 /**
+ * 取一把解密密钥。
+ *
+ * 密钥和清单走同一条路（`session.fetch`），因为很多站点的 key 地址也按 Referer / Cookie
+ * 判权限；但只回字节、不解析文本。
+ *
+ * 密钥长度在这里不判死：`media-crypto.checkKeyBytes` 会给出更准确的说法
+ * （空、16 字节、还是"这看起来不是密钥"），这里只负责别把它当清单读。
+ *
+ * @param {object} ctx mediaTabContext() 的结果
+ * @param {string} url 密钥地址
+ * @returns {{ok:true, bytes:Buffer}|{ok:false, error:string}}
+ */
+async function fetchKeyThroughTab(ctx, url) {
+  const verdict = mediaFetch.checkTarget(url, { allowLoopback: MEDIA_ALLOW_LOOPBACK });
+  if (!verdict.ok) return { ok: false, error: verdict.error };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), mediaFetch.MANIFEST_TIMEOUT_MS);
+  try {
+    const res = await ctx.session.fetch(
+      url,
+      mediaFetch.buildRequestInit({
+        referer: ctx.pageUrl,
+        accept: '*/*',
+        signal: controller.signal,
+      }),
+    );
+    if (!res.ok) {
+      return { ok: false, error: mediaFetch.describeKeyFailure({ status: res.status }) };
+    }
+    const bytes = Buffer.from(await res.arrayBuffer());
+    // 密钥不该有几十 KB；超过上限说明对方回的是错误页而不是密钥
+    if (bytes.length > mediaCrypto.MAX_KEY_BYTES) {
+      return {
+        ok: false,
+        error: `取解密密钥失败：对方回的不是密钥（${bytes.length} 字节），可能它需要登录，或者被防盗链挡住了。`,
+      };
+    }
+    return { ok: true, bytes };
+  } catch (err) {
+    return {
+      ok: false,
+      error: mediaFetch.describeKeyFailure({
+        timeout: controller.signal.aborted,
+        message: err && err.message ? err.message : '',
+      }),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * 解析清单并给出"能不能下、下出来是什么"的结论。
  *
  * 主清单（多码率）会按最高码率自动选一路，并把选中的子清单地址一并回给界面——
@@ -2883,10 +2938,34 @@ async function planMediaDownload(payload) {
   let master = null;
   let sourceUrl = url;
   let media = null;
+  let variantList = [];
 
   if (masterParsed.isMaster) {
     master = masterParsed;
-    const picked = hls.resolveVariant(master, { prefer: 'highest' });
+    // 码率由用户选：界面把 variantIndex 传回来（按带宽从高到低排的序号）；
+    // 没传就还是最高码率。用序号而不是"再按带宽挑一次"，
+    // 是因为同带宽的两档按带宽挑会挑到清单里靠前那个，界面上选中的却不是它。
+    const ranked = master.variants.slice().sort((a, b) => (b.bandwidth || 0) - (a.bandwidth || 0));
+    variantList = ranked.map((variant, index) => {
+      // parseResolution 给的是 {width, height}，直接拼进模板会变成 [object Object]
+      const size = variant.resolution && variant.resolution.width
+        ? `${variant.resolution.width}x${variant.resolution.height}`
+        : '';
+      const kbps = variant.bandwidth ? `${Math.round(variant.bandwidth / 1000)} kbps` : '';
+      return {
+        index,
+        bandwidth: variant.bandwidth || 0,
+        // 宽高拆开返回，界面想画"1080p"这类标签时不用再解析字符串
+        width: variant.resolution && variant.resolution.width ? variant.resolution.width : 0,
+        height: variant.resolution && variant.resolution.height ? variant.resolution.height : 0,
+        resolution: size,
+        codecs: variant.codecs || '',
+        label: [size, kbps].filter(Boolean).join(' · ') || '未知码率',
+      };
+    });
+    const wanted = Number.isInteger(payload && payload.variantIndex) ? payload.variantIndex : 0;
+    const safeIndex = wanted >= 0 && wanted < ranked.length ? wanted : 0;
+    const picked = ranked[safeIndex];
     if (!picked || !picked.uri) {
       return { ok: false, error: '这份主清单里没有可用的码率' };
     }
@@ -2894,6 +2973,7 @@ async function planMediaDownload(payload) {
     const second = await fetchTextThroughTab(ctx, sourceUrl, { timeoutMs: mediaFetch.MANIFEST_TIMEOUT_MS });
     if (!second.ok) return second;
     media = hls.parseMedia(second.text, sourceUrl);
+    variantList = variantList.map((item) => ({ ...item, picked: item.index === safeIndex }));
   } else {
     media = hls.parseMedia(first.text, url);
   }
@@ -2903,32 +2983,71 @@ async function planMediaDownload(payload) {
   }
 
   const plan = hls.planDownload(media);
+  // 分片清单直接带回给 start 用：再请求一次既慢又可能拿到不同版本（清单会变）。
+  // hls.js 里的字段叫 uri，下载层统一用 url，这里一次性对齐，别让两层各记一套名字。
+  //
+  // 这里还要把 BYTERANGE 的隐式起点算出来：RFC 8216 允许只写长度，
+  // 意思是"紧接上一段"。留到下载层现算会让"哪一段是上一段"取决于并发顺序，
+  // 乱序完成时起点就错了——所以在计划阶段按清单顺序一次算死。
+  const rangeCursor = new Map();
+  const segmentsData = media.segments.map((seg) => {
+    const range = mediaFetch.resolveByteRange(seg.byteRange, rangeCursor.get(seg.uri) || 0);
+    if (range) rangeCursor.set(seg.uri, range.offset + range.length);
+    return {
+      url: seg.uri,
+      uri: seg.uri,
+      duration: seg.duration,
+      byteRange: seg.byteRange,
+      range,
+      keyIndex: Number.isInteger(seg.keyIndex) ? seg.keyIndex : -1,
+      sequence: seg.sequence,
+    };
+  });
+
+  const keyPlan = mediaCrypto.planKeyFetches(media.keys);
+  const keySummary = mediaCrypto.summarizeKeys(media.keys);
+
   const body = {
     ok: true,
     url,
     sourceUrl,
     plan,
-    summary: hls.describePlan(media),
+    // 摘要读的是"计划"不是"清单"：plan 才带 ok/totalSegments/estimateBytes/output，
+    // 传 media 进去只会得到一句「这份内容现在不能下。」
+    summary: hls.describePlan(plan),
     segments: media.segments.length,
-    // 分片清单直接带回给 start 用：再请求一次既慢又可能拿到不同版本（清单会变）。
-    // hls.js 里的字段叫 uri，下载层统一用 url，这里一次性对齐，别让两层各记一套名字。
-    segmentsData: media.segments.map((seg) => ({
-      url: seg.uri,
-      uri: seg.uri,
-      duration: seg.duration,
-      byteRange: seg.byteRange,
-      sequence: seg.sequence,
-    })),
+    segmentsData,
     live: media.live === true,
-    encrypted: media.encrypted === true,
+    // 早先这里写的是 `media.encrypted === true`，而 parseMedia 根本没有这个字段，
+    // 于是 AES-128 的流在界面上被当成"未加密"——加密与否必须取 plan 的结论。
+    encrypted: plan.encrypted === 'aes-128',
+    decryptable: plan.decryptable === true,
     drm: media.drm === true,
+    // 只回"有哪些密钥要取、各用几次与有没有写 IV"，不回密钥本身。
+    // IV 不是密钥（清单里就是明文写的），要带回去——每一段用它解，丢了就解不出来。
+    keys: (media.keys || []).map((key) => ({
+      method: key.method,
+      uri: key.uri,
+      iv: key.iv ? key.iv.toString('hex') : '',
+      hasIv: Boolean(key.iv),
+    })),
+    keyCount: keyPlan.length,
+    keyNotes: mediaCrypto.describeCrypto({
+      encrypted: keySummary.encrypted,
+      keyCount: keyPlan.length,
+      ivBySequence: (media.keys || []).some((key) => key.method === 'AES-128' && !key.iv),
+    }),
     variants: master ? master.variants.length : 0,
+    variantIndex: variantList.length ? variantList.find((item) => item.picked).index : -1,
+    variantList,
   };
   diagnostics.info('MEDIA_PLAN', `解析媒体清单：${body.segments} 段${plan.ok ? '' : `（不可下载：${plan.reason}）`}`, {
     segments: body.segments,
     live: body.live,
     encrypted: body.encrypted,
     drm: body.drm,
+    keyCount: body.keyCount,
+    variants: body.variants,
   });
   return body;
 }
@@ -2939,9 +3058,12 @@ async function planMediaDownload(payload) {
  * fMP4 与 TS 的差别就在这一步：TS 每段自带解码信息，fMP4 的 moov 只在初始化段里，
  * 少了它拼出来的文件播放器打不开。所以初始化段必须放在第 0 位（合并按数组顺序）。
  */
-function buildDashPieces(rep, segments) {
+function buildDashPieces(rep, segments, options) {
   const pieces = [];
-  if (rep && rep.init && rep.init.url) {
+  const skipInit = Boolean(options && options.skipInit);
+  // 单文件索引（SegmentBase）时不能单独取初始化段：moov 在文件内部，
+  // 文件的整体下载已经把 init 包在里面了，再单独取一遍就会出现"两段 moov"。
+  if (!skipInit && rep && rep.init && rep.init.url) {
     pieces.push({ url: rep.init.url, uri: rep.init.url, duration: 0, role: 'init' });
   }
   for (const seg of Array.isArray(segments) ? segments : []) {
@@ -2990,8 +3112,11 @@ function planDashDownloadThroughTab(parsed, url) {
     // 与 HLS 同样的对齐：dash.js 用 url/index，下载层统一读 url 与 sequence。
     // fMP4 还多一个初始化段（moov）：不带上它，拼出来的文件播放器认不出，
     // 所以把它放在第 0 位——合并顺序就是数组顺序，不需要额外的序号字段。
-    segmentsData: plan.ok ? buildDashPieces(rep, plan.segments) : [],
-    initIncluded: plan.ok && Boolean(rep.init && rep.init.url),
+    segmentsData: plan.ok ? buildDashPieces(rep, plan.segments, { skipInit: plan.wholeFile === true }) : [],
+    initIncluded: plan.ok && plan.wholeFile !== true && Boolean(rep.init && rep.init.url),
+    // 单文件索引：整个文件一次取完，界面上要说清"没有分段"，并提供 plan.notice 的说法
+    wholeFile: plan.ok && plan.wholeFile === true,
+    notice: plan.ok ? String(plan.notice || '') : '',
     live: parsed.live === true,
     // DASH 的加密只走 ContentProtection，那种情况上面已经按 DRM 拒了，
     // 所以这里不写 true —— 说"加密了但能下"会让用户以为拿到的是明文。
@@ -3052,6 +3177,30 @@ async function startMediaDownload(payload) {
   if (!segments.length) return { ok: false, error: '清单里没有分片，没什么可下的' };
   const media = { segments };
 
+  // 加密流：密钥在这里一次性取回，只放在内存里，任务结束就跟着作用域丢掉。
+  // 三件事刻意不做：不写盘、不进诊断 extras、不进下载历史（历史里只有 encrypted 布尔）。
+  const keys = Array.isArray(plan.keys)
+    ? plan.keys.map((key) => ({
+        method: key.method,
+        uri: key.uri,
+        iv: key.iv ? Buffer.from(String(key.iv), 'hex') : null,
+        isDrm: false,
+      }))
+    : [];
+  const keyBytes = new Map();
+  if (plan.encrypted === true) {
+    for (const key of mediaCrypto.planKeyFetches(keys)) {
+      const got = await fetchKeyThroughTab(ctx, key.uri);
+      if (!got.ok) return { ok: false, error: got.error };
+      const checked = mediaCrypto.checkKeyBytes(got.bytes);
+      if (!checked.ok) return { ok: false, error: `取解密密钥失败：${checked.reason}` };
+      keyBytes.set(key.uri, checked.key);
+    }
+    if (keyBytes.size === 0) {
+      return { ok: false, error: '这份清单标了 AES-128，但没有给出可用的密钥地址，下出来只会是乱码。' };
+    }
+  }
+
   const id = `media-${Date.now()}-${mediaTaskSeq += 1}`;
   const controller = new AbortController();
   const task = {
@@ -3063,6 +3212,8 @@ async function startMediaDownload(payload) {
     path: '',
     bytes: 0,
     total: media.segments.length,
+    // 下载历史里要能看出"这个文件是解密后存下来的"，所以把加密标记带上任务
+    encrypted: plan.encrypted === true,
     error: '',
     controller,
   };
@@ -3079,16 +3230,39 @@ async function startMediaDownload(payload) {
     try {
       const res = await ctx.session.fetch(
         segment.url,
-        mediaFetch.buildRequestInit({ referer: ctx.pageUrl, signal: controller.signal }),
+        mediaFetch.buildRequestInit({
+          referer: ctx.pageUrl,
+          signal: controller.signal,
+          // 同一文件按区间取的情况（HLS 的 BYTERANGE、DASH 的 SegmentBase）：
+          // 不带 Range 会让源站把整文件吐一遍，几十段叠加就是成倍的流量。
+          range: segment.range || segment.byteRange || null,
+        }),
       );
       if (!res.ok) {
         return { ok: false, reason: mediaFetch.describeFetchFailure({ status: res.status }), status: res.status };
       }
       const buffer = Buffer.from(await res.arrayBuffer());
-      if (buffer.length > mediaFetch.SEGMENT_MAX_BYTES) {
-        return { ok: false, reason: `这一段有 ${Math.round(buffer.length / 1024 / 1024)} MB，超过单段上限` };
+      // 有的源站/对象存储不理 Range，照样回 200 + 整个文件。这时不自己切，
+      // 每一段写进去的都是整文件，拼出来就是"三段重复"的坏文件——
+      // 所以只要我们要过区间、而对方回的是整份，就在本地切出那一段。
+      const range = segment.range || null;
+      const payload = range && res.status === 200 && buffer.length >= range.offset + range.length
+        ? buffer.subarray(range.offset, range.offset + range.length)
+        : buffer;
+      if (payload.length > mediaFetch.SEGMENT_MAX_BYTES) {
+        return { ok: false, reason: `这一段有 ${Math.round(payload.length / 1024 / 1024)} MB，超过单段上限` };
       }
-      return { ok: true, bytes: buffer, status: res.status };
+      // AES-128 在这一步解：拿到的密文按分片自己的 key 与 IV 还原成明文，
+      // 拼起来的才是能播的文件。没有 key 的分片原样返回（不装作解过）。
+      const decrypted = mediaCrypto.decryptSegment(payload, {
+        keys,
+        keyIndex: segment.keyIndex,
+        sequence: segment.sequence,
+        keyBytes,
+        ivFromSequence: hls.ivFromSequence,
+      });
+      if (!decrypted.ok) return { ok: false, reason: decrypted.reason };
+      return { ok: true, bytes: decrypted.bytes, status: res.status };
     } catch (err) {
       if (controller.signal.aborted) return { ok: false, reason: '已取消' };
       return { ok: false, reason: mediaFetch.describeFetchFailure({ message: err && err.message }) };

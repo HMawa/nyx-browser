@@ -34,14 +34,19 @@ const MAX_PARALLEL_SEGMENTS = 4;
  * 请求参数：必须带页面同款 Cookie 与 Referer。
  *
  * 只带 Accept 不带 Referer 时，很多站点的切片地址会 403——它们按 Referer 判盗链。
- * `credentials: 'include'` 让 session 自己的 Cookie 生效；不自己拼 Cookie 头，
+ * `credentials: 'include'` 让 session 自己的 Cookie 生效，不自己拼 Cookie 头，
  * 免得和内核的 cookie 存储打架。
+ *
+ * `range` 给"同一文件按字节区间取"的情况用（HLS 的 `#EXT-X-BYTERANGE`、
+ * DASH 的 SegmentBase）：带上 Range 头，源站才回 206 而不是把整个文件吐一遍。
  */
 function buildRequestInit(options) {
   const opts = options || {};
   const headers = { accept: opts.accept || '*/*' };
   if (opts.referer) headers.referer = opts.referer;
   if (opts.origin) headers.origin = opts.origin;
+  const range = normalizeByteRange(opts.range);
+  if (range) headers.range = `bytes=${range.offset}-${range.offset + range.length - 1}`;
   const init = {
     method: 'GET',
     credentials: 'include',
@@ -50,6 +55,62 @@ function buildRequestInit(options) {
   };
   if (opts.signal) init.signal = opts.signal;
   return init;
+}
+
+/**
+ * 把一个字节范围说清楚。三种写法都要认，因为三个来源各写各的：
+ *   - 清单原文 `"720@0"`（HLS `#EXT-X-BYTERANGE`，`长度@起点`）；
+ *   - 对象 `{ length, offset }`（dash.js 解析出来的样子）；
+ *   - HTTP 写法 `"0-719"`（少数清单直接抄的响应头）。
+ *
+ * 没有起点（`"720"`）时返回 `offset: null`，由调用方接着上一段末尾算——
+ * RFC 8216 规定这种写法就是"紧接上一段"。
+ *
+ * @param {string|object} raw
+ * @returns {{length:number, offset:number|null}|null}
+ */
+function normalizeByteRange(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'object') {
+    const length = Number(raw.length);
+    if (!Number.isFinite(length) || length <= 0) return null;
+    const offset = Number(raw.offset);
+    return { length, offset: Number.isFinite(offset) && offset >= 0 ? offset : null };
+  }
+  const text = String(raw).trim();
+  if (!text) return null;
+  if (text.includes('-')) {
+    const [startText, endText] = text.split('-');
+    const start = Number(startText);
+    const end = Number(endText);
+    if (Number.isFinite(start) && start >= 0 && Number.isFinite(end) && end >= start) {
+      return { length: end - start + 1, offset: start };
+    }
+    return null;
+  }
+  const [lengthText, offsetText] = text.split('@');
+  const length = Number(lengthText);
+  if (!Number.isFinite(length) || length <= 0) return null;
+  const offset = offsetText === undefined ? null : Number(offsetText);
+  return { length, offset: Number.isFinite(offset) && offset >= 0 ? offset : null };
+}
+
+/**
+ * 把范围定死成带起点的：没有起点就接上一段末尾（第一段接 0）。
+ * @param {string|object} raw
+ * @param {number} previousEnd 同一地址上一段的结束位置（不含）
+ */
+function resolveByteRange(raw, previousEnd) {
+  const range = normalizeByteRange(raw);
+  if (!range) return null;
+  if (range.offset !== null) return range;
+  const start = Number.isFinite(previousEnd) && previousEnd > 0 ? previousEnd : 0;
+  return { length: range.length, offset: start };
+}
+
+/** 失败原因里补一句"这是取密钥失败"，否则用户看不出卡在哪一步 */
+function describeKeyFailure(input) {
+  return `取解密密钥失败：${describeFetchFailure(input)}`;
 }
 
 /** 取数前的地址判定：和图片取数的口径一致，内网/本机/元数据一律不碰 */
@@ -144,4 +205,7 @@ module.exports = {
   describeManifestFailure,
   describeTaskLine,
   describeTaskEnd,
+  normalizeByteRange,
+  resolveByteRange,
+  describeKeyFailure,
 };

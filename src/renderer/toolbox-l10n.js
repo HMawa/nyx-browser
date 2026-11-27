@@ -264,7 +264,6 @@
     "这条流有 DRM 保护": "This stream is DRM-protected",
     "，不做破解，已停止。": "; cracking is out of scope, stopped.",
     " 段": " segments",
-    "AES-128 加密：1.21.0 还不会解密（P1 才做），现在下回来是密文": "AES-128 encrypted: 1.21.0 cannot decrypt yet (coming in P1); the file will be ciphertext",
     "清单解析完成": "Playlist parsed",
     "确认无误后点「开始下载」，会先问你存到哪里。": "When it looks right, click Start download; you will be asked where to save.",
     "先在上面点一条清单的「解析」，再开始下载。": "Parse a playlist above before starting the download.",
@@ -284,6 +283,8 @@
     "没能清空": "Could not clear",
     "这是多段清单，只解析了第一段": "Multi-period manifest; only the first period was parsed",
     "已清掉 {n} 条记录（文件还在原来的位置）": "Cleared {n} entries (the files are still where they were)",
+    "码率": "Bitrate",
+    "AES-128 加密，下载时解密（密钥只在内存里用一次）": "AES-128 encrypted; decrypted during download (the key is used in memory once)",
   };
 
   function normalizeLocale(locale) {
