@@ -511,8 +511,17 @@ const STEPS = [
   {
     label: '媒体取数与接线',
     script: 'verify-media-fetch.js',
-    items: '23 项',
+    items: '28 项',
     timeoutMs: 60000,
+  },
+  {
+    label: '媒体下载真机 e2e',
+    script: 'verify-media-e2e.js',
+    runner: 'electron',
+    items: '10 项',
+    // 单跑约 64 秒；全量回归里机器被前面的脚本压得很重，给足余量，
+    // 真挂死由脚本自己的 200 秒看门狗报「卡在哪个阶段」。
+    timeoutMs: 300000,
   },
 ];
 

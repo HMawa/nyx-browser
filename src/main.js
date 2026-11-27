@@ -15,6 +15,10 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+// 媒体下载器要的是 Promise 版 fs（它内部 await fs.mkdir / writeFile / readFile）。
+// 早先这里传的是回调版 fs，结果下载第一步就报「cb argument must be a function」——
+// 纯逻辑断言用的是内存文件系统，永远看不见这类接线错，靠真机 e2e 才抓出来。
+const fsp = require('node:fs/promises');
 const dns = require('node:dns');
 // 设置页要从"窗口"改成"标签"，标签加载本地页面必须给 file:// URL（loadFile 只有 BrowserWindow 有）
 const { pathToFileURL } = require('node:url');
@@ -70,6 +74,8 @@ const mediaCollector = require('./core/media-collector');
 // 媒体下载三层（1.21.0 P0）：清单解析、调度、落盘，加上取数规则，全部纯逻辑
 const hls = require('./core/hls');
 const mediaDownload = require('./core/media-download');
+// 进度百分比要现算：progress 对象里没有 percent 字段（名字避开下面的 mediaTasks 账本常量）
+const mediaTasksLib = require('./core/media-tasks');
 const mediaFetch = require('./core/media-fetch');
 const digestAssets = require('./core/digest-assets');
 const fullshot = require('./core/fullshot');
@@ -2742,6 +2748,13 @@ const MEDIA_DOWNLOAD_WAIT_MS = 60000;
 /* ---------------- HLS 媒体下载（1.21.0 P0 第四步） ---------------- */
 
 /**
+ * 验证旋钮：隔离 e2e 只能用本机 HTTP 源，而"只取公网地址"这条规则要拦回环。
+ * 只在跑探针时置真，界面启动永远不设——与 NYX_TAB_SLEEP_MS / NYX_FULLSHOT_PATH 同一性质。
+ * 即便置真也只放行 127.0.0.1 / localhost，内网与云元数据照旧拒绝。
+ */
+const MEDIA_ALLOW_LOOPBACK = process.env.NYX_MEDIA_ALLOW_LOOPBACK === '1';
+
+/**
  * 正在跑/刚跑完的任务表。键是任务 id，值是任务的账本。
  *
  * 为什么要留"刚跑完"的：界面在任务结束后还要读落点、错误原因与字节数，
@@ -2797,7 +2810,7 @@ function mediaTabContext() {
  */
 async function fetchTextThroughTab(ctx, url, options) {
   const opts = options || {};
-  const verdict = mediaFetch.checkTarget(url);
+  const verdict = mediaFetch.checkTarget(url, { allowLoopback: MEDIA_ALLOW_LOOPBACK });
   if (!verdict.ok) return { ok: false, error: verdict.error };
 
   const controller = new AbortController();
@@ -2856,12 +2869,16 @@ async function planMediaDownload(payload) {
   const first = await fetchTextThroughTab(ctx, url, { timeoutMs: mediaFetch.MANIFEST_TIMEOUT_MS });
   if (!first.ok) return first;
 
-  let media = hls.parseMedia(first.text, url);
-  let sourceUrl = url;
+  // 先判主清单：parseMedia 只按"有没有非注释行"算分片，
+  // 主清单里的两行码率地址也会被当成分片（isMedia 为真），
+  // 于是多码率清单会被误判成"直播 + 2 段"。所以这里先看 parseMaster 的结论。
+  const masterParsed = hls.parseMaster(first.text, url);
   let master = null;
+  let sourceUrl = url;
+  let media = null;
 
-  if (!media.isMedia && hls.parseMaster(first.text, url).isMaster) {
-    master = hls.parseMaster(first.text, url);
+  if (masterParsed.isMaster) {
+    master = masterParsed;
     const picked = hls.resolveVariant(master, { prefer: 'highest' });
     if (!picked || !picked.uri) {
       return { ok: false, error: '这份主清单里没有可用的码率' };
@@ -2870,6 +2887,8 @@ async function planMediaDownload(payload) {
     const second = await fetchTextThroughTab(ctx, sourceUrl, { timeoutMs: mediaFetch.MANIFEST_TIMEOUT_MS });
     if (!second.ok) return second;
     media = hls.parseMedia(second.text, sourceUrl);
+  } else {
+    media = hls.parseMedia(first.text, url);
   }
 
   if (!media.isMedia) {
@@ -2884,8 +2903,15 @@ async function planMediaDownload(payload) {
     plan,
     summary: hls.describePlan(media),
     segments: media.segments.length,
-    // 分片清单直接带回给 start 用：再请求一次既慢又可能拿到不同版本（清单会变）
-    segmentsData: media.segments,
+    // 分片清单直接带回给 start 用：再请求一次既慢又可能拿到不同版本（清单会变）。
+    // hls.js 里的字段叫 uri，下载层统一用 url，这里一次性对齐，别让两层各记一套名字。
+    segmentsData: media.segments.map((seg) => ({
+      url: seg.uri,
+      uri: seg.uri,
+      duration: seg.duration,
+      byteRange: seg.byteRange,
+      sequence: seg.sequence,
+    })),
     live: media.live === true,
     encrypted: media.encrypted === true,
     drm: media.drm === true,
@@ -2920,15 +2946,17 @@ async function startMediaDownload(payload) {
 
   const rawName = payload && payload.name ? String(payload.name) : '媒体';
   // 扩展名由这里决定：下载出来的是 MPEG-TS 字节流，不转码（P0 边界）
-  const suggested = mediaDownload.buildTarget(
-    app.getPath('downloads'),
-    /\.[a-z0-9]{2,5}$/i.test(rawName) ? rawName : `${rawName}.ts`,
-  );
-  const picked = dialog.showSaveDialogSync(dialogParent(), {
-    title: '把媒体存到哪里',
-    defaultPath: suggested,
-    filters: [{ name: 'MPEG-TS 视频', extensions: ['ts'] }],
-  });
+  const fileName = /\.[a-z0-9]{2,5}$/i.test(rawName) ? rawName : `${rawName}.ts`;
+  // 验证旋钮：自动验收没法点模态保存框，允许用环境变量指定落点目录。
+  // 与 NYX_FULLSHOT_PATH 同一性质——只在跑探针时设，界面永远走保存框。
+  const forcedDir = String(process.env.NYX_MEDIA_SAVE_DIR || '');
+  const picked = forcedDir
+    ? mediaDownload.buildTarget(forcedDir, fileName)
+    : dialog.showSaveDialogSync(dialogParent(), {
+        title: '把媒体存到哪里',
+        defaultPath: mediaDownload.buildTarget(app.getPath('downloads'), fileName),
+        filters: [{ name: 'MPEG-TS 视频', extensions: ['ts'] }],
+      });
   if (!picked) return { ok: false, error: '已取消：没有选择保存位置' };
 
   const segments = Array.isArray(plan.segmentsData) ? plan.segmentsData : [];
@@ -2952,10 +2980,12 @@ async function startMediaDownload(payload) {
   mediaTasks.set(id, task);
   pushMediaTaskEvent('start', task, { path: picked, total: task.total });
 
-  // 分段取数：走标签 session，带 Cookie/Referer，超时与大小都有上限
+  // 分段取数：走标签 session，带 Cookie/Referer，超时与大小都有上限。
+  // 契约是 downloadToFile 定的：返回 { ok, bytes } 而不是裸 Buffer——
+  // 早先这里直接 return buffer，下载层读到 res.ok 是 undefined，六段全被判「取不到这一段」。
   const fetchSegment = async (segment) => {
-    const verdict = mediaFetch.checkTarget(segment.url);
-    if (!verdict.ok) throw new Error(verdict.error);
+    const verdict = mediaFetch.checkTarget(segment.url, { allowLoopback: MEDIA_ALLOW_LOOPBACK });
+    if (!verdict.ok) return { ok: false, reason: verdict.error };
     const timeout = setTimeout(() => controller.abort(), mediaFetch.SEGMENT_TIMEOUT_MS);
     try {
       const res = await ctx.session.fetch(
@@ -2963,18 +2993,16 @@ async function startMediaDownload(payload) {
         mediaFetch.buildRequestInit({ referer: ctx.pageUrl, signal: controller.signal }),
       );
       if (!res.ok) {
-        const err = new Error(mediaFetch.describeFetchFailure({ status: res.status }));
-        err.status = res.status;
-        throw err;
+        return { ok: false, reason: mediaFetch.describeFetchFailure({ status: res.status }), status: res.status };
       }
       const buffer = Buffer.from(await res.arrayBuffer());
       if (buffer.length > mediaFetch.SEGMENT_MAX_BYTES) {
-        throw new Error(`这一段有 ${Math.round(buffer.length / 1024 / 1024)} MB，超过单段上限`);
+        return { ok: false, reason: `这一段有 ${Math.round(buffer.length / 1024 / 1024)} MB，超过单段上限` };
       }
-      return buffer;
+      return { ok: true, bytes: buffer, status: res.status };
     } catch (err) {
-      if (controller.signal.aborted) throw new Error('已取消');
-      throw err;
+      if (controller.signal.aborted) return { ok: false, reason: '已取消' };
+      return { ok: false, reason: mediaFetch.describeFetchFailure({ message: err && err.message }) };
     } finally {
       clearTimeout(timeout);
     }
@@ -2987,7 +3015,12 @@ async function startMediaDownload(payload) {
     onProgress: (progress) => {
       task.line = mediaFetch.describeTaskLine(progress);
       task.bytes = progress.bytes || 0;
-      pushMediaTaskEvent('progress', task, { done: progress.done || 0, percent: progress.percent || 0 });
+      // percent 不在 progress 对象里，要现算：早先读 progress.percent 永远是 0，
+      // 界面进度条一直空着，取消按钮也没法判断"跑到哪了"。
+      pushMediaTaskEvent('progress', task, {
+        done: progress.done || 0,
+        percent: mediaTasksLib.percentOf(progress),
+      });
     },
     shouldCancel: () => controller.signal.aborted,
   }).catch(() => {});
@@ -3008,7 +3041,7 @@ async function mediaTasksRun(task, options) {
       segments: opts.segments,
       fetchSegment: opts.fetchSegment,
       target: opts.target,
-      fsApi: fs,
+      fsApi: fsp,
       shouldCancel: opts.shouldCancel,
       onProgress: opts.onProgress,
       confirmLarge: async () => true, // 用户已经选了保存位置，超过 4 GB 也不再弹第二次

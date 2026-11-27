@@ -75,6 +75,17 @@ check('公网 https 切片放行', () => {
   assert.equal(mediaFetch.checkTarget('https://cdn.example.com:8443/a/b.ts?token=1').ok, true);
 });
 
+check('验证旋钮只放行回环，不放内网与云元数据', () => {
+  // 隔离 e2e 只能用本机 HTTP 源；旋钮必须窄到"只有 loopback"，否则就是 SSRF 后门
+  assert.equal(mediaFetch.checkTarget('http://127.0.0.1:8080/a.ts', { allowLoopback: true }).ok, true);
+  assert.equal(mediaFetch.checkTarget('http://localhost:3000/a.ts', { allowLoopback: true }).ok, true);
+  for (const url of ['http://192.168.1.5/a.ts', 'http://10.0.0.9/a.ts', 'http://169.254.169.254/latest/meta-data/']) {
+    assert.equal(mediaFetch.checkTarget(url, { allowLoopback: true }).ok, false, `${url} 不该被旋钮放行`);
+  }
+  // 不传选项时仍然一律拒绝（默认路径不能被旋钮改变）
+  assert.equal(mediaFetch.checkTarget('http://127.0.0.1:8080/a.ts').ok, false);
+});
+
 check('非 http(s) 协议拒绝', () => {
   assert.equal(mediaFetch.checkTarget('file:///C:/a.ts').ok, false);
   assert.equal(mediaFetch.checkTarget('javascript:alert(1)').ok, false);
@@ -230,6 +241,41 @@ check('隐私模式在界面上先说明，不让用户点到最后一刻才失�
   assert.ok(privateAt > -1, 'planMediaDownload 没有隐私判断');
   assert.ok(fetchAt > privateAt, '隐私判断必须在取数之前');
   assert.match(plan, /隐私模式下不下载媒体/);
+});
+
+// 下面三条是「接线契约」守卫：纯逻辑断言用的是内存桩，桩对不代表真机跑得通。
+// 2026-11-27 的真机 e2e 就是这样连抓三个：回调版 fs、uri/url 两套字段名、fetchSegment 返回值形状。
+check('主清单必须先于媒体清单判（否则多码率清单会被当成直播）', () => {
+  const plan = MAIN.slice(MAIN.indexOf('async function planMediaDownload'), MAIN.indexOf('async function startMediaDownload'));
+  const masterAt = plan.indexOf('hls.parseMaster(');
+  const mediaAt = plan.indexOf('hls.parseMedia(');
+  assert.ok(masterAt > -1, 'planMediaDownload 没有调用 parseMaster');
+  assert.ok(mediaAt > -1, 'planMediaDownload 没有调用 parseMedia');
+  assert.ok(masterAt < mediaAt, '顺序反了：parseMedia 会把主清单里的码率地址当成分片');
+});
+
+check('下载器喂的是 Promise 版 fs，且分片字段对齐成 url', () => {
+  assert.match(MAIN, /require\('node:fs\/promises'\)/, 'main.js 没有 require node:fs/promises');
+  const run = MAIN.slice(MAIN.indexOf('async function mediaTasksRun'), MAIN.indexOf('function cancelMediaTask'));
+  assert.match(run, /fsApi: fsp/, 'mediaTasksRun 必须传 Promise 版 fs（回调版会让第一步 mkdir 就报 cb argument）');
+  assert.doesNotMatch(run, /fsApi: fs,/, '别再把回调版 fs 传进去了');
+  const plan = MAIN.slice(MAIN.indexOf('async function planMediaDownload'), MAIN.indexOf('async function startMediaDownload'));
+  assert.match(plan, /url: seg\.uri/, 'hls 里的字段叫 uri，交给下载层要改成 url');
+});
+
+check('fetchSegment 返回 { ok, bytes }，异常也转成中文原因', () => {
+  const start = MAIN.slice(MAIN.indexOf('async function startMediaDownload'), MAIN.indexOf('async function mediaTasksRun'));
+  const block = start.slice(start.indexOf('const fetchSegment'), start.indexOf('mediaTasksRun(task,'));
+  assert.match(block, /return \{ ok: true, bytes: buffer/, 'fetchSegment 必须返回 { ok, bytes } 而不是裸 Buffer');
+  assert.doesNotMatch(block, /return buffer;/, '裸 Buffer 会被下载层读成 ok 为 undefined');
+  assert.match(block, /describeFetchFailure\(/, '失败原因要转成中文说法');
+  assert.match(block, /controller\.signal\.aborted/, '取消要单独判一次，别混进失败原因');
+});
+
+check('进度百分比是现算的（progress 对象里没有 percent 字段）', () => {
+  const start = MAIN.slice(MAIN.indexOf('async function startMediaDownload'), MAIN.indexOf('async function mediaTasksRun'));
+  assert.match(start, /percentOf\(progress\)/, '必须调 percentOf 现算');
+  assert.doesNotMatch(start, /percent:\s*progress\.percent/, 'progress.percent 不存在，读到永远是 0');
 });
 
 /* ---------------- 汇总 ---------------- */

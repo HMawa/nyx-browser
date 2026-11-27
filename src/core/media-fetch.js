@@ -53,9 +53,16 @@ function buildRequestInit(options) {
 }
 
 /** 取数前的地址判定：和图片取数的口径一致，内网/本机/元数据一律不碰 */
-function checkTarget(rawUrl) {
+function checkTarget(rawUrl, options) {
   const verdict = netSafety.classifyFetchTarget(rawUrl);
   if (verdict && verdict.ok) return { ok: true };
+  // 验证旋钮：隔离 e2e 只能用本机 HTTP 源（127.0.0.1），而"只取公网"这条规则
+  // 恰恰要拦回环。调用方显式传 allowLoopback 时**只**放行 loopback——
+  // 内网、链路本地、云元数据照旧拒绝，免得这个旋钮变成 SSRF 的后门。
+  // 生产路径永远不传它：主进程只在 NYX_MEDIA_ALLOW_LOOPBACK=1 时才置真。
+  if (options && options.allowLoopback === true && verdict && verdict.kind === 'loopback') {
+    return { ok: true, loopback: true };
+  }
   const host = (verdict && verdict.host) || '这个地址';
   const reason = (verdict && verdict.reason) || '地址不安全';
   // 不复用 describeBlockedFetch：那句尾巴写的是「本页只允许取公网图片」，用在切片上不对
