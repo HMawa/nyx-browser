@@ -3,14 +3,15 @@
 - 审计对象：`D:\Nyx-src`（Electron 桌面浏览器），`package.json` = 1.21.0，HEAD = `eba5695`，tag `v1.21.0`
 - 审计时点：2026-11-27（Asia/Shanghai）
 - 审计人：Nyx 开发线（自审），非第三方
-- 判定：**可继续内部使用；不建议对外宣称「安全浏览器」**。3 条 P1、6 条 P2、4 条 P3，无 P0（无「今天就能被远程打穿」的已知路径）。
+- 判定：**可继续内部使用；不建议对外宣称「安全浏览器」**。3 条 P1、6 条 P2、**5 条 P3**，无 P0（无「今天就能被远程打穿」的已知路径）。
+- 修订记录：2026-11-27 首版（`3ee095c`）→ 同日按独立复核意见修订，逐条处理见 §10；本版所有计数取自 `scripts/verify-all.js` 的 `items` 与脚本实测输出，不用记忆与旧文档。
 - 本报告全部结论只依赖两类证据：**仓库里的代码行**与**本机可复现的脚本输出**。凡属推断，一律标注「推断」，不混进「已证实」。
 
 ---
 
 ## 0. 一句话结论
 
-这不是一次「找漏洞」的审计，而是一次**把「我们以为自己有的控制」逐条对着代码核对**的审计。结果是：**控制基本都在，但有三处是结构性的、靠改代码改不掉的**——渲染进程沙箱态、IPC 没有权限分级、调试旋钮在正式包里仍然生效。剩下的问题集中在「证据面」：真机路径、真实站点、无障碍，都还只有人工记录。
+这不是一次「找漏洞」的审计，而是一次**把「我们以为自己有的控制」逐条对着代码核对**的审计。结果是：**控制基本都在，但有三处是结构性的——渲染进程沙箱态、IPC 没有权限分级、调试旋钮在正式包里仍然生效。这三处不是「改一行就好」的缺陷：前者要先把 preload 的 Node 用法拆出去（工作量 2–3 天，列在 1.23），后两者各自需要一次专门改造（半天 / 约 1 天），短期靠加断言只能收窄、不能消除。** 剩下的问题集中在「证据面」：真机路径、真实站点、无障碍，都还只有人工记录。
 
 ---
 
@@ -20,7 +21,7 @@
 
 | 动作 | 覆盖面 | 证据形态 |
 | --- | --- | --- |
-| 代码面清点 | `src/` 全部 136 个源文件、`scripts/` 103 个脚本 | 行数、导出面、调用点（脚本统计，见附录 A） |
+| 代码面清点 | `src/` 递归 **146 个文件**（其中 js+css+html **142 个**）、`scripts/` **97 个 js 脚本** | 行数、导出面、调用点（口径与命令见 §2.1 与附录 A） |
 | 信任边界核对 | 9 条边界（§3） | 每条给出实现位置与判定 |
 | 控制项核对 | 26 项（§4） | `file:line` + 脚本断言编号 |
 | 静态危险面扫描 | `eval` / `new Function` / `innerHTML` / `openExternal` / `sandbox:false` / `webSecurity:false` / `nodeIntegration` | 全仓正则计数，逐处看上下文 |
@@ -43,13 +44,16 @@
 
 ### 2.1 规模
 
-| 区域 | 文件数 | 行数 | 说明 |
+| 区域 | 文件数 | 行数 | 覆盖口径 |
 | --- | --- | --- | --- |
 | `src/main.js` | 1 | **14,248** | 主进程唯一入口，仍是最重的一块 |
-| `src/core/*.js` | **85** | 31,286 | 主进程模块（会话/代理/内核/工具箱/更新/扩展/媒体） |
-| `src/renderer/*` | 51 | 32,547 | 外壳与 11 个浮层/页面 |
-| `scripts/*` | 103 | 37,374 | 回归、发版、安装器、签名、夜间任务 |
-| `docs/*` | 125 | — | 发版记录、审查文档、台账（333 KB） |
+| `src/core/` | **85**（全是 `.js`） | 31,286 | 主进程模块（会话/代理/内核/工具箱/更新/扩展/媒体） |
+| `src/renderer/` | **51**（`.js` 26 + `.html` 13 + `.css` 12） | 32,547 | 外壳与各浮层/页面 |
+| `src/` 其余 | 9 | 19,326 | `preload*.js`、`api/`、`mcp/`、`locales/` 等 |
+| `scripts/` | **97**（全是 `.js`） | 36,901 | 回归、发版、安装器、签名、夜间任务 |
+| `docs/` | **118 个 `.md`**（目录内共 125 个文件） | — | 发版记录、审查文档、台账（333 KB） |
+
+口径：上表「文件数」= `Get-ChildItem -Recurse -File` 计数（`src` 全部扩展名共 **146** 个文件，除表内代码外还有 2 个 `.json` 与 2 张图）；「行数」= 该口径下逐文件 `\n` 计数之和，空文件计 1 行。四个分项相加 = 146，与总计自洽（附录 A 给出可复现命令）。
 
 ### 2.2 运行时依赖
 
@@ -97,13 +101,13 @@
 
 ---
 
-## 4. 控制项核对表（26 项）
+## 4. 控制项核对表（26 项 + 1 项补充，共 27 行）
 
 判定口径：**pass** = 有实现 + 有断言 + 有可复现证据；**partial** = 有实现，但证据只在人工记录或覆盖不全；**gap** = 只有文档承诺。
 
 | # | 控制 | 实现位置 | 证据 | 判定 |
 | --- | --- | --- | --- | --- |
-| C01 | 外壳不接受外部导航 | `src/core/shell-guard.js` `decideShellNavigation` | `verify-shell-guard.js` 11 项 | pass |
+| C01 | 外壳不接受外部导航 | `src/core/shell-guard.js` `decideShellNavigation` | `verify-shell-guard.js` **13 项** | pass |
 | C02 | `window.open` 全关 | 13 处 `setWindowOpenHandler` | 同上脚本 | pass |
 | C03 | IPC 发送方校验 | `src/core/ipc-guard.js` `decideIpcSender` | `verify-ipc-guard.js` 10 项 | pass |
 | C03b | 本地 API 只绑回环 | `src/main.js:14191` 硬编码 `host: '127.0.0.1'`；`src/api/http-api.js:32` 有 `LOOPBACK` 集合 | `verify-http-api-auth.js` 9 项 | pass（P1-3 的环境旋钮不影响监听地址） |
@@ -111,17 +115,17 @@
 | C05 | 渲染沙箱 | 4 处 `sandbox:false` 已登记在 `WINDOW_ROLES` | 同上（`SANDBOX_OFF_ALLOWED` 由表派生） | **partial**（P1-1） |
 | C06 | CSP 审计 | `security-switches.js` `auditCsp` / `parseCsp` | 同上 | pass |
 | C07 | 更新只走 https | `update-policy.js` `decideUpdateSource` | `verify-update-policy.js` 10 项 | pass |
-| C08 | 更新清单签名 | `update-signature.js` `verifyManifestSignature` | 发版脚本与 `verify-release-gate.js` | pass |
+| C08 | 更新清单签名 | `update-signature.js` `verifyManifestSignature` | `verify-update-signature.js` **17 项**、`verify-release-gate.js` 52 项 | pass |
 | C09 | 安装包 sha256 校验 | 更新器流式 sha256 + 半包守卫 | `verify-downloads.js` / `verify-release-gate.js` | pass |
 | C10 | 差分命中率闸门 | `DIFF_MIN_HIT_RATE = 0.2` | 实测 0.00% 时零 Range 请求 | pass |
 | C11 | 下载不静默、落点可见 | `src/core/downloads.js` + 下载中心 | `verify-downloads.js` 16 项（含静态守卫：必须 `showSaveDialogSync`） | pass |
 | C12 | 隐私模式不落盘 | `src/core/private-cache.js`（`safeStorage` 整条加密、24 小时、上限 20） | `verify-page-cache.js` 67 项 | pass |
-| C13 | 隐私模式强制代理 | `sessions.js` 的 `setLink` 对 `private+direct` 硬拒绝；`link-guard.js` 不降级 | `verify-link-guard.js` 12 项 | pass |
-| C14 | 指纹面统一 | `privacy-hardening.js`（UA-CH、Canvas 噪声、WebGL/WebGPU 白名单、字体、时区/语言对齐） | `verify-privacy-surface.js` 70 项 | pass |
+| C13 | 隐私模式强制代理 | `sessions.js` 的 `setLink` 对 `private+direct` 硬拒绝；`link-guard.js` 不降级 | `verify-link-guard.js` **14 项** | pass |
+| C14 | 指纹面统一 | `privacy-hardening.js`（UA-CH、Canvas 噪声、WebGL/WebGPU 白名单、字体、时区/语言对齐） | `verify-privacy-surface.js` **84 项** | pass |
 | C15 | 隐私自检（本地） | `privacy-check.js` 16 项四组；结果五档 | `verify-privacy-check.js` 29 项 | **partial**（P3-3） |
 | C16 | 脚本执行策略三档 | `script-policy.js` `resolveScriptPolicy` | `verify-script-policy.js` 18 项 | pass |
 | C17 | 站点设备权限 | `permissions.js` / `permission-store.js` | `verify-permissions.js` 22 项 | pass |
-| C18 | agent 站点三层授权 | `agent-sites.js`（屏蔽 → 白名单 → 未命中问一次 → 全局关） | `verify-agent-sites.js` 34 项 | pass |
+| C18 | agent 站点三层授权 | `agent-sites.js`（屏蔽 → 白名单 → 未命中问一次 → 全局关） | `verify-agent-sites.js` **36 项** | pass |
 | C19 | agent 动作留痕 + 急停 | `agent-audit.js`（1000 条环 + jsonl）、`agent-shortcut.js` | `verify-agent-audit.js` 17 项、`verify-agent-stop.js` 12 项 | pass |
 | C20 | 外部接入模式审计缺口明示 | `agent-mode.js` + 外壳常驻「审计不完整」 | `verify-agent-mode.js` 16 项 | pass |
 | C21 | 页面取数防 SSRF | `net-safety.js`（字面量 + DNS、元数据段、`100.64/10`、`*.local`） | `verify-media-fetch.js` 34 项 | pass |
@@ -131,20 +135,24 @@
 | C25 | 安装器真机路径 | `test-installer-e2e.js` 56/57 项 | 需管理员，**不在** `npm run verify` | **partial**（P2-3） |
 | C26 | 无障碍 | 对比度实算、`:focus-visible`、`prefers-reduced-motion`、`role=alert` | `verify-themes.js` 7 项 | **partial**（P2-5） |
 
-小计：pass 21、partial 6、gap 0（共 27 行，C03b 是这次审计新增的一行）。
+小计：**pass 23、partial 4、gap 0**（共 27 行；C03b 是这次审计新增的一行；partial 分别是 C05 沙箱、C15 隐私自检、C25 安装器真机、C26 无障碍）。
 
 ---
 
 ## 5. 发现清单
 
-### P1（结构性，靠改代码改不掉，只能逐步收窄）
+### P1（结构性：需要架构改造或分阶段收窄，不是「改一行」）
 
 #### P1-1 渲染进程沙箱未开，且这是「preload 需要 Node 能力」换来的
 
-- 现象：`sandbox: false` 在代码里出现 4 处——`src/main.js:4464`（安全自检探针窗口）、`src/main.js:4597`（录屏检测探针）、`src/main.js:5693`（首装引导窗口）、`src/core/tabs.js:589`（应用页，即起始页/设置页）。
-- 证据：4 处全部登记在 `src/core/security-switches.js` 的 `WINDOW_ROLES`，`SANDBOX_OFF_ALLOWED` 由该表 `filter(sandbox === false)` 派生；`verify-security-switches.js` 19 项会对着真窗口读 `webPreferences` 比对，未声明就红。
-- 影响：这 4 个渲染进程里跑着 Node 能力。**外壳与设置页暴露给网页内容的机会很小（它们是本地页面、不加载外部内容）**，但一旦有 XSS 或有扩展注入进应用页，沙箱不构成第二道防线。
-- 建议：把 preload 的 Node 用法继续往主进程下沉（偏好读写、剪贴板、对话框已经是 IPC 了，剩下的逐项清）；目标 1.23 时应用页改 `sandbox: true`。**不要为了「看起来安全」把 `sandbox:true` 直接点上**——那会让 preload 的 `require` 立刻抛错，是假修。
+- 现象：`sandbox: false` 在代码里出现 4 处，每一处都对应一个**已在 `WINDOW_ROLES` 登记的窗口角色**（4 个代码点 = 4 个角色，不是 5 个、也不是 12 个）：
+  1. `src/main.js:4464` → **注入演示窗口**（`runSecurityProbe()` 的 `prefs`，`registerSecurityWindow('probe', …)`；注释写着「与外壳保持一致：演示的结论必须适用于真实外壳」）；
+  2. `src/main.js:4597` → **主窗口外壳**（`createMainWindow()` 的 `shellPrefs`，`registerSecurityWindow('shell', …)`）；
+  3. `src/main.js:5693` → **首装引导**（`openOnboardingWindow()` 的 `prefs`，`registerSecurityWindow('onboarding', …)`）；
+  4. `src/core/tabs.js:589` → **应用页**（起始页/设置页，`appPreferences` + `preload: APP_PRELOAD`；注释：「preload.js 里用到 Node 侧能力，sandbox 必须关」）。
+- 证据：4 处全部登记在 `src/core/security-switches.js` 的 `WINDOW_ROLES`，`SANDBOX_OFF_ALLOWED` 由该表 `filter(expect.sandbox === false)` 派生；`verify-security-switches.js` 19 项会对着真窗口读 `webPreferences` 比对，未声明就红。该文件里另有 6 次 `sandbox` 出现在字符串/表项（`PREFS_DEFAULTS`、`why` 说明等），不是第 5、第 6 个窗口点——按代码核过。
+- 影响：这 4 个渲染进程里跑着 Node 能力。**应用页与引导页不加载外部内容**，但**外壳本身也在名单里**——外壳的 preload 需要 Node 能力（偏好、对话框、剪贴板都走 IPC，但仍需 `require`），所以「外壳没有沙箱」是当前架构的直接后果，不是疏忽。一旦有 XSS 或扩展注入进这些渲染进程，沙箱不构成第二道防线。
+- 建议：把 preload 的 Node 用法继续往主进程下沉（偏好读写、剪贴板、对话框已经是 IPC 了，剩下的逐项清）；**分两步收窄**——1.23 先把应用页与引导页改 `sandbox: true`（它们不加载外部内容、要沉的能力最少），外壳留到最后（它的 preload 需要最多 Node 能力）。**不要为了「看起来安全」把 `sandbox:true` 直接点上**——那会让 preload 的 `require` 立刻抛错，是假修。
 - 状态：已登记、有断言，未修。
 
 #### P1-2 261 个 IPC 通道没有权限分级
@@ -202,7 +210,7 @@
 
 #### P2-6 文档治理成本已经很高
 
-- 证据：`docs/` 125 个文件；`docs/实测修复台账.md` 333 KB；审查文档命名混用（`审查-*`、`Nyx-*发版记录`、`计划-*`）。
+- 证据：`docs/` **118 个 `.md`**（目录内共 125 个文件）；`docs/实测修复台账.md` 333 KB；审查文档命名混用（`审查-*`、`Nyx-*发版记录`、`计划-*`）。
 - 影响：接手者要先读 300+ KB 才敢动一行；数字口径靠人肉同步（已用脚本数数缓解，但 CHANGELOG 里的历史数字仍是「当时口径」）。
 - 建议：台账按版本切片（每版一个文件 + 一个索引），`AGENTS.md` 只留当前口径。
 - 状态：未做。
@@ -215,6 +223,7 @@
 | P3-2 | 全量回归耗时 545–801 秒随负载波动，门禁无时间上限 | 加时间上限会制造假红；项数与通过数才是判据 |
 | P3-3 | 隐私自检是「页面内观察」，看不到 C++ 层（GPU/字体栈） | 本地自检的边界，已在 UI 文案写明；要更进一步得自建探针站 + 服务端比对 |
 | P3-4 | 字幕不做时间轴重排（`X-TIMESTAMP-MAP` 直接丢弃） | 简单场景够用；带偏移的流会错位，已在边界里写清 |
+| P3-5 | 门禁包装器会把「Electron 的 stderr」当成失败：`Manifest version 2 is deprecated` 这类日志让 `2>&1 \| Tee-Object` 的后台任务 `exit code 1`，而脚本自身是 70/70 全绿 | 判定口径应看脚本结论行，不看包装器的退出码。本次审计起的复跑已改为 `cmd /c "node scripts\verify-all.js > 日志 2>&1"`，`exit=0` 与结论行一致 |
 
 ---
 
@@ -246,9 +255,9 @@
 
 | 红线 | 落点 | 证据 | 判定 |
 | --- | --- | --- | --- |
-| 7.1 不做内置 AI/生成式 | 全仓无生成式 SDK；`page-digest.js` 是抽取式（切句 + 滑窗关键词） | `verify-page-digest.js` 26 项含「不许出现 `fetch(` 与生成式 API 地址」的守卫 | pass |
+| 7.1 不做内置 AI/生成式 | 全仓无生成式 SDK；`page-digest.js` 是抽取式（切句 + 滑窗关键词） | `verify-page-digest.js` 34 项含「不许出现 `fetch(` 与生成式 API 地址」的守卫 | pass |
 | 7.2 隐私模式不落盘 | `private-cache.js` 整条 `safeStorage` 加密、24 小时、上限 20；密钥不可用一律不存 | `verify-page-cache.js` 67 项 | pass |
-| 7.3 隐私模式必须经代理 | `sessions.js` 对 `private+direct` 硬拒绝；`link-guard.js` 代理失败只提示不降级 | `verify-link-guard.js` 12 项 | pass |
+| 7.3 隐私模式必须经代理 | `sessions.js` 对 `private+direct` 硬拒绝；`link-guard.js` 代理失败只提示不降级 | `verify-link-guard.js` **14 项** | pass |
 | 7.4 用户本地数据不上传 | 下载历史、媒体、字幕、摘要全部本地文件；无统计 SDK | 依赖清单 + 出站点枚举（P1-3 是反向风险） | pass |
 | 7.5 不做 DRM 破解 | `hls.js` / `dash.js` 见到 DRM 一律拒绝并给中文原因 | `verify-media-hls` 16 / `verify-dash` 33 | pass |
 | 7.6 「没有遥测」 | 依赖里无统计 SDK；出站请求点可枚举（更新检查、代理、用户点按的取数） | —— | **不可证明**（只能证明「没有已知的遥测代码」） |
@@ -275,6 +284,8 @@
 
 ## 9. 修复路线
 
+> 工作量的单位是「一个人连续做」的量级估计，不是承诺。**P1-1 属于架构改造**（先把应用页 preload 的 Node 用法逐项下沉，再翻 `sandbox:true`）；P1-2 与 P1-3 各需要一次专门改造。按复核意见，顺序是 P1-3（半天，先把「能在正式包里改行为」这条收掉）→ P1-2（约 1 天）→ P1-1（排 1.23）。
+
 | 顺序 | 项 | 工作量 | 判据 |
 | --- | --- | --- | --- |
 | 1 | **P1-3** 调试旋钮只在非打包或 `NYX_VERIFY=1` 时生效 | 半天 | 回归脚本已设 `NYX_VERIFY=1`，改完应零红；新增 3 项断言 |
@@ -287,33 +298,83 @@
 
 ---
 
+## 10. 独立复核处理（2026-11-27）
+
+复核件：`temp\audit\reports\2026-11-27-PC-1.21.0-大审计报告复核.md`（206 行）。结论是「技术发现基本成立、无新 P0，但报告不能按原样作为放行或对外审计证据」。五条必改逐条处理如下。
+
+| # | 复核意见 | 处理 | 结果 |
+| --- | --- | --- | --- |
+| 1 | 控制表计数过期（link-guard 12→14、privacy-surface 70→84、agent-sites 34→36） | 全部按 `verify-all.js` 的 `items` 重取，并复核同类数字：另改 C01 11→**13**、7.1 26→**34**、C08 补 `verify-update-signature.js` **17 项** | 已改；**`verify-all.js` 的 `items` 本来就是对的**（14/84/36），错在报告抄了过期的 `AGENTS.md` §6 与记忆，所以不需要动门禁代码 |
+| 2 | 文件数自相矛盾（写 136，分项却是 1+85+51=137）且不可复现 | §2.1 重写：146 全文件 / 142 代码文件 / core 85 / renderer 51 / main 1 / 其余 9，四个分项相加 = 146；补口径与命令（附录 A1–A4） | 已改；`scripts` 由 103 修正为 **97**、`docs` 由 125 修正为 **118 个 md**（目录内共 125 个文件） |
+| 3 | 附录 A 用 `node -e "..."` 省略号，不可复核 | 附录 A 换成 8 组可直接粘贴执行的命令（A1–A8），每组标出它支撑报告里的哪个数字 | 已改 |
+| 4 | 附录 B 日志缺失（`temp\v-audit.log` 已不存在），耗时 725s 与复核 640s 不一致 | 重跑并入库原始日志 `docs/审计证据/2026-11-27-全量回归.log`（221,779 字节），附录 B 给出结论行原文与四个真实耗时的关系（613/586/640/725 都是实测，波动即 P3-2） | 已改 |
+| 5 | 「靠改代码改不掉」是修辞 | §0 与 §5 标题改成「需要架构改造或分阶段收窄」，并写清 P1-1/2/3 各自的工作量与顺序；§9 加「量级估计，不是承诺」 | 已改 |
+
+**对复核本身的一处更正（按代码，不按印象）**：复核认为 P1-1 的 4 个代码点身份是「书签管理浮层、更多菜单浮层、首装引导、应用页」。按 `src/main.js` 上下文逐处核对，**`4464` 是注入演示窗口（`runSecurityProbe` / role `probe`）、`4597` 是主窗口外壳（`createMainWindow` / role `shell`）**，`5693` 是首装引导、`tabs.js:589` 是应用页——后两处与复核一致。浮层窗口（书签管理、更多菜单）确实存在，但它们不在 `sandbox:false` 名单里。这也改变结论的措辞：**外壳本身没有沙箱**，不是「只有几个边缘浮层没有」。
+
+**新增一条 P3-5**（复核提出、首版报告漏记）：门禁包装器把 Electron 的 stderr 当成失败——`Manifest version 2 is deprecated` 会让 `2>&1 | Tee-Object` 的后台任务 `exit code 1`，而脚本自身 70/70 全绿。本次复跑改用 `cmd /c "node … > 日志 2>&1"`，退出码与结论行一致。
+
+**遗留的文档缺陷（本次未改，建议单独一次提交）**：`AGENTS.md` §6 那个长脚本清单里仍有 4 处过期数字（`verify-privacy-surface` 70、`verify-agent-sites` 34、`verify-shell-guard` 11、`verify-page-digest` 26），而 `verify-all.js` 的 `items` 已经是 84/36/13/34。这次报告的错数正是从这里抄来的——**清单是 1.17.10 时期写的，应以 `items` 为准**，建议把那段历史清单整段替换成「以 `verify-all.js` 的 `items` 为唯一口径」。
+
 ## 附录 A：本次取证用的命令
 
+全部在 `D:\Nyx-src` 下执行（PowerShell 5.1 / Node 24）。每条都直接可跑，不省略参数。
+
 ```powershell
-# 代码面与接口面计数（脚本统计，非人工抄写）
-node -e "...读 src 全树、数 ipcMain.handle / sandbox:false / eval( / new Function( ..."
+# A1 文件数与扩展名分布（§2.1「146 个文件」）
+Get-ChildItem src -Recurse -File |
+  Group-Object Extension |
+  Sort-Object Count -Descending |
+  ForEach-Object { '{0}={1}' -f $_.Name, $_.Count }
+(Get-ChildItem src -Recurse -File).Count
 
-# 回归步数与项数
-node -e "读取 scripts/verify-all.js 的 items 标签并求和"
+# A2 代码文件数（js + css + html = 142）
+(Get-ChildItem src -Recurse -File -Include *.js, *.css, *.html).Count
 
-# 产物体积与安装版本
-Get-ChildItem dist -Filter Nyx-Setup*.exe | Measure-Object Length -Sum
+# A3 各区域文件数
+(Get-ChildItem src\core -File -Filter *.js).Count
+(Get-ChildItem src\renderer -Recurse -File -Include *.js, *.css, *.html).Count
+(Get-ChildItem scripts -Recurse -File -Filter *.js).Count
+(Get-ChildItem docs -Recurse -File -Filter *.md).Count
+
+# A4 行数（逐文件 \n 计数；“core” = 85 个 .js 之和 = 31,286）
+node -e "const fs=require('fs'),p=require('path');const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>{const f=p.join(d,e.name);return e.isDirectory()?walk(f):[f]});const L=f=>fs.readFileSync(f,'utf8').split('\n').length;const core=walk('src/core').filter(f=>f.endsWith('.js'));const rend=walk('src/renderer').filter(f=>/\.(js|css|html)$/.test(f));console.log('main',L('src/main.js'));console.log('core',core.length,core.reduce((n,f)=>n+L(f),0));console.log('renderer',rend.length,rend.reduce((n,f)=>n+L(f),0));"
+
+# A5 回归步数与项数（70 步 / 1602 项；“项数与标签一致”这条判据就靠它）
+node -e "const fs=require('fs');const s=fs.readFileSync('scripts/verify-all.js','utf8');const n=[...s.matchAll(/items:\s*'(\d+)\s*项/g)].map(m=>+m[1]);const st=[...s.matchAll(/script:\s*'([^']+)'/g)].length;console.log('steps',st,'items',n.reduce((a,b)=>a+b,0));"
+
+# A6 危险面定点取证（§2.4）。注意正则要转义，且总数要再按文件拆开看。
+$js = (Get-ChildItem src -Recurse -File -Include *.js).FullName
+(Select-String -Path $js -Pattern 'new Function\(').Count          # 2
+(Select-String -Path $js -Pattern 'innerHTML\s*=').Count            # 5
+(Select-String -Path $js -Pattern 'sandbox:\s*false').Count         # 11：含注释与 security-switches 的登记表
+(Select-String -Path $js -Pattern '(?<![A-Za-z.])eval\(').Count     # 0
+
+# A6b sandbox:false 的“真实代码点”只认整行赋值（4 处：probe / shell / onboarding / 应用页）
+Select-String -Path src\main.js, src\core\tabs.js -Pattern '^\s*sandbox:\s*false,\s*$' |
+  ForEach-Object { $_.Filename + ':' + $_.LineNumber }
+
+# A7 产物体积、签名、安装版本（§8）
+Get-Item dist\Nyx-Setup-1.21.0.exe | ForEach-Object { $_.Length; (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+Get-AuthenticodeSignature dist\Nyx-Setup-1.21.0.exe | Format-List Status, SignerCertificate
 (Get-Item "$env:LOCALAPPDATA\Programs\Nyx\Nyx.exe").VersionInfo.FileVersion
 
-# 危险面定点取证
-grep -n "sandbox:\s*false|new Function\(|innerHTML\s*=|openExternal\(" src -r
+# A8 全量回归（§6 / 附录 B；用 cmd 包一层是为了拿真实退出码，见 P3-5）
+cmd /c "node scripts\verify-all.js > temp\v-audit2.log 2>&1"; $LASTEXITCODE
 ```
 
 ## 附录 B：本时点回归结果
 
-`node scripts\verify-all.js` 在 HEAD `eba5695` 上重跑（日志 `temp\v-audit.log`），结论行原文：
+`cmd /c "node scripts\verify-all.js > temp\v-audit2.log 2>&1"` 在 HEAD `3ee095c` 上重跑，**退出码 0**，结论行原文：
 
 ```
-[回归] 共 70 个脚本：70 通过 / 0 失败 / 0 跳过，耗时 725s
+[回归] 共 70 个脚本：70 通过 / 0 失败 / 0 跳过，耗时 586s
 [回归] 结论：全部通过（跳过项需先构建解包产物）。
 ```
 
-与 §6.1 的 70 脚本 / 1602 项一致。**同一天较早一次同样全绿是 613 秒**，这 112 秒的差就是 P3-2 说的负载波动：耗时不是版本特征，项数与通过数才是。
+- 原始日志已入库：`docs/审计证据/2026-11-27-全量回归.log`（221,779 字节，UTF-8，含每个脚本的逐项输出与耗时）。
+- 同一天三次全绿分别是 **613s / 640s / 586s**，首版报告里那句 725s 也是同一天早些时候的实测——四个数都真实，差的就是 P3-2 说的负载波动。**耗时不是版本特征，项数与通过数才是。**
+- 70 个脚本 / **1602 项** 与 §6.1 一致；项数取自 `verify-all.js` 的 `items`（附录 A5），不是人工抄写。
 
 ## 附录 C：模块清单（`src/core`，85 个）
 
