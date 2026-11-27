@@ -140,6 +140,107 @@ function rangeBlock(i) {
 const RANGE_BLOCKS_DATA = Array.from({ length: RANGE_BLOCKS }, (_, i) => rangeBlock(i));
 const RANGE_FILE = Buffer.concat(RANGE_BLOCKS_DATA);
 
+/* ---------------- 1.21 P2：单文件索引（SegmentBase + SIDX） ---------------- */
+
+const SB_SEGMENTS = 2;
+const SB_TIMESCALE = 1000;
+
+function sbInitPayload() {
+  const body = Buffer.alloc(256);
+  body.write('MOOV|sidx-init|', 0, 'ascii');
+  for (let i = 16; i < body.length; i += 1) body[i] = (i * 29) % 256;
+  return body;
+}
+
+function sbMediaPayload(index) {
+  const size = 600 + index * 91;
+  const body = Buffer.alloc(size);
+  body.write(`SBS${index}|`, 0, 'ascii');
+  for (let i = 8; i < size; i += 1) body[i] = (index * 71 + i) % 256;
+  return body;
+}
+
+/** 真的按 ISO/IEC 14496-12 拼一个 sidx 盒（v0），条数与时长都写进去 */
+function buildSidxBox(entries, options = {}) {
+  const timescale = options.timescale || SB_TIMESCALE;
+  const firstOffset = options.firstOffset || 0;
+  const size = 8 + 4 + 4 + 4 + 4 + 4 + 2 + entries.length * 12;
+  const buffer = Buffer.alloc(size, 0);
+  buffer.writeUInt32BE(size, 0);
+  buffer.write('sidx', 4, 'latin1');
+  buffer.writeUInt8(0, 8); // version 0
+  let cursor = 12;
+  buffer.writeUInt32BE(1, cursor); // reference_ID
+  cursor += 4;
+  buffer.writeUInt32BE(timescale, cursor);
+  cursor += 4;
+  buffer.writeUInt32BE(0, cursor); // earliest_presentation_time
+  buffer.writeUInt32BE(firstOffset, cursor + 4);
+  cursor += 8;
+  buffer.writeUInt16BE(entries.length, cursor);
+  cursor += 2;
+  for (const entry of entries) {
+    buffer.writeUInt32BE(entry.size, cursor); // reference_type = 0
+    buffer.writeUInt32BE(entry.duration || 4000, cursor + 4);
+    buffer.writeUInt32BE(0, cursor + 8); // SAP
+    cursor += 12;
+  }
+  return buffer;
+}
+
+const SB_INIT = sbInitPayload();
+const SB_MEDIA = Array.from({ length: SB_SEGMENTS }, (_, i) => sbMediaPayload(i));
+const SB_SIDX = buildSidxBox(SB_MEDIA.map((bytes) => ({ size: bytes.length, duration: 4000 })));
+// 文件布局：init | sidx | seg0 | seg1 —— sidx 的 first_offset 是 0，所以两段正好接在盒尾
+const SB_FILE = Buffer.concat([SB_INIT, SB_SIDX, ...SB_MEDIA]);
+const SB_EXPECTED = Buffer.concat([SB_INIT, ...SB_MEDIA]);
+const SB_INDEX_RANGE = { start: SB_INIT.length, end: SB_INIT.length + SB_SIDX.length - 1 };
+
+function segmentBaseManifest() {
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT8S">',
+    '  <Period>',
+    '    <AdaptationSet mimeType="video/mp4">',
+    '      <Representation id="sb" bandwidth="1500000" width="1280" height="720" codecs="avc1.640028">',
+    '        <BaseURL>single/movie.mp4</BaseURL>',
+    `        <SegmentBase indexRange="${SB_INDEX_RANGE.start}-${SB_INDEX_RANGE.end}">`,
+    `          <Initialization range="0-${SB_INIT.length - 1}"/>`,
+    '        </SegmentBase>',
+    '      </Representation>',
+    '    </AdaptationSet>',
+    '  </Period>',
+    '</MPD>',
+    '',
+  ].join('\n');
+}
+
+/* ---------------- 1.21 P2：副字幕轨（EXT-X-MEDIA SUBTITLES） ---------------- */
+
+const SUB_TRACK_NAME = '中文';
+
+function subtitleManifest() {
+  return [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="${SUB_TRACK_NAME}",LANGUAGE="zh",DEFAULT=YES,FORCED=NO,URI="/subs/zh.m3u8"`,
+    '#EXT-X-STREAM-INF:BANDWIDTH=760000,RESOLUTION=640x360,SUBTITLES="subs"',
+    // 用绝对路径：这份清单在 /subs/ 下面，写相对路径会解析成 /subs/low/index.m3u8（源里没有）
+    '/low/index.m3u8',
+    '',
+  ].join('\n');
+}
+
+const SUBTITLE_TEXTS = [
+  ['WEBVTT', '', '1', '00:00:00.000 --> 00:00:04.000', '第一段字幕', ''].join('\n'),
+  ['WEBVTT', 'X-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0', '', '1', '00:00:04.000 --> 00:00:08.000', '第二段字幕', ''].join('\n'),
+];
+
+function subtitleManifestForTrack() {
+  return ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:0',
+    '#EXTINF:4.000,', 'zh-0.vtt', '#EXTINF:4.000,', 'zh-1.vtt', '#EXT-X-ENDLIST', ''].join('\n');
+}
+
 function dashManifest() {
   // 两档码率，界面上应挑最高那档；SegmentTemplate + Number 占位符
   return [
@@ -160,6 +261,27 @@ function dashManifest() {
 
 const requestLog = [];
 let webServer = null;
+
+/* ---------------- 1.21 P2：防盗链（真校验 Referer 才给字节） ---------------- */
+
+const GUARD_SEGMENTS = 2;
+
+function guardPayload(index) {
+  const size = 300 + index * 50;
+  const body = Buffer.alloc(size);
+  body.write(`GRD${index}|`, 0, 'ascii');
+  for (let i = 8; i < size; i += 1) body[i] = (index * 53 + i) % 256;
+  return body;
+}
+
+const GUARD_DATA = Array.from({ length: GUARD_SEGMENTS }, (_, i) => guardPayload(i));
+const GUARD_EXPECTED = Buffer.concat(GUARD_DATA);
+
+/** kind: ok = 只认 /page.html 这个 Referer；bad = 只认 /other.html（永远不会有） */
+function guardManifest(kind) {
+  const urls = GUARD_DATA.map((_, i) => `/guard/${kind}-seg-${i}.ts`);
+  return playlist(urls);
+}
 
 function playlist(urls) {
   const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:0'];
@@ -292,6 +414,71 @@ function startWebServer() {
         // 故意忽略 Range：有没有真按区间取，看 requestLog 里的 range 头就够了，
         // 这里回整文件还能顺带证明"就算源站不理 Range，拼出来的东西也必须是对的"。
         send('video/mp2t', RANGE_FILE);
+        return;
+      }
+      // 单文件索引（SegmentBase + SIDX）：这次源站**真的**按 Range 回 206，
+      // 与上面 /range/all.ts 的"不理 Range"正好相反——两种情况都要能拼对。
+      if (clean === '/sb/manifest.mpd') {
+        send('application/dash+xml', segmentBaseManifest());
+        return;
+      }
+      if (clean === '/sb/single/movie.mp4') {
+        const header = String(req.headers.range || '');
+        const match = /^bytes=(\d+)-(\d*)$/.exec(header);
+        if (!match) {
+          send('video/mp4', SB_FILE);
+          return;
+        }
+        const start = Number(match[1]);
+        const end = match[2] === '' ? SB_FILE.length - 1 : Number(match[2]);
+        const slice = SB_FILE.subarray(start, end + 1);
+        res.writeHead(206, {
+          'Content-Type': 'video/mp4',
+          'Content-Length': slice.length,
+          'Content-Range': `bytes ${start}-${start + slice.length - 1}/${SB_FILE.length}`,
+          'Cache-Control': 'no-store',
+        });
+        res.end(slice);
+        return;
+      }
+      // 副字幕：master 里带 EXT-X-MEDIA，字幕自己是另一个清单 + 两个 vtt 分片
+      if (clean === '/subs/manifest.m3u8') {
+        send('application/vnd.apple.mpegurl', subtitleManifest());
+        return;
+      }
+      if (clean === '/subs/zh.m3u8') {
+        send('application/vnd.apple.mpegurl', subtitleManifestForTrack());
+        return;
+      }
+      const subSeg = clean.match(/^\/subs\/zh-(\d)\.vtt$/);
+      if (subSeg) {
+        const index = Number(subSeg[1]);
+        if (index >= 0 && index < SUBTITLE_TEXTS.length) {
+          send('text/vtt; charset=utf-8', SUBTITLE_TEXTS[index]);
+          return;
+        }
+      }
+      // 防盗链：只有带着正确 Referer 的请求才给字节，否则 403（真站点最常见的挡法）
+      if (clean === '/guard/manifest.m3u8') {
+        send('application/vnd.apple.mpegurl', guardManifest('ok'));
+        return;
+      }
+      if (clean === '/guard/bad.m3u8') {
+        send('application/vnd.apple.mpegurl', guardManifest('bad'));
+        return;
+      }
+      const guarded = clean.match(/^\/guard\/(ok|bad)-seg-(\d)\.ts$/);
+      if (guarded) {
+        const referer = String(req.headers.referer || '');
+        const wantPage = guarded[1] === 'ok';
+        const allowed = wantPage ? referer.includes('/page.html') : referer.includes('/other.html');
+        if (!allowed) {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end('forbidden');
+          return;
+        }
+        const index = Number(guarded[2]);
+        send('video/mp2t', GUARD_DATA[index]);
         return;
       }
       res.writeHead(404, { 'Content-Type': 'text/plain' });
@@ -707,7 +894,102 @@ async function main() {
       }),
     );
 
+    // 单文件索引（SegmentBase + SIDX）：清单只给一个文件，分片表在文件里，
+    // 所以"计划阶段"必须先去取那一小段索引，再按 Range 一段段取。
+    setPhase('SegmentBase 清单');
+    const sbUrl = `http://127.0.0.1:${WEB_PORT}/sb/manifest.mpd`;
+    const sbPlan = await shell.eval(`window.nyx.mediaPlan({ url: ${JSON.stringify(sbUrl)} })`);
+    const sbRanges = sbPlan && Array.isArray(sbPlan.segmentsData)
+      ? sbPlan.segmentsData.map((seg) => (seg.byteRange ? `${seg.byteRange.offset}+${seg.byteRange.length}` : '-'))
+      : [];
+    check(
+      '18. 单文件索引：取回文件里的 sidx，展开两段且带上初始化段（区间由索引算，不靠猜）',
+      !!sbPlan && sbPlan.ok === true && sbPlan.segments === SB_SEGMENTS && sbPlan.initIncluded === true
+        && sbRanges.length === SB_SEGMENTS + 1
+        && sbRanges[0] === `0+${SB_INIT.length}`,
+      JSON.stringify({ segments: sbPlan && sbPlan.segments, initIncluded: sbPlan && sbPlan.initIncluded, ranges: sbRanges, summary: sbPlan && sbPlan.summary }),
+    );
+
+    setPhase('SegmentBase 下载');
+    const sbStart = await shell.eval(`window.nyx.mediaStart({ url: ${JSON.stringify(sbUrl)}, name: 'e2e-sidx' })`);
+    const sbDone = sbStart && sbStart.ok ? await waitTaskEnd(shell, sbStart.id, 60000) : null;
+    const sbTarget = path.join(saveDir, 'e2e-sidx.mp4');
+    const sbActual = fs.existsSync(sbTarget) ? fs.readFileSync(sbTarget) : Buffer.alloc(0);
+    const sbRequests = requestLog.filter((item) => item.url === '/sb/single/movie.mp4').map((item) => item.range);
+    check(
+      '19. 单文件索引下回来 = 初始化段 + 两段，逐字节一致；索引段也是真按 Range 取的',
+      !!sbDone && sbDone.state === 'done' && sbActual.equals(SB_EXPECTED)
+        && sbRequests.some((value) => value === `bytes=${SB_INDEX_RANGE.start}-${SB_INDEX_RANGE.end}`),
+      JSON.stringify({
+        state: sbDone && sbDone.state,
+        bytes: sbActual.length,
+        expect: SB_EXPECTED.length,
+        actual: sha256(sbActual).slice(0, 16),
+        ranges: sbRequests,
+      }),
+    );
+
+    // 副字幕：master 里 EXT-X-MEDIA 指向另一个清单，两段 vtt 要拼成一份（只留一个 WEBVTT 头）
+    setPhase('副字幕');
+    const subMasterUrl = `http://127.0.0.1:${WEB_PORT}/subs/manifest.m3u8`;
+    const subPlan = await shell.eval(`window.nyx.mediaPlan({ url: ${JSON.stringify(subMasterUrl)} })`);
+    check(
+      '20. 主清单里认出副字幕轨（名字 / 语言 / 清单地址 / 是否默认）',
+      !!subPlan && subPlan.ok === true && Array.isArray(subPlan.subtitles) && subPlan.subtitles.length === 1
+        && subPlan.subtitles[0].name === SUB_TRACK_NAME
+        && subPlan.subtitles[0].isDefault === true
+        && String(subPlan.subtitles[0].uri).endsWith('/subs/zh.m3u8'),
+      JSON.stringify({ subtitles: subPlan && subPlan.subtitles }),
+    );
+
+    const subSaved = await shell.eval(`window.nyx.mediaSubtitle({ url: ${JSON.stringify(`http://127.0.0.1:${WEB_PORT}/subs/zh.m3u8`)}, name: 'e2e-sub' })`);
+    const subTarget = path.join(saveDir, 'e2e-sub.vtt');
+    const subActual = fs.existsSync(subTarget) ? fs.readFileSync(subTarget, 'utf8') : '';
+    const vttHeads = (subActual.match(/WEBVTT/g) || []).length;
+    check(
+      '21. 字幕另存：两段拼成一份 .vtt，只留一个 WEBVTT 头，两行字幕都在',
+      !!subSaved && subSaved.ok === true && subSaved.segments === 2
+        && vttHeads === 1 && subActual.includes('第一段字幕') && subActual.includes('第二段字幕')
+        && !subActual.includes('X-TIMESTAMP-MAP'),
+      JSON.stringify({ ok: subSaved && subSaved.ok, segments: subSaved && subSaved.segments, heads: vttHeads, bytes: subActual.length, path: subSaved && subSaved.path }),
+    );
+
     }
+
+    // 防盗链：真站点校验 Referer，我们的取数层必须带上当前页面地址才拿得到字节；
+    // 反过来，挡死的时候必须给出能看懂的中文原因，而不是静默失败。
+    setPhase('防盗链放行');
+    const guardUrl = `http://127.0.0.1:${WEB_PORT}/guard/manifest.m3u8`;
+    const guardStart = await shell.eval(`window.nyx.mediaStart({ url: ${JSON.stringify(guardUrl)}, name: 'e2e-guard' })`);
+    const guardDone = guardStart && guardStart.ok ? await waitTaskEnd(shell, guardStart.id, 60000) : null;
+    const guardTarget = path.join(saveDir, 'e2e-guard.ts');
+    const guardActual = fs.existsSync(guardTarget) ? fs.readFileSync(guardTarget) : Buffer.alloc(0);
+    const guardReqs = requestLog.filter((item) => /^\/guard\/ok-seg-\d\.ts$/.test(item.url));
+    check(
+      '22. 防盗链站点：只认页面 Referer，带上了才给字节，下回来逐字节一致',
+      !!guardDone && guardDone.state === 'done' && guardActual.equals(GUARD_EXPECTED)
+        && guardReqs.length === GUARD_SEGMENTS
+        && guardReqs.every((item) => item.referer.includes('/page.html')),
+      JSON.stringify({
+        state: guardDone && guardDone.state,
+        bytes: guardActual.length,
+        expect: GUARD_EXPECTED.length,
+        actual: sha256(guardActual).slice(0, 16),
+        referer: guardReqs[0] && guardReqs[0].referer,
+      }),
+    );
+
+    setPhase('防盗链拦下');
+    const blockedUrl = `http://127.0.0.1:${WEB_PORT}/guard/bad.m3u8`;
+    const blockedStart = await shell.eval(`window.nyx.mediaStart({ url: ${JSON.stringify(blockedUrl)}, name: 'e2e-blocked' })`);
+    const blockedDone = blockedStart && blockedStart.ok ? await waitTaskEnd(shell, blockedStart.id, 60000) : null;
+    const blockedLine = String((blockedDone && blockedDone.line) || '');
+    check(
+      '23. 被防盗链挡住时说清是 403 与防盗链，不是一句「失败了」',
+      !!blockedDone && blockedDone.state === 'failed' && blockedLine.includes('403')
+        && blockedLine.includes('防盗链'),
+      JSON.stringify({ state: blockedDone && blockedDone.state, line: blockedLine }),
+    );
 
     setPhase('收尾');
   } finally {

@@ -622,6 +622,7 @@ contextBridge.exposeInMainWorld('nyx', {
   mediaCancel: (payload) => ipcRenderer.invoke('nyx:media:cancel', payload || {}),
   mediaReveal: (payload) => ipcRenderer.invoke('nyx:media:reveal', payload || {}),
   mediaList: () => ipcRenderer.invoke('nyx:media:list'),
+  mediaSubtitle: (payload) => ipcRenderer.invoke('nyx:media:subtitle', payload || {}),
   mediaHistory: () => ipcRenderer.invoke('nyx:media:history'),
   mediaHistoryClear: () => ipcRenderer.invoke('nyx:media:history-clear'),
   onMediaProgress: (handler) => {

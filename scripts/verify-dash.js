@@ -342,7 +342,7 @@ test('4 SegmentList：Initialization sourceURL 与逐个 SegmentURL 都补全', 
   return '3 段 / init + SegmentURL';
 });
 
-test('5 SegmentBase：标 segmentBase、不给分片，计划改成"整文件一次取完"', () => {
+test('5 SegmentBase + indexRange：标 segmentBase、记下索引区间，计划改成"先取索引再按区间取"', () => {
   const parsed = dash.parseMpd(SEGMENT_BASE_MPD, BASE);
   const first = parsed.representations[0];
   assert.strictEqual(first.segmentBase, true);
@@ -351,15 +351,32 @@ test('5 SegmentBase：标 segmentBase、不给分片，计划改成"整文件一
   // 单文件索引必须留下"文件在哪"，否则只能拒绝、说不出取哪个地址
   assert.strictEqual(typeof first.baseUrl, 'string');
   assert.match(first.baseUrl, /^https:\/\//);
+  // 索引区间与初始化段区间都要留下来：一个决定去哪取索引，一个决定补不补 moov
+  assert.deepStrictEqual(first.indexRange, { start: 0, end: 999 });
+  assert.deepStrictEqual(first.init.range, { start: 0, end: 499 });
+  const plan = dash.planDashDownload(first);
+  assert.strictEqual(plan.ok, true);
+  assert.strictEqual(plan.needsIndex, true);
+  assert.strictEqual(plan.wholeFile, undefined);
+  assert.deepStrictEqual(plan.indexRange, { start: 0, end: 999 });
+  assert.match(plan.notice, /先取文件里的索引/);
+  // 摘要要能看出"按区间取"而不是"整文件"
+  assert.match(dash.describePlan(parsed, first), /单文件索引（按区间取）/);
+  return `${plan.indexUrl} ${plan.indexRange.start}-${plan.indexRange.end}`;
+});
+
+test('5b SegmentBase 没有 indexRange：退回整文件一次取完并说清 64 MB 上限', () => {
+  const bare = wrapMpd(repBlock('id="bare" bandwidth="900000"', '<BaseURL>single/bare.mp4</BaseURL><SegmentBase/>'), {});
+  const parsed = dash.parseMpd(bare, BASE);
+  const first = parsed.representations[0];
+  assert.strictEqual(first.segmentBase, true);
+  assert.strictEqual(first.indexRange, null);
   const plan = dash.planDashDownload(first);
   assert.strictEqual(plan.ok, true);
   assert.strictEqual(plan.wholeFile, true);
   assert.strictEqual(plan.segments.length, 1);
-  assert.strictEqual(plan.segments[0].url, first.baseUrl);
-  assert.match(plan.notice, /单文件/);
+  assert.match(plan.notice, /没有给出索引区间/);
   assert.match(plan.notice, /64 MB/);
-  // 摘要不能说"0 段"：那会让人以为没东西可下
-  assert.match(dash.describePlan(parsed, first), /单文件（整文件下载）/);
   return plan.notice;
 });
 
@@ -649,7 +666,10 @@ test('28b 初始化段排在第一位（缺 moov 拼出来的 fMP4 播放器打�
   const initAt = body.indexOf("role: 'init'");
   const mediaAt = body.indexOf("role: 'media'");
   assert.ok(initAt > -1 && mediaAt > initAt, '初始化段必须先于媒体段推进数组');
-  assert.match(MAIN, /initIncluded:/);
+  assert.match(MAIN, /initIncluded[,:]/);
+  // 单文件索引（有 indexRange）那条路：初始化段要按它自己的区间取，不能整文件拉一遍
+  assert.match(MAIN, /plan\.init\.range/);
+  assert.match(MAIN, /sidx\.parseSidx\(/);
   return 'init 在前';
 });
 

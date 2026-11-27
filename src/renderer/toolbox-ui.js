@@ -53,6 +53,7 @@ const TB = (key, vars) =>
     tbMediaPlanSummary: document.getElementById('tb-media-plan-summary'),
     tbMediaVariant: document.getElementById('tb-media-variant'),
     tbMediaVariantLabel: document.getElementById('tb-media-variant-label'),
+    tbMediaSubtitles: document.getElementById('tb-media-subtitles'),
     tbMediaStart: document.getElementById('tb-media-start'),
     tbMediaCancel: document.getElementById('tb-media-cancel'),
     tbMediaReveal: document.getElementById('tb-media-reveal'),
@@ -839,9 +840,60 @@ const TB = (key, vars) =>
       // 拿到的到底是解密后的文件、还是整个文件一次取完。
       if (res.encrypted) bits.push(TB('AES-128 加密，下载时解密（密钥只在内存里用一次）'));
       if (res.wholeFile && res.notice) bits.push(res.notice);
+      if (res.notice && !res.wholeFile) bits.push(res.notice);
       els.tbMediaPlanSummary.textContent = bits.join('｜') || TB('清单解析完成');
     }
+    renderMediaSubtitles(Array.isArray(res.subtitles) ? res.subtitles : []);
     setMediaMeta(TB('确认无误后点「开始下载」，会先问你存到哪里。'));
+  }
+
+  /**
+   * 副字幕轨：只列"有独立清单地址"的轨道。点一下就把整份字幕拼成 .vtt 另存，
+   * 不走下载队列——字幕比视频小得多，没必要占一个任务位。
+   */
+  function renderMediaSubtitles(list) {
+    const box = els.tbMediaSubtitles;
+    if (!box) return;
+    box.replaceChildren();
+    if (!list.length) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const label = document.createElement('span');
+    label.className = 'tb-meta';
+    label.textContent = `${TB('字幕')}：${list.length}`;
+    box.appendChild(label);
+    list.forEach((track) => {
+      const button = document.createElement('button');
+      button.className = 'tb-btn';
+      const name = track.name || track.language || TB('字幕');
+      button.textContent = `${TB('另存')} ${name}`;
+      button.title = TB('把这条字幕拼成一个 .vtt 文件存下来');
+      button.addEventListener('click', () => saveSubtitleTrack(track));
+      box.appendChild(button);
+    });
+  }
+
+  async function saveSubtitleTrack(track) {
+    if (!track || !track.uri) return;
+    setMediaMeta(`${TB('正在取字幕…')}`);
+    let res;
+    try {
+      res = await nyx.mediaSubtitle({ url: track.uri, name: track.name || track.language || TB('字幕') });
+    } catch (err) {
+      setMediaMeta(`${TB('字幕没存成：')}${err && err.message ? err.message : TB('主进程没有响应')}`, 'err');
+      return;
+    }
+    if (!res || res.ok !== true) {
+      if (res && res.cancelled) {
+        setMediaMeta(TB('你取消了保存字幕。'));
+        return;
+      }
+      setMediaMeta(`${TB('字幕没存成：')}${(res && res.error) || TB('没有拿到原因')}`, 'err');
+      return;
+    }
+    setMediaMeta(`${TB('字幕已保存')}：${res.path}（${res.segments}${TB(' 段')}）`);
   }
 
   async function startMediaFromPlan() {

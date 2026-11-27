@@ -74,6 +74,7 @@ const mediaCollector = require('./core/media-collector');
 // 媒体下载三层（1.21.0 P0）：清单解析、调度、落盘，加上取数规则，全部纯逻辑
 const hls = require('./core/hls');
 const dash = require('./core/dash');
+const sidx = require('./core/sidx');
 const mediaDownload = require('./core/media-download');
 // 进度百分比要现算：progress 对象里没有 percent 字段（名字避开下面的 mediaTasks 账本常量）
 const mediaTasksLib = require('./core/media-tasks');
@@ -2851,6 +2852,62 @@ async function fetchTextThroughTab(ctx, url, options) {
 }
 
 /**
+ * 取一段字节（不是文本）：DASH 单文件索引要用它把文件里的 `sidx` 拿回来。
+ *
+ * 与 `fetchTextThroughTab` 的差别只有两点：可以带 `Range`（`indexRange="0-2047"`），
+ * 以及回的是 Buffer 而不是 utf8 文本——`sidx` 是二进制盒，按文本读会把字节改坏。
+ *
+ * @param {object} ctx mediaTabContext() 的结果
+ * @param {string} url 文件地址
+ * @param {{range?:{start:number,end:number}, maxBytes?:number, timeoutMs?:number, accept?:string}} [options]
+ * @returns {{ok:true, bytes:Buffer}|{ok:false, error:string}}
+ */
+async function fetchBytesThroughTab(ctx, url, options) {
+  const opts = options || {};
+  const verdict = mediaFetch.checkTarget(url, { allowLoopback: MEDIA_ALLOW_LOOPBACK });
+  if (!verdict.ok) return { ok: false, error: verdict.error };
+
+  const init = mediaFetch.buildRequestInit({
+    referer: opts.referer || ctx.pageUrl || '',
+    accept: opts.accept || '*/*',
+  });
+  const range = opts.range || null;
+  if (range && Number.isFinite(range.start)) {
+    // `end` 缺省（-1）表示"从起点到文件末尾"，这时 Range 写成开区间，
+    // 由服务端决定回多少字节，我们不自己编一个长度。
+    init.headers.range = range.end >= 0
+      ? `bytes=${range.start}-${range.end}`
+      : `bytes=${range.start}-`;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs || mediaFetch.MANIFEST_TIMEOUT_MS);
+  init.signal = controller.signal;
+  try {
+    const res = await ctx.session.fetch(url, init);
+    if (!res.ok) {
+      return { ok: false, error: mediaFetch.describeFetchFailure({ status: res.status }) };
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const limit = opts.maxBytes || mediaFetch.MANIFEST_MAX_BYTES;
+    if (buffer.length > limit) {
+      return { ok: false, error: `这一段比预期大很多（${Math.round(buffer.length / 1024)} KB），不像索引区间` };
+    }
+    return { ok: true, bytes: buffer, status: res.status };
+  } catch (err) {
+    return {
+      ok: false,
+      error: mediaFetch.describeFetchFailure({
+        timeout: controller.signal.aborted,
+        message: err && err.message ? err.message : '',
+      }),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * 取一把解密密钥。
  *
  * 密钥和清单走同一条路（`session.fetch`），因为很多站点的 key 地址也按 Referer / Cookie
@@ -2929,7 +2986,7 @@ async function planMediaDownload(payload) {
   // 先看是不是 DASH：`parseMpd` 的 isDash 只看文本里有没有 <MPD>，
   // 所以 m3u8 文本会原样落到下面的 HLS 分支，不会被误抢。
   const dashParsed = dash.parseMpd(first.text, url);
-  if (dashParsed.isDash) return planDashDownloadThroughTab(dashParsed, url);
+  if (dashParsed.isDash) return planDashDownloadThroughTab(dashParsed, url, ctx);
 
   // 先判主清单：parseMedia 只按"有没有非注释行"算分片，
   // 主清单里的两行码率地址也会被当成分片（isMedia 为真），
@@ -3040,6 +3097,8 @@ async function planMediaDownload(payload) {
     variants: master ? master.variants.length : 0,
     variantIndex: variantList.length ? variantList.find((item) => item.picked).index : -1,
     variantList,
+    // 副字幕轨：只有 master 清单里写了独立清单地址的才列得出来（见 hls.listSubtitles）
+    subtitles: master ? hls.listSubtitles(master) : [],
   };
   diagnostics.info('MEDIA_PLAN', `解析媒体清单：${body.segments} 段${plan.ok ? '' : `（不可下载：${plan.reason}）`}`, {
     segments: body.segments,
@@ -3083,11 +3142,13 @@ function buildDashPieces(rep, segments, options) {
  * DASH 分支：形状与 HLS 那条完全一致，界面不用为两种清单写两套。
  *
  * 三处必须分开说清（都直接决定用户能不能下）：
- *   - `SegmentBase`：清单指向一个整文件靠索引取范围，P0 没做，直接说"下不了"；
+ *   - `SegmentBase`：清单只给一个整文件，分片表在文件里的 `sidx` 里。有 `indexRange`
+ *     就先取索引、按 Range 分段（这一步要发一次请求，所以整个函数是 async 的）；
+ *     没有 `indexRange` 才会退化成"整文件一次取完"；
  *   - `<ContentProtection>`：一律按 DRM 拒绝，不做任何破解；
  *   - 多 Period：只解析第一个 Period，界面上要看出这是"只下了第一段"。
  */
-function planDashDownloadThroughTab(parsed, url) {
+async function planDashDownloadThroughTab(parsed, url, ctx) {
   if (!parsed.ok) return { ok: false, error: parsed.reason || '这份 DASH 清单没能解析。' };
 
   const rep = dash.pickRepresentation(parsed, { prefer: 'highest' });
@@ -3101,22 +3162,77 @@ function planDashDownloadThroughTab(parsed, url) {
     drmReason: parsed.drmReason,
   });
 
+  let pieces = [];
+  let segmentCount = plan.ok && Array.isArray(plan.segments) ? plan.segments.length : 0;
+  let initIncluded = false;
+  let summary = dash.describePlan(parsed, rep);
+  let notice = plan.ok ? String(plan.notice || '') : '';
+
+  // 单文件索引：先去文件里取那一小段 sidx，才知道每一段从哪开始、多长。
+  if (plan.ok && plan.needsIndex === true) {
+    if (!ctx) return { ok: false, error: '当前没有可用标签，取不到这份清单的索引' };
+    const fetched = await fetchBytesThroughTab(ctx, plan.indexUrl, {
+      range: plan.indexRange,
+      maxBytes: Math.max(mediaFetch.MANIFEST_MAX_BYTES, 65536),
+    });
+    if (!fetched.ok) return { ok: false, error: `取索引失败：${fetched.error}` };
+
+    const parsedIndex = sidx.parseSidx(fetched.bytes, { baseOffset: plan.indexRange.start });
+    if (!parsedIndex.ok) return { ok: false, error: `索引解析失败：${parsedIndex.reason}` };
+
+    // 初始化段（moov）通常单独给一段区间；给了就必须带上，否则拼出来的文件播不了。
+    if (plan.init && plan.init.url && plan.init.range) {
+      pieces.push({
+        url: plan.init.url,
+        uri: plan.init.url,
+        duration: 0,
+        role: 'init',
+        byteRange: {
+          length: plan.init.range.end - plan.init.range.start + 1,
+          offset: plan.init.range.start,
+        },
+      });
+      initIncluded = true;
+    } else if (plan.init && plan.init.url) {
+      // 没给区间时不能整文件去取（那会把整个片子拉一遍），但也不能装作没事：
+      // 说清"少一段"，用户至少知道下出来的文件可能打不开。
+      notice = '初始化段没有给出字节区间，这一版取不到它；拼出来的文件可能放不出来。';
+    }
+
+    for (let i = 0; i < parsedIndex.segments.length; i += 1) {
+      const item = parsedIndex.segments[i];
+      pieces.push({
+        url: plan.indexUrl,
+        uri: plan.indexUrl,
+        duration: Math.round((item.duration / parsedIndex.timescale) * 1000) / 1000,
+        role: 'media',
+        sequence: i,
+        byteRange: { length: item.size, offset: item.offset },
+      });
+    }
+    segmentCount = parsedIndex.segments.length;
+    summary = `${summary}（索引里 ${segmentCount} 段，按字节区间取）`;
+  } else if (plan.ok) {
+    // 与 HLS 同样的对齐：dash.js 用 url/index，下载层统一读 url 与 sequence。
+    // fMP4 还多一个初始化段（moov）：不带上它，拼出来的文件播放器认不出，
+    // 所以把它放在第 0 位——合并顺序就是数组顺序，不需要额外的序号字段。
+    pieces = buildDashPieces(rep, plan.segments, { skipInit: plan.wholeFile === true });
+    initIncluded = plan.wholeFile !== true && Boolean(rep.init && rep.init.url);
+  }
+
   const body = {
     ok: true,
     kind: 'dash',
     url,
     sourceUrl: url,
     plan,
-    summary: dash.describePlan(parsed, rep),
-    segments: plan.ok && Array.isArray(plan.segments) ? plan.segments.length : 0,
-    // 与 HLS 同样的对齐：dash.js 用 url/index，下载层统一读 url 与 sequence。
-    // fMP4 还多一个初始化段（moov）：不带上它，拼出来的文件播放器认不出，
-    // 所以把它放在第 0 位——合并顺序就是数组顺序，不需要额外的序号字段。
-    segmentsData: plan.ok ? buildDashPieces(rep, plan.segments, { skipInit: plan.wholeFile === true }) : [],
-    initIncluded: plan.ok && plan.wholeFile !== true && Boolean(rep.init && rep.init.url),
-    // 单文件索引：整个文件一次取完，界面上要说清"没有分段"，并提供 plan.notice 的说法
+    summary,
+    segments: segmentCount,
+    segmentsData: plan.ok ? pieces : [],
+    initIncluded,
+    // 单文件索引：整个文件一次取完，界面上要说清"没有分段"
     wholeFile: plan.ok && plan.wholeFile === true,
-    notice: plan.ok ? String(plan.notice || '') : '',
+    notice,
     live: parsed.live === true,
     // DASH 的加密只走 ContentProtection，那种情况上面已经按 DRM 拒了，
     // 所以这里不写 true —— 说"加密了但能下"会让用户以为拿到的是明文。
@@ -3133,6 +3249,7 @@ function planDashDownloadThroughTab(parsed, url) {
     drm: body.drm,
     live: body.live,
     multiPeriod: body.multiPeriod,
+    needsIndex: plan.needsIndex === true,
   });
   return body;
 }
@@ -3423,7 +3540,91 @@ function revealMediaTask(payload) {
   return { ok: true };
 }
 
-/** 任务列表：给界面回读"刚才那一条到底成没成" */
+/**
+ * 另存副字幕轨（1.21 P2）。
+ *
+ * 字幕清单和视频清单是同一种东西（`#EXTINF` + 分片地址），只是分片是 WebVTT 小文件。
+ * 拼的时候要处理一件事：**每一段 vtt 都带自己的 `WEBVTT` 头和 `X-TIMESTAMP-MAP`**，
+ * 直接首尾相接会让播放器只认第一段——所以第一段原样保留，后面的把头部切掉。
+ *
+ * 三条边界：隐私模式不落盘、落点由用户选、失败必须说原因（不静默）。
+ */
+async function saveMediaSubtitle(payload) {
+  const url = payload && payload.url ? String(payload.url) : '';
+  if (!url) return { ok: false, error: '没有给字幕地址' };
+  if (sessions.getMode() === 'private') {
+    return {
+      ok: false,
+      error: '隐私模式下不下载字幕：这个模式不落盘。要存的话请切回普通模式，再点一次「另存字幕」。',
+    };
+  }
+  const ctx = mediaTabContext();
+  if (!ctx) return { ok: false, error: '当前没有可用标签' };
+
+  const playlist = await fetchTextThroughTab(ctx, url, {
+    accept: 'application/vnd.apple.mpegurl,text/vtt,*/*',
+    timeoutMs: mediaFetch.MANIFEST_TIMEOUT_MS,
+  });
+  if (!playlist.ok) return { ok: false, error: playlist.error };
+
+  const parsed = hls.parseMedia(playlist.text, url);
+  if (!parsed.segments.length) {
+    return { ok: false, error: '这份字幕清单里没有分片，取不到字幕内容。' };
+  }
+  if (parsed.segments.length > 5000) {
+    return { ok: false, error: `字幕分了 ${parsed.segments.length} 段，太多了，先不下。` };
+  }
+
+  const name = String((payload && payload.name) || '字幕').replace(/[\\/:*?"<>|]/g, ' ').trim() || '字幕';
+  const fileName = /\.vtt$/i.test(name) ? name : `${name}.vtt`;
+  // 验证旋钮：自动验收点不到保存框，与 NYX_MEDIA_SAVE_DIR（视频落点）同一性质
+  const forcedDir = String(process.env.NYX_MEDIA_SAVE_DIR || '');
+  const picked = forcedDir
+    ? mediaDownload.buildTarget(forcedDir, fileName)
+    : dialog.showSaveDialogSync(dialogParent(), {
+      title: '把字幕存到哪里',
+      defaultPath: path.join(app.getPath('downloads'), fileName),
+      filters: [{ name: 'WebVTT 字幕', extensions: ['vtt'] }],
+    });
+  if (!picked) return { ok: false, cancelled: true, error: '你取消了保存' };
+
+  const chunks = [];
+  let totalBytes = 0;
+  for (const segment of parsed.segments) {
+    // 字幕分片很可能是同一条相对路径的 WebVTT，不需要 Range
+    const got = await fetchBytesThroughTab(ctx, segment.url || segment.uri, {
+      accept: 'text/vtt,*/*',
+      maxBytes: 8 * 1024 * 1024,
+    });
+    if (!got.ok) return { ok: false, error: `第 ${chunks.length + 1} 段字幕没取到：${got.error}` };
+    totalBytes += got.bytes.length;
+    if (totalBytes > 16 * 1024 * 1024) {
+      return { ok: false, error: '字幕总大小超过 16 MB，看着不像字幕，先不下。' };
+    }
+    chunks.push(got.bytes.toString('utf8'));
+  }
+
+  // 第一段保留头部，后面的去掉 `WEBVTT` 与 `X-TIMESTAMP-MAP`，否则播放器只认第一段
+  const joined = chunks
+    .map((text, index) => {
+      if (index === 0) return text;
+      return text.replace(/^\uFEFF?WEBVTT[^\n]*\n(?:X-TIMESTAMP-MAP[^\n]*\n)*\n?/i, '');
+    })
+    .join('\n');
+
+  try {
+    fs.writeFileSync(picked, joined, 'utf8');
+  } catch (err) {
+    diagnostics.error('MEDIA_SUBTITLE_SAVE_FAILED', '字幕没能存到磁盘', { message: err.message });
+    return { ok: false, error: `字幕没能保存：${err.message}` };
+  }
+  diagnostics.info('MEDIA_SUBTITLE_SAVED', `字幕已保存：${parsed.segments.length} 段 / ${joined.length} 字符`);
+  return { ok: true, path: picked, segments: parsed.segments.length, bytes: Buffer.byteLength(joined, 'utf8') };
+}
+
+/**
+ * 任务列表：给界面回读"刚才那一条到底成没成"
+ */
 function listMediaTasks() {
   const rows = [...mediaTasks.values()].map((t) => ({
     id: t.id,
@@ -11389,6 +11590,7 @@ function registerToolboxIpc() {
   ipcMain.handle('nyx:media:cancel', (_event, payload) => cancelMediaTask(payload));
   ipcMain.handle('nyx:media:reveal', (_event, payload) => revealMediaTask(payload));
   ipcMain.handle('nyx:media:list', () => listMediaTasks());
+  ipcMain.handle('nyx:media:subtitle', (_event, payload) => saveMediaSubtitle(payload));
   ipcMain.handle('nyx:media:history', () => mediaHistory.historyPayload(readMediaHistory()));
   ipcMain.handle('nyx:media:history-clear', () => {
     const cleared = mediaHistory.clearHistory(readMediaHistory());

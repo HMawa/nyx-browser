@@ -285,6 +285,13 @@
     "已清掉 {n} 条记录（文件还在原来的位置）": "Cleared {n} entries (the files are still where they were)",
     "码率": "Bitrate",
     "AES-128 加密，下载时解密（密钥只在内存里用一次）": "AES-128 encrypted; decrypted during download (the key is used in memory once)",
+    "字幕": "Subtitles",
+    "另存": "Save as",
+    "把这条字幕拼成一个 .vtt 文件存下来": "Join this subtitle track into one .vtt file",
+    "正在取字幕…": "Fetching subtitles…",
+    "字幕没存成：": "Could not save the subtitles: ",
+    "你取消了保存字幕。": "You cancelled saving the subtitles.",
+    "字幕已保存": "Subtitles saved",
   };
 
   function normalizeLocale(locale) {

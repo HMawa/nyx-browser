@@ -146,6 +146,9 @@ function parseMaster(text, baseUrl) {
         language: attrs.LANGUAGE || '',
         uri,
         default: (attrs.DEFAULT || '').toUpperCase() === 'YES',
+        // FORCED 表示"即使播放器能显示字幕也必须显示"（一般是硬字幕的替代），
+        // 和 DEFAULT 是两件事：一个是"默认选中"，一个是"不许关掉"。
+        forced: (attrs.FORCED || '').toUpperCase() === 'YES',
       });
       continue;
     }
@@ -186,6 +189,28 @@ function sortVariants(variants) {
       return diff !== 0 ? diff : a.index - b.index;
     })
     .map((entry) => entry.item);
+}
+
+/**
+ * 列副字幕轨（`#EXT-X-MEDIA:TYPE=SUBTITLES`）。
+ *
+ * 只列"有独立清单地址"的轨道：`TYPE=SUBTITLES` 但没写 `URI` 的条目是把字幕混在
+ * 视频流里（或者由播放器自己合成），我们取不到，列出来只会让人以为能下。
+ *
+ * @param {{media?: Array}} master
+ * @returns {Array<{name:string, language:string, uri:string, isDefault:boolean, forced:boolean}>}
+ */
+function listSubtitles(master) {
+  const list = Array.isArray(master && master.media) ? master.media : [];
+  return list
+    .filter((item) => item && item.type === 'SUBTITLES' && item.uri)
+    .map((item) => ({
+      name: item.name || item.language || '未命名字幕',
+      language: item.language || '',
+      uri: item.uri,
+      isDefault: item.default === true,
+      forced: item.forced === true,
+    }));
 }
 
 /**
@@ -436,6 +461,7 @@ module.exports = {
   parseByteRange,
   parseIv,
   parseMaster,
+  listSubtitles,
   parseMedia,
   resolveVariant,
   planDownload,

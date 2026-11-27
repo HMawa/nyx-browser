@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把六十九个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把七十个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -65,14 +65,15 @@
  * 59. scripts/verify-proxy-l10n.js（代理中心中英对照表：210 条中文串全部在表里且无死键、每条都被 PC(...) 包住、六张标签表用 getter、页面脚本顺序、语言变更事件接线、英文/中文/未知串/漏传占位符/脏 locale 五种取词行为，15 项；纯 Node）
  * 60. scripts/verify-toolbox-l10n.js（工具箱中英对照表：227 条纯文本短句在表里且无死键、每处都被 TB(...) 包住、未翻译预算 ≤140、脚本顺序、语言广播触发整块重铺、五种取词行为，13 项；纯 Node）
  * 61. scripts/verify-script-policy.js（脚本执行策略：三档 × HTTPS/HTTP 判定、站点例外优先于档位、子域最长匹配、本机页面不参与、脏数据兜底、名单增删与多行文本坏行给行号、建标签时落成 webPreferences.javascript、设置页与 preload 接线，18 项；纯 Node）
- * 62. scripts/verify-media-hls.js（媒体 HLS 清单解析：master 变体与相对地址、码率选择、分片与时长、直播判定、AES-128 与 key 轮换、DRM 三连拒绝、缺省 IV 按序号大端、BYTERANGE、>5000 段拒绝、计划文案不含密钥、纯逻辑不碰网络磁盘，14 项；纯 Node）
+ * 62. scripts/verify-media-hls.js（媒体 HLS 清单解析：master 变体与相对地址、码率选择、分片与时长、直播判定、AES-128 与 key 轮换、DRM 三连拒绝、缺省 IV 按序号大端、BYTERANGE、>5000 段拒绝、副字幕轨、计划文案不含密钥、纯逻辑不碰网络磁盘，16 项；纯 Node）
  * 63. scripts/verify-media-tasks.js（媒体下载调度：并发 4 条上限、失败按 400/1200/3000 重试且 403/404/410 一次不重试、取消不再派发、进度只增不减、字节带「~」、四种中文收尾、run 抛异常按可重试、纯逻辑不碰网络磁盘，17 项；纯 Node）
  * 64. scripts/verify-media-download.js（媒体下载落盘：文件名净化、4 GB 确认、分段临时文件、乱序并发按序号合并、失败与取消清掉残留、空分片与写盘失败都不冒充成功、不碰 Electron 与网络，16 项；纯 Node）
  * 65. scripts/verify-media-fetch.js（媒体取数层：Range 头与三种 BYTERANGE 写法、隐式起点、站点安检、八种失败说法、密钥失败单独一类、五条 IPC 与隐私拒绝、合约守卫，34 项；纯 Node）
  * 66. scripts/verify-media-crypto.js（媒体解密层：密钥长度判据、IV 三来源、node:crypto 已知向量加解密、坏密钥的中文原因、只依赖 node:crypto，21 项；纯 Node）
- * 67. scripts/verify-media-e2e.js（媒体下载真机 e2e：本机源起 Electron，HLS 六段逐字节、进度单调、取消无残留、DASH 带初始化段、AES-128 解密成明文、BYTERANGE 三段同文件、码率可选，17 项；起 Electron，可用 --exe 跑已发布产物）
+ * 67. scripts/verify-media-e2e.js（媒体下载真机 e2e：本机源起 Electron，HLS 六段逐字节、进度单调、取消无残留、DASH 带初始化段、AES-128 解密成明文、BYTERANGE 三段同文件、码率可选、单文件索引按区间取、字幕拼成一份 vtt、防盗链放行与 403 中文原因，23 项；起 Electron，可用 --exe 跑已发布产物）
  * 68. scripts/verify-media-history.js（下载历史：字段整理、同路径去重、上限 50、隐私模式不写、两条 IPC 与界面接线，18 项；纯 Node）
- * 69. scripts/verify-dash.js（DASH 清单解析：SegmentTemplate/SegmentTimeline/SegmentList/SegmentBase、四层 BaseURL、直播与 DRM 拒绝、单文件索引整文件取、主进程接线守卫，32 项；纯 Node）
+ * 69. scripts/verify-dash.js（DASH 清单解析：SegmentTemplate/SegmentTimeline/SegmentList/SegmentBase、四层 BaseURL、直播与 DRM 拒绝、单文件索引与 indexRange、主进程接线守卫，33 项；纯 Node）
+ * 70. scripts/verify-sidx.js（fMP4 分片索引：手工拼 sidx 盒的 v0/v1、first_offset、baseOffset 只加一次、分层索引拒绝、截断与零引用、>5000 段、toByteRanges 形状，18 项；纯 Node）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -498,7 +499,7 @@ const STEPS = [
   {
     label: '媒体 HLS 解析',
     script: 'verify-media-hls.js',
-    items: '14 项',
+    items: '16 项',
     timeoutMs: 60000,
   },
   {
@@ -529,8 +530,8 @@ const STEPS = [
     label: '媒体下载真机 e2e',
     script: 'verify-media-e2e.js',
     runner: 'electron',
-    items: '17 项',
-    // 单跑约 70 秒（HLS + DASH + AES + BYTERANGE + 码率五类用例）；
+    items: '23 项',
+    // 单跑约 85 秒（HLS + DASH + AES + BYTERANGE + 码率 + 单文件索引 + 字幕 + 防盗链七类用例）；
     // 全量回归里机器被前面的脚本压得很重，给足余量，
     // 真挂死由脚本自己的 200 秒看门狗报「卡在哪个阶段」。
     timeoutMs: 300000,
@@ -544,7 +545,13 @@ const STEPS = [
   {
     label: '媒体 DASH 解析',
     script: 'verify-dash.js',
-    items: '32 项',
+    items: '33 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: 'fMP4 分片索引',
+    script: 'verify-sidx.js',
+    items: '18 项',
     timeoutMs: 60000,
   },
 ];

@@ -233,6 +233,49 @@ check('14 拒绝必须响：五条拒绝理由都是中文且不含空串', () =
   }
 });
 
+check('15 副字幕轨：列出 SUBTITLES 的清单地址，DEFAULT / FORCED 分开算', () => {
+  const text = [
+    '#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="中文",LANGUAGE="zh",DEFAULT=YES,FORCED=NO,URI="subs/zh.m3u8"',
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=NO,FORCED=YES,URI="subs/en.m3u8"',
+    // 没有 URI 的（字幕混在视频流里）列出来也没法取，必须过滤掉
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="内嵌",LANGUAGE="zh"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="音轨",LANGUAGE="zh",DEFAULT=YES,URI="aud.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360',
+    'low/index.m3u8',
+  ].join('\n');
+  const master = hls.parseMaster(text, BASE);
+  const tracks = hls.listSubtitles(master);
+  assert.strictEqual(tracks.length, 2);
+  assert.strictEqual(tracks[0].name, '中文');
+  assert.strictEqual(tracks[0].language, 'zh');
+  assert.strictEqual(tracks[0].isDefault, true);
+  assert.strictEqual(tracks[0].forced, false);
+  assert.match(tracks[0].uri, /\/vod\/movie\/subs\/zh\.m3u8$/);
+  assert.strictEqual(tracks[1].isDefault, false);
+  assert.strictEqual(tracks[1].forced, true);
+  // 没有副字幕就回空数组（界面据此把按钮整排藏起来）
+  assert.deepStrictEqual(hls.listSubtitles({ media: [] }), []);
+  assert.deepStrictEqual(hls.listSubtitles(null), []);
+  return `${tracks.length} 条`;
+});
+
+check('16 接线守卫：主进程带回 subtitles、IPC 与 preload 都齐、界面走 TB()', () => {
+  const mainSource = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  const preloadSource = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'preload.js'), 'utf8');
+  const uiSource = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'renderer', 'toolbox-ui.js'), 'utf8');
+  const l10nSource = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'renderer', 'toolbox-l10n.js'), 'utf8');
+  assert.match(mainSource, /subtitles: master \? hls\.listSubtitles\(master\) : \[\]/);
+  assert.match(mainSource, /async function saveMediaSubtitle\(/);
+  assert.match(mainSource, /sessions\.getMode\(\) === 'private'[\s\S]{0,200}不落盘/);
+  assert.match(mainSource, /ipcMain\.handle\('nyx:media:subtitle'/);
+  assert.match(preloadSource, /mediaSubtitle: \(payload\) => ipcRenderer\.invoke\('nyx:media:subtitle'/);
+  assert.match(uiSource, /renderMediaSubtitles\(/);
+  assert.match(uiSource, /TB\('字幕'\)/);
+  assert.match(l10nSource, /"字幕": "Subtitles"/);
+  return '主进程 + preload + 界面 + 语言表';
+});
+
 console.log(`\n[媒体 HLS 解析] 共 ${passed + failures.length} 项，失败 ${failures.length} 项`);
 if (failures.length) {
   console.log('\n失败清单：');

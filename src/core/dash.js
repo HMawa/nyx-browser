@@ -257,6 +257,22 @@ function resolveUrl(raw, baseUrl) {
 }
 
 /**
+ * 解析字节区间写法：`"0-2047"` / `"2048-"` → `{start, end}`（end 为闭区间，缺省 -1 表示"到末尾"）。
+ * 认不出就回 null——宁可让调用方说"没有索引区间"，也不要编一个 0-0 去取一个字节。
+ */
+function parseRange(value) {
+  const text = String(value || '').trim();
+  if (!text) return null;
+  const match = /^(\d+)\s*-\s*(\d*)$/.exec(text);
+  if (!match) return null;
+  const start = Number(match[1]);
+  const end = match[2] === '' ? -1 : Number(match[2]);
+  if (!Number.isFinite(start) || start < 0) return null;
+  if (end >= 0 && end < start) return null;
+  return { start, end };
+}
+
+/**
  * 解析 ISO 8601 时长：`PT1H2M3.5S` / `PT30S` / `P1DT2H` → 秒。
  * 解析不了返回 0（调用方据此说"没写总时长"，不编一个数）。
  */
@@ -504,6 +520,7 @@ function buildRepresentation(input) {
   let init = null;
   let segments = [];
   let segmentBase = false;
+  let indexRange = null;
   let reason = '';
 
   const template = mergeSegmentTemplate(firstChild(asNode, 'SegmentTemplate'), firstChild(repNode, 'SegmentTemplate'));
@@ -535,11 +552,21 @@ function buildRepresentation(input) {
     } else {
       const baseNode = firstChild(repNode, 'SegmentBase') || firstChild(asNode, 'SegmentBase');
       if (baseNode) {
-        // 单文件索引式：不产生分片，只打标记，交给 planDashDownload 说"还没支持"
+        // 单文件索引式：分片表在文件内部的 sidx 里，清单本身不产出分片。
+        // 这里只把"去哪取索引"记下来，真正的展开在下载前一步（main.js 取字节 + sidx.js 解析）。
         segmentBase = true;
         const initNode = firstChild(baseNode, 'Initialization');
         const sourceUrl = initNode ? String(attr(initNode, 'sourceURL', '') || '').trim() : '';
-        if (sourceUrl) init = { url: resolveUrl(sourceUrl, repBase) };
+        const initRange = initNode ? parseRange(attr(initNode, 'range', '')) : null;
+        // 没写 sourceURL 就是"初始化段在同一个文件里"（SegmentBase 的常见写法），
+        // 这时它仍然要带上自己的 range：整文件取一遍会把整部片子拉下来。
+        if (initNode && (sourceUrl || initRange)) {
+          init = initRange
+            ? { url: sourceUrl ? resolveUrl(sourceUrl, repBase) : repBase, range: initRange }
+            : { url: resolveUrl(sourceUrl, repBase) };
+        }
+        // indexRange="起步-结束"：没有它就只能整文件一次取完（长片必然撞上限）。
+        indexRange = parseRange(attr(baseNode, 'indexRange', ''));
       } else if (template) {
         reason = '这份码率的 SegmentTemplate 缺少 media 属性，拼不出分片地址。';
       } else {
@@ -564,6 +591,8 @@ function buildRepresentation(input) {
     // 单文件索引（SegmentBase）要的是"这个文件在哪"，那就是这一档的 BaseURL；
     // 不留下它，planDashDownload 只能说"不支持"，说不出"去取哪个地址"。
     baseUrl: repBase,
+    // indexRange="起步-结束"：有它就能先取索引、再按 Range 分段；没有就只能整文件取
+    indexRange,
     // 清单级信息挂在每一档上：planDashDownload(rep) 只接一档也能说清为什么不能下
     drm: Boolean(input.drm),
     drmReason: input.drmReason || '',
@@ -748,16 +777,27 @@ function planDashDownload(rep) {
         reason: '这份清单用的是单文件索引（SegmentBase），但没有给出文件地址（BaseURL），拿不到要下的东西。',
       };
     }
-    // 单文件索引 = 整个文件 + 文件内的索引（SIDX）。1.21 P1 不解析 SIDX，
-    // 直接按"整个文件一次取完"处理：短视频完全够用，长片会撞上单段 64 MB 上限，
-    // 那种情况请用 SegmentTemplate 的分片清单。这条边界要对用户说清。
     const totalDuration = roundSeconds(rep.totalDuration || 0);
+    // 有 indexRange 就能按索引分段取（sidx 在文件里，先取那一小段、再按 Range 拿每一段）；
+    // 没有 indexRange 时索引位置未知，只能整文件一次取完，长片会撞上单段 64 MB 上限。
+    if (rep.indexRange && Number.isFinite(rep.indexRange.start)) {
+      return {
+        ok: true,
+        needsIndex: true,
+        segments: [],
+        indexUrl: fileUrl,
+        indexRange: rep.indexRange,
+        init: rep.init || null,
+        totalDuration,
+        notice: '这份清单是单文件索引（SegmentBase）：先取文件里的索引，再按字节区间分段取。',
+      };
+    }
     return {
       ok: true,
       wholeFile: true,
       segments: [{ url: fileUrl, index: 0, duration: totalDuration, byteRange: null }],
       totalDuration,
-      notice: '这份清单是单文件索引（SegmentBase）：整个文件一次取完再存，不做文件内分段；超过 64 MB 会被拒绝。',
+      notice: '这份清单是单文件索引（SegmentBase），但没有给出索引区间：整个文件一次取完再存，不做文件内分段；超过 64 MB 会被拒绝。',
     };
   }
   if (segments.length > MAX_SEGMENTS) {
@@ -807,8 +847,11 @@ function describePlan(parsed, rep) {
   if (target && target.width && target.height) parts.push(`${target.width}×${target.height}`);
   const bandwidth = formatBandwidth(target ? target.bandwidth : 0);
   if (bandwidth) parts.push(bandwidth);
-  // 单文件索引（SegmentBase）没有分片可数，说"0 段"会让人以为没东西可下
-  if (target && target.segmentBase) {
+  // 单文件索引（SegmentBase）没有分片可数，说"0 段"会让人以为没东西可下；
+  // 有 indexRange 时下一步会去取文件里的 sidx 展开段数，这里只说"要取索引"。
+  if (target && target.segmentBase && target.indexRange) {
+    parts.push('单文件索引（按区间取）');
+  } else if (target && target.segmentBase) {
     parts.push('单文件（整文件下载）');
   } else {
     parts.push(`${target && Number.isFinite(target.segmentCount) ? target.segmentCount : 0} 段`);
@@ -839,6 +882,7 @@ function pickRepresentation(parsed, options) {
 module.exports = {
   MAX_SEGMENTS,
   parseMpd,
+  parseRange,
   resolveTemplate,
   parseIsoDuration,
   planDashDownload,
