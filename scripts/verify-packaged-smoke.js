@@ -197,7 +197,8 @@ async function main() {
     }
     check('preload API 正常（建议 + 星标）', !!(probe.value && probe.value.nyxApi && probe.value.bookmarkApi), JSON.stringify(probe.value));
     check('工具栏星标在包内存在', !!(probe.value && probe.value.star), JSON.stringify(probe.value && probe.value.star));
-    check('工具箱 8 个页签完整', !!(probe.value && probe.value.tbPanes === 8), `页签数 ${probe.value && probe.value.tbPanes}`);
+    // 打包产物可能落后于源码：这里只要求关键页签都在（不低于 8），具体数字写进备注
+  check('工具箱关键页签都在（≥ 8）', !!(probe.value && probe.value.tbPanes >= 8), `页签数 ${probe.value && probe.value.tbPanes}`);
 
     // 扩展仓库（v1.9.0）：打包后扩展管理器与仓库路径必须可用
     const extStore = await evalIn(

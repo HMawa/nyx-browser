@@ -511,7 +511,7 @@ const STEPS = [
   {
     label: '媒体取数与接线',
     script: 'verify-media-fetch.js',
-    items: '21 项',
+    items: '23 项',
     timeoutMs: 60000,
   },
 ];

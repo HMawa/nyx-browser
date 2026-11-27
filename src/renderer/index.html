@@ -181,6 +181,7 @@
         <span class="tb-title">工具箱</span>
         <div class="tb-nav" id="tb-nav">
           <button class="tb-nav-btn is-on" data-pane="sniff" title="资源嗅探：把页面加载的视频、音频、图片、字幕、文档全抓出来">资源</button>
+        <button class="tb-nav-btn" data-pane="media" title="媒体下载：m3u8 / HLS 解析并拼成可播放文件，直链视频音频另存">媒体</button>
           <button class="tb-nav-btn" data-pane="net" title="网络抓包：完整请求清单、头、载荷与响应体预览">抓包</button>
           <button class="tb-nav-btn" data-pane="page" title="开发者模式、元素拾取、UA / 视口 / 限速、清理与截图">页面</button>
           <button class="tb-nav-btn" data-pane="debug" title="修改页面 HTML、执行 JS 并查看 console 输出">调试</button>
@@ -218,6 +219,29 @@
         <input class="tb-input" id="sniff-search" placeholder="过滤：关键词 / 域名 / 后缀" spellcheck="false" />
         <div class="tb-meta" id="sniff-meta">等待页面加载…</div>
         <div class="tb-list" id="sniff-list"></div>
+      </section>
+
+      <!-- ==================== 媒体下载（1.21.0） ==================== -->
+      <!--
+        HLS：先把清单取回来解析（段数 / 时长 / 是否加密 / 是否 DRM），确认后再逐段下载、
+        按序号拼成一个 .ts。直链视频音频走现有下载通道，「另存」即可。
+        隐私模式不允许落盘，这里直接说明，不让用户点到最后才失败。
+      -->
+      <section class="tb-pane tb-scroll" id="pane-media" hidden>
+        <div class="tb-meta" id="tb-media-meta" role="status" aria-live="polite">等页面加载出媒体之后，这里会列出可下载的流与直链。</div>
+        <div class="tb-bar">
+          <button class="tb-btn" id="tb-media-refresh" title="重新读一次这一页嗅探到的媒体">刷新列表</button>
+          <span class="tb-meta" id="tb-media-count"></span>
+        </div>
+        <div class="tb-list" id="tb-media-list"></div>
+        <div class="tb-media-plan" id="tb-media-plan" hidden>
+          <div class="tb-meta" id="tb-media-plan-summary"></div>
+          <div class="tb-bar">
+            <button class="tb-btn tb-btn-primary" id="tb-media-start" title="把这一段一段取回来拼成一个文件">开始下载</button>
+            <button class="tb-btn" id="tb-media-cancel" title="停止下载并清掉半截文件" hidden>取消</button>
+            <button class="tb-btn" id="tb-media-reveal" hidden title="在资源管理器里定位到文件">打开所在目录</button>
+          </div>
+        </div>
       </section>
 
       <!-- ==================== 网络抓包 ==================== -->

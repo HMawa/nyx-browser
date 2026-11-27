@@ -570,7 +570,7 @@ async function main() {
       };
     })()`);
 
-    check('工具箱页签栏存在 8 个页签', navStats && navStats.count === 8, navStats && `count=${navStats.count}`);
+    check('工具箱页签栏存在 9 个页签（含「媒体」）', navStats && navStats.count === 9, navStats && `count=${navStats.count}`);
     check(
       '页签不再被压缩（每个 ≥ 44px）',
       navStats && navStats.minBtnWidth >= 44,

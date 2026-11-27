@@ -147,6 +147,8 @@ check('只依赖 net-safety 一层', () => {
 
 const MAIN = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
 const PRELOAD = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload.js'), 'utf8');
+const TOOLBOX_HTML = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+const TOOLBOX_UI = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'toolbox-ui.js'), 'utf8');
 
 /** 按"下一个 ipcMain.handle("切出单个 handler 的实现片段 */
 function handlerBlock(channel) {
@@ -204,6 +206,30 @@ check('preload 把六个接口与进度订阅暴露出去', () => {
     assert.match(PRELOAD, new RegExp(`${name}:`), `preload 缺 ${name}`);
   }
   assert.match(PRELOAD, /removeListener\('nyx:media:progress'/);
+});
+
+check('工具箱「媒体」页签接上了：列表、解析、开始、取消、定位', () => {
+  assert.match(TOOLBOX_HTML, /data-pane="media"/);
+  assert.match(TOOLBOX_HTML, /<section class="tb-pane[^"]*" id="pane-media"/);
+  for (const id of ['tb-media-list', 'tb-media-refresh', 'tb-media-plan', 'tb-media-start', 'tb-media-cancel']) {
+    assert.match(TOOLBOX_HTML, new RegExp(`id="${id}"`), `工具箱缺少 #${id}`);
+  }
+  for (const fn of ['refreshMediaDownload', 'planMediaRow', 'startMediaFromPlan', 'cancelMediaFromPlan', 'revealMediaFile', 'watchMediaProgress']) {
+    assert.match(TOOLBOX_UI, new RegExp(`function ${fn}\\(`), `toolbox-ui 缺少 ${fn}`);
+  }
+  // 页签映射必须包含 media，否则按钮点了不切页
+  assert.match(TOOLBOX_UI, /media: els\.paneMedia/);
+  assert.match(TOOLBOX_UI, /if \(name === 'media'\) refreshMediaDownload\(\)/);
+});
+
+check('隐私模式在界面上先说明，不让用户点到最后一刻才失败', () => {
+  // 主进程这一层是硬拒绝（在取数之前）；界面上要把「不落盘」说清楚
+  const plan = MAIN.slice(MAIN.indexOf('async function planMediaDownload'), MAIN.indexOf('async function startMediaDownload'));
+  const privateAt = plan.indexOf("=== 'private'");
+  const fetchAt = plan.indexOf('fetchTextThroughTab(');
+  assert.ok(privateAt > -1, 'planMediaDownload 没有隐私判断');
+  assert.ok(fetchAt > privateAt, '隐私判断必须在取数之前');
+  assert.match(plan, /隐私模式下不下载媒体/);
 });
 
 /* ---------------- 汇总 ---------------- */

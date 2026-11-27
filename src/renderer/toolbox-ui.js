@@ -44,6 +44,16 @@ const TB = (key, vars) =>
     sniffSearch: document.getElementById('sniff-search'),
     sniffMeta: document.getElementById('sniff-meta'),
     sniffList: document.getElementById('sniff-list'),
+    paneMedia: document.getElementById('pane-media'),
+    tbMediaMeta: document.getElementById('tb-media-meta'),
+    tbMediaCount: document.getElementById('tb-media-count'),
+    tbMediaList: document.getElementById('tb-media-list'),
+    tbMediaRefresh: document.getElementById('tb-media-refresh'),
+    tbMediaPlan: document.getElementById('tb-media-plan'),
+    tbMediaPlanSummary: document.getElementById('tb-media-plan-summary'),
+    tbMediaStart: document.getElementById('tb-media-start'),
+    tbMediaCancel: document.getElementById('tb-media-cancel'),
+    tbMediaReveal: document.getElementById('tb-media-reveal'),
     mediaScan: document.getElementById('media-scan'),
     mediaAll: document.getElementById('media-all'),
     mediaNone: document.getElementById('media-none'),
@@ -182,6 +192,9 @@ const TB = (key, vars) =>
     netNodes: new Map(),
     sniffKind: 'media',
     sniffQuery: '',
+    /** 媒体页签：正在解析/下载的那条清单地址与任务 id */
+    mediaPlanUrl: '',
+    mediaTaskId: '',
     /**
      * 本页扫描出来的媒体：Map<url, { item, checked }>。
      * 勾选状态记在这里而不是 DOM 上——重渲染（换筛选、重新扫描）后勾选不能丢。
@@ -641,7 +654,7 @@ const TB = (key, vars) =>
   /* ============================ 页签切换 ============================ */
 
   function switchPane(name) {
-    const map = { sniff: els.paneSniff, net: els.paneNet, page: els.panePage, video: els.paneVideo, ai: els.paneAi, bookmarks: els.paneBookmarks, history: els.paneHistory, debug: els.paneDebug, cookie: els.paneCookie };
+    const map = { sniff: els.paneSniff, media: els.paneMedia, net: els.paneNet, page: els.panePage, video: els.paneVideo, ai: els.paneAi, bookmarks: els.paneBookmarks, history: els.paneHistory, debug: els.paneDebug, cookie: els.paneCookie };
     for (const key of Object.keys(map)) {
       if (map[key]) map[key].hidden = key !== name;
     }
@@ -651,12 +664,209 @@ const TB = (key, vars) =>
     // 页签栏可横向滚动：切页后把当前页签滚回视野（否则切到靠右的页签会看不见高亮）
     revealActiveNavTab();
     if (name === 'page') refreshPageInfo();
+    if (name === 'media') refreshMediaDownload();
     if (name === 'video') scanVideo(true);
     if (name === 'bookmarks') loadBookmarks();
     if (name === 'history') loadHistory();
     if (name === 'cookie') loadCookies();
     // 切到抓包时补一次可见行图标（面板刚可见，rAF 里再量尺寸）
     if (name === 'net') queueVisibleNetIcons();
+  }
+
+  /* ============================ 媒体下载（1.21.0） ============================ */
+
+  /**
+   * 「媒体」页签只做两件事：
+   *   1. 把这一页嗅探到的 HLS / DASH 清单与直链视频音频列出来，直链可以一键另存；
+   *   2. 清单先解析（段数、时长、是否加密、是否 DRM），用户确认后再逐段下载拼装。
+   *
+   * 隐私模式不允许落盘：主进程会先拒，这里也提前说明，别让用户点到最后才看到失败。
+   */
+  const MEDIA_DL_KINDS = ['hls', 'dash', 'video', 'audio'];
+  const MEDIA_DL_LABEL = { hls: TB('HLS 清单'), dash: TB('DASH 清单'), video: TB('视频'), audio: TB('音频') };
+
+  /** 当前页可下载的媒体行：清单排前面（还要解析），直链排后面（点一下就能存） */
+  function mediaDownloadRows() {
+    const rows = [];
+    for (const record of tb.records) {
+      if (!record || !record.url || !MEDIA_DL_KINDS.includes(record.kind)) continue;
+      rows.push(record);
+    }
+    const rank = (kind) => (kind === 'hls' ? 0 : kind === 'dash' ? 1 : 2);
+    rows.sort((a, b) => rank(a.kind) - rank(b.kind) || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+    return rows;
+  }
+
+  /** 从 URL 里取一个能看的名字（取不到就退回完整地址） */
+  function mediaDisplayName(url) {
+    try {
+      const parsed = new URL(url);
+      const last = parsed.pathname.split('/').filter(Boolean).pop();
+      if (!last) return parsed.host;
+      const decoded = decodeURIComponent(last);
+      return decoded.length > 64 ? `${decoded.slice(0, 61)}…` : decoded;
+    } catch {
+      return url.length > 64 ? `${url.slice(0, 61)}…` : url;
+    }
+  }
+
+  function setMediaMeta(text, level) {
+    if (!els.tbMediaMeta) return;
+    els.tbMediaMeta.textContent = text;
+    els.tbMediaMeta.dataset.level = level || '';
+  }
+
+  function hideMediaPlan() {
+    tb.mediaPlanUrl = '';
+    if (els.tbMediaPlan) els.tbMediaPlan.hidden = true;
+    if (els.tbMediaCancel) els.tbMediaCancel.hidden = true;
+    if (els.tbMediaReveal) els.tbMediaReveal.hidden = true;
+  }
+
+  function renderMediaDownloadList() {
+    if (!els.tbMediaList) return;
+    els.tbMediaList.textContent = '';
+    const rows = mediaDownloadRows();
+    if (!rows.length) {
+      els.tbMediaList.hidden = true;
+      if (els.tbMediaCount) els.tbMediaCount.textContent = '';
+      setMediaMeta(TB('这一页还没有可下载的媒体。视频站可以先播几秒，让清单被嗅探到再回来刷新。'), 'warn');
+      return;
+    }
+    els.tbMediaList.hidden = false;
+    if (els.tbMediaCount) els.tbMediaCount.textContent = `${rows.length} ${TB('个可下载')}`;
+    setMediaMeta(TB('直链可以「另存」；HLS / DASH 清单要先「解析」看清段数与加密情况，再开始下载。'));
+
+    for (const record of rows) {
+      const row = el('div', 'tb-media-row');
+      row.dataset.kind = record.kind;
+      row.appendChild(el('span', 'tb-media-kind', MEDIA_DL_LABEL[record.kind] || record.kind));
+      const name = el('span', 'tb-media-name', mediaDisplayName(record.url));
+      name.title = record.url;
+      row.appendChild(name);
+      const size = record.bytes > 0 ? `${Math.round(record.bytes / 1024)} KB` : '';
+      if (size) row.appendChild(el('span', 'tb-meta', size));
+      row.appendChild(
+        miniBtn(TB('另存'), TB('用现有下载通道存下来（直链才有意义）'), () => saveMediaDirect(record.url)),
+      );
+      if (record.kind === 'hls' || record.kind === 'dash') {
+        row.appendChild(miniBtn(TB('解析'), TB('先把清单取回来，看清段数、时长与加密方式'), () => planMediaRow(record.url)));
+      }
+      els.tbMediaList.appendChild(row);
+    }
+  }
+
+  async function refreshMediaDownload() {
+    if (!tb.records.length) {
+      // 面板刚打开时可能还没拉过记录：先补一次
+      try {
+        await loadRecords();
+      } catch {
+        /* 拿不到就按空列表说清楚 */
+      }
+    }
+    renderMediaDownloadList();
+  }
+
+  async function saveMediaDirect(url) {
+    if (!url) return;
+    const res = await nyx.downloadToolboxResource({ url });
+    handleResult(res, '已开始下载', '这个地址存不下来');
+  }
+
+  async function planMediaRow(url) {
+    setMediaMeta(TB('正在取清单…'));
+    hideMediaPlan();
+    let res;
+    try {
+      res = await nyx.mediaPlan({ url });
+    } catch (err) {
+      setMediaMeta(`${TB('解析失败：')}${err && err.message ? err.message : '主进程没有响应'}`, 'err');
+      return;
+    }
+    if (!res || res.ok !== true) {
+      setMediaMeta(`${TB('解析失败：')}${(res && res.error) || TB('没有拿到原因')}`, 'err');
+      return;
+    }
+    if (res.live) {
+      setMediaMeta(TB('这是直播流（清单没有结束标记），1.21.0 不支持录制直播。'), 'warn');
+      return;
+    }
+    if (res.drm) {
+      setMediaMeta(`${TB('这条流有 DRM 保护')}${res.plan && res.plan.drmReason ? `（${res.plan.drmReason}）` : ''}${TB('，不做破解，已停止。')}`, 'err');
+      return;
+    }
+    tb.mediaPlanUrl = url;
+    if (els.tbMediaPlan) els.tbMediaPlan.hidden = false;
+    if (els.tbMediaStart) els.tbMediaStart.hidden = false;
+    if (els.tbMediaCancel) els.tbMediaCancel.hidden = true;
+    if (els.tbMediaReveal) els.tbMediaReveal.hidden = true;
+    if (els.tbMediaPlanSummary) {
+      const bits = [];
+      if (res.summary) bits.push(res.summary);
+      if (res.segments) bits.push(`${res.segments}${TB(' 段')}`);
+      if (res.encrypted) bits.push(TB('AES-128 加密：1.21.0 还不会解密（P1 才做），现在下回来是密文'));
+      els.tbMediaPlanSummary.textContent = bits.join('｜') || TB('清单解析完成');
+    }
+    setMediaMeta(TB('确认无误后点「开始下载」，会先问你存到哪里。'));
+  }
+
+  async function startMediaFromPlan() {
+    if (!tb.mediaPlanUrl) {
+      setMediaMeta(TB('先在上面点一条清单的「解析」，再开始下载。'), 'warn');
+      return;
+    }
+    setMediaMeta(TB('正在准备…'));
+    let res;
+    try {
+      res = await nyx.mediaStart({ url: tb.mediaPlanUrl });
+    } catch (err) {
+      setMediaMeta(`${TB('没能开始：')}${err && err.message ? err.message : '主进程没有响应'}`, 'err');
+      return;
+    }
+    if (!res || res.ok !== true) {
+      // 保存框取消也走这里：主进程给的是人话
+      setMediaMeta((res && res.error) || TB('没能开始下载'), 'err');
+      return;
+    }
+    tb.mediaTaskId = (res.task && res.task.id) || res.id || '';
+    if (els.tbMediaCancel) els.tbMediaCancel.hidden = !tb.mediaTaskId;
+    if (els.tbMediaReveal) els.tbMediaReveal.hidden = true;
+    setMediaMeta((res.task && res.task.line) || TB('开始下载…'));
+  }
+
+  async function cancelMediaFromPlan() {
+    if (!tb.mediaTaskId) return;
+    const res = await nyx.mediaCancel({ id: tb.mediaTaskId });
+    handleResult(res, TB('已取消，半截文件也清掉了'), TB('取消没生效'));
+  }
+
+  async function revealMediaFile() {
+    if (!tb.mediaTaskId) return;
+    const res = await nyx.mediaReveal({ id: tb.mediaTaskId });
+    handleResult(res, '', TB('打不开所在目录'));
+  }
+
+  /** 订阅主进程的下载进度：一条任务一条线，收尾时把按钮切回来 */
+  function watchMediaProgress() {
+    if (typeof nyx.onMediaProgress !== 'function') return;
+    nyx.onMediaProgress((payload) => {
+      if (!payload || (tb.mediaTaskId && payload.id && payload.id !== tb.mediaTaskId)) return;
+      if (payload.id) tb.mediaTaskId = payload.id;
+      if (payload.line) setMediaMeta(payload.line, payload.kind === 'end' && payload.state === 'failed' ? 'err' : '');
+      if (payload.kind === 'end') {
+        if (els.tbMediaCancel) els.tbMediaCancel.hidden = true;
+        if (els.tbMediaReveal) els.tbMediaReveal.hidden = false;
+      }
+    });
+  }
+
+  function bindMediaDownload() {
+    if (els.tbMediaRefresh) els.tbMediaRefresh.addEventListener('click', () => refreshMediaDownload());
+    if (els.tbMediaStart) els.tbMediaStart.addEventListener('click', () => startMediaFromPlan());
+    if (els.tbMediaCancel) els.tbMediaCancel.addEventListener('click', () => cancelMediaFromPlan());
+    if (els.tbMediaReveal) els.tbMediaReveal.addEventListener('click', () => revealMediaFile());
+    watchMediaProgress();
   }
 
   /* ============================ 界面语言 ============================ */
@@ -4329,6 +4539,7 @@ const TB = (key, vars) =>
     syncEnvFromSticky();
     renderEnvNote();
     bindToolboxLanguage();
+    bindMediaDownload();
     // 页签栏两端渐隐依赖真实宽度：字体就绪后再算一次，避免首屏用回退字体导致判定偏差
     updateNavFade();
     if (document.fonts && document.fonts.ready) {
