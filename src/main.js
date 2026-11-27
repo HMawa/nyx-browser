@@ -76,6 +76,7 @@ const hls = require('./core/hls');
 const mediaDownload = require('./core/media-download');
 // 进度百分比要现算：progress 对象里没有 percent 字段（名字避开下面的 mediaTasks 账本常量）
 const mediaTasksLib = require('./core/media-tasks');
+const mediaHistory = require('./core/media-history');
 const mediaFetch = require('./core/media-fetch');
 const digestAssets = require('./core/digest-assets');
 const fullshot = require('./core/fullshot');
@@ -3029,6 +3030,68 @@ async function startMediaDownload(payload) {
 }
 
 /**
+ * 读「最近下载」历史。
+ *
+ * 文件不存在 → 空历史（第一次用就是这个情况，不是错误）；
+ * 文件读坏 → 空历史 + 一条可展示的警告，绝不把"读不懂"当成"没有限制"。
+ */
+function readMediaHistory() {
+  try {
+    const file = userDataFile('media-history.json');
+    if (!fs.existsSync(file)) return [];
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return mediaHistory.trimHistory(raw);
+  } catch (err) {
+    console.warn('[Nyx] 媒体下载历史读取失败，按空历史启动：', err && err.message ? err.message : err);
+    diagnostics.warn('MEDIA_HISTORY_READ_FAILED', '下载历史读取失败，按空历史启动', {
+      error: err && err.message ? err.message : String(err),
+    });
+    return [];
+  }
+}
+
+function writeMediaHistory(list) {
+  const safe = mediaHistory.trimHistory(list);
+  try {
+    fs.writeFileSync(userDataFile('media-history.json'), `${JSON.stringify(safe, null, 2)}\n`, 'utf8');
+  } catch (err) {
+    console.warn('[Nyx] 媒体下载历史保存失败：', err && err.message ? err.message : err);
+    diagnostics.error('MEDIA_HISTORY_SAVE_FAILED', '下载历史没能保存到磁盘', {
+      error: err && err.message ? err.message : String(err),
+    });
+  }
+  return safe;
+}
+
+/**
+ * 下载成功之后记一条。
+ *
+ * 三件事按顺序卡住：只在成功分支调用（失败与取消不进来）、隐私模式一次都不写、
+ * 没有落点的不记。隐私模式那条是硬线——那个模式的承诺是不落盘，历史也算落盘。
+ */
+function recordMediaHistory(task) {
+  if (!task || !task.path) return;
+  if (sessions.getMode() === 'private') {
+    // 隐私模式下不写历史：这里不能退化成"记在内存里"，那同样是留痕。
+    return;
+  }
+  const entry = {
+    name: path.basename(task.path),
+    path: task.path,
+    bytes: task.bytes || 0,
+    segments: task.total || 0,
+    sourceUrl: task.url || '',
+    encrypted: task.encrypted === true,
+    at: Date.now(),
+  };
+  const result = mediaHistory.appendHistory(readMediaHistory(), entry);
+  if (result.added) {
+    writeMediaHistory(result.list);
+    diagnostics.info('MEDIA_HISTORY_ADDED', `已记进下载历史：${entry.name}`, { bytes: entry.bytes, segments: entry.segments });
+  }
+}
+
+/**
  * 跑任务并统一收尾：成功、失败、取消三种结局都要落进任务表并广播。
  *
  * 单独抽出来是为了让 IPC 只负责"发起"，不把 await 卡在 IPC 上——
@@ -3051,6 +3114,7 @@ async function mediaTasksRun(task, options) {
       task.path = result.path || opts.target;
       task.bytes = result.bytes || task.bytes;
       task.line = mediaFetch.describeTaskEnd({ ok: true, path: task.path });
+      recordMediaHistory(task);
       diagnostics.info('MEDIA_DOWNLOAD_DONE', `媒体已保存：${task.path}`, {
         id: task.id,
         bytes: task.bytes,
@@ -11063,6 +11127,13 @@ function registerToolboxIpc() {
   ipcMain.handle('nyx:media:cancel', (_event, payload) => cancelMediaTask(payload));
   ipcMain.handle('nyx:media:reveal', (_event, payload) => revealMediaTask(payload));
   ipcMain.handle('nyx:media:list', () => listMediaTasks());
+  ipcMain.handle('nyx:media:history', () => mediaHistory.historyPayload(readMediaHistory()));
+  ipcMain.handle('nyx:media:history-clear', () => {
+    const cleared = mediaHistory.clearHistory(readMediaHistory());
+    writeMediaHistory(cleared.list);
+    diagnostics.info('MEDIA_HISTORY_CLEARED', `下载历史已清空（${cleared.removed} 条）`, { removed: cleared.removed });
+    return { ok: true, removed: cleared.removed, ...mediaHistory.historyPayload(cleared.list) };
+  });
 
   /* 视频增强：倍速解锁 / 进度解锁 / 鼠标保活 */
 

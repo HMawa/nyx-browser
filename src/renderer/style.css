@@ -3221,3 +3221,19 @@ body.private-mode .shell {
 .tb-media-plan .tb-bar {
   margin-top: 6px;
 }
+
+/* 「最近下载」：和上面的实时列表分开，避免被当成"这一页的媒体" */
+.tb-media-history {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.tb-media-history .tb-bar {
+  margin-bottom: 6px;
+}
+
+.tb-media-history .tb-media-row {
+  gap: 8px;
+}
+

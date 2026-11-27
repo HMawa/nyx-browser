@@ -275,6 +275,14 @@
     "已取消，半截文件也清掉了": "Cancelled; partial files removed",
     "取消没生效": "Cancel did not take effect",
     "打不开所在目录": "Could not open the containing folder",
+    "清空记录": "Clear history",
+    "还没有下载记录。": "No downloads yet.",
+    "读不到下载记录：": "Could not read the download history: ",
+    "定位": "Show in folder",
+    "在资源管理器里定位到这个文件": "Reveal this file in Explorer",
+    "没能清空：": "Could not clear: ",
+    "没能清空": "Could not clear",
+    "已清掉 {n} 条记录（文件还在原来的位置）": "Cleared {n} entries (the files are still where they were)",
   };
 
   function normalizeLocale(locale) {

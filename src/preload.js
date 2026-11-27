@@ -622,6 +622,8 @@ contextBridge.exposeInMainWorld('nyx', {
   mediaCancel: (payload) => ipcRenderer.invoke('nyx:media:cancel', payload || {}),
   mediaReveal: (payload) => ipcRenderer.invoke('nyx:media:reveal', payload || {}),
   mediaList: () => ipcRenderer.invoke('nyx:media:list'),
+  mediaHistory: () => ipcRenderer.invoke('nyx:media:history'),
+  mediaHistoryClear: () => ipcRenderer.invoke('nyx:media:history-clear'),
   onMediaProgress: (handler) => {
     const listener = (_event, payload) => handler(payload);
     ipcRenderer.on('nyx:media:progress', listener);

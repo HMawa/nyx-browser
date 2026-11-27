@@ -54,6 +54,9 @@ const TB = (key, vars) =>
     tbMediaStart: document.getElementById('tb-media-start'),
     tbMediaCancel: document.getElementById('tb-media-cancel'),
     tbMediaReveal: document.getElementById('tb-media-reveal'),
+    tbMediaHistory: document.getElementById('tb-media-history'),
+    tbMediaHistoryMeta: document.getElementById('tb-media-history-meta'),
+    tbMediaHistoryClear: document.getElementById('tb-media-history-clear'),
     mediaScan: document.getElementById('media-scan'),
     mediaAll: document.getElementById('media-all'),
     mediaNone: document.getElementById('media-none'),
@@ -861,12 +864,75 @@ const TB = (key, vars) =>
     });
   }
 
+  /**
+   * 「最近下载」：只读的一份记录，来自 `<userData>/media-history.json`。
+   *
+   * 这里刻意不能"重下"，只给定位与清空——重下需要重新解析清单，
+   * 而清单地址几小时就可能过期，给个点了就失败的按钮不如不给。
+   */
+  async function refreshMediaHistory() {
+    if (!els.tbMediaHistory) return;
+    let res;
+    try {
+      res = await nyx.mediaHistory();
+    } catch (err) {
+      if (els.tbMediaHistoryMeta) els.tbMediaHistoryMeta.textContent = `${TB('读不到下载记录：')}${err && err.message ? err.message : '主进程没有响应'}`;
+      return;
+    }
+    const entries = (res && Array.isArray(res.entries) && res.entries) || [];
+    if (els.tbMediaHistoryMeta) {
+      els.tbMediaHistoryMeta.textContent = (res && res.summary && res.summary.text) || TB('还没有下载记录。');
+    }
+    els.tbMediaHistory.textContent = '';
+    if (!entries.length) {
+      els.tbMediaHistory.hidden = true;
+      return;
+    }
+    els.tbMediaHistory.hidden = false;
+    for (const entry of entries) {
+      const row = el('div', 'tb-media-row');
+      const name = el('span', 'tb-media-name', entry.line || entry.name || entry.path);
+      name.title = entry.path || '';
+      row.appendChild(name);
+      row.appendChild(miniBtn(TB('定位'), TB('在资源管理器里定位到这个文件'), () => revealHistoryEntry(entry)));
+      els.tbMediaHistory.appendChild(row);
+    }
+  }
+
+  /** 定位一条历史：仍然走任务账本里的 reveal 会找不到（任务早被裁掉了），所以单独发一次 */
+  async function revealHistoryEntry(entry) {
+    const res = await nyx.mediaReveal({ path: entry && entry.path ? entry.path : '' });
+    handleResult(res, '', TB('打不开所在目录'));
+  }
+
+  async function clearMediaHistory() {
+    if (!els.tbMediaHistoryMeta) return;
+    let res;
+    try {
+      res = await nyx.mediaHistoryClear();
+    } catch (err) {
+      els.tbMediaHistoryMeta.textContent = `${TB('没能清空：')}${err && err.message ? err.message : '主进程没有响应'}`;
+      return;
+    }
+    if (!res || res.ok !== true) {
+      els.tbMediaHistoryMeta.textContent = (res && res.error) || TB('没能清空');
+      return;
+    }
+    toast(TB('已清掉 {n} 条记录（文件还在原来的位置）', { n: res.removed || 0 }), 'ok');
+    refreshMediaHistory();
+  }
+
   function bindMediaDownload() {
     if (els.tbMediaRefresh) els.tbMediaRefresh.addEventListener('click', () => refreshMediaDownload());
     if (els.tbMediaStart) els.tbMediaStart.addEventListener('click', () => startMediaFromPlan());
     if (els.tbMediaCancel) els.tbMediaCancel.addEventListener('click', () => cancelMediaFromPlan());
     if (els.tbMediaReveal) els.tbMediaReveal.addEventListener('click', () => revealMediaFile());
+    if (els.tbMediaHistoryClear) {
+      els.tbMediaHistoryClear.textContent = TB('清空记录');
+      els.tbMediaHistoryClear.addEventListener('click', () => clearMediaHistory());
+    }
     watchMediaProgress();
+    refreshMediaHistory();
   }
 
   /* ============================ 界面语言 ============================ */
