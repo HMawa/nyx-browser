@@ -73,6 +73,7 @@ const privacyBaseline = require('./core/privacy-baseline');
 const mediaCollector = require('./core/media-collector');
 // 媒体下载三层（1.21.0 P0）：清单解析、调度、落盘，加上取数规则，全部纯逻辑
 const hls = require('./core/hls');
+const dash = require('./core/dash');
 const mediaDownload = require('./core/media-download');
 // 进度百分比要现算：progress 对象里没有 percent 字段（名字避开下面的 mediaTasks 账本常量）
 const mediaTasksLib = require('./core/media-tasks');
@@ -2870,6 +2871,11 @@ async function planMediaDownload(payload) {
   const first = await fetchTextThroughTab(ctx, url, { timeoutMs: mediaFetch.MANIFEST_TIMEOUT_MS });
   if (!first.ok) return first;
 
+  // 先看是不是 DASH：`parseMpd` 的 isDash 只看文本里有没有 <MPD>，
+  // 所以 m3u8 文本会原样落到下面的 HLS 分支，不会被误抢。
+  const dashParsed = dash.parseMpd(first.text, url);
+  if (dashParsed.isDash) return planDashDownloadThroughTab(dashParsed, url);
+
   // 先判主清单：parseMedia 只按"有没有非注释行"算分片，
   // 主清单里的两行码率地址也会被当成分片（isMedia 为真），
   // 于是多码率清单会被误判成"直播 + 2 段"。所以这里先看 parseMaster 的结论。
@@ -2928,6 +2934,85 @@ async function planMediaDownload(payload) {
 }
 
 /**
+ * 把 DASH 的一档摊成"按顺序拼"的字节清单。
+ *
+ * fMP4 与 TS 的差别就在这一步：TS 每段自带解码信息，fMP4 的 moov 只在初始化段里，
+ * 少了它拼出来的文件播放器打不开。所以初始化段必须放在第 0 位（合并按数组顺序）。
+ */
+function buildDashPieces(rep, segments) {
+  const pieces = [];
+  if (rep && rep.init && rep.init.url) {
+    pieces.push({ url: rep.init.url, uri: rep.init.url, duration: 0, role: 'init' });
+  }
+  for (const seg of Array.isArray(segments) ? segments : []) {
+    pieces.push({
+      url: seg.url,
+      uri: seg.url,
+      duration: seg.duration,
+      byteRange: seg.byteRange,
+      sequence: Number.isFinite(seg.index) ? seg.index : undefined,
+      role: 'media',
+    });
+  }
+  return pieces;
+}
+
+/**
+ * DASH 分支：形状与 HLS 那条完全一致，界面不用为两种清单写两套。
+ *
+ * 三处必须分开说清（都直接决定用户能不能下）：
+ *   - `SegmentBase`：清单指向一个整文件靠索引取范围，P0 没做，直接说"下不了"；
+ *   - `<ContentProtection>`：一律按 DRM 拒绝，不做任何破解；
+ *   - 多 Period：只解析第一个 Period，界面上要看出这是"只下了第一段"。
+ */
+function planDashDownloadThroughTab(parsed, url) {
+  if (!parsed.ok) return { ok: false, error: parsed.reason || '这份 DASH 清单没能解析。' };
+
+  const rep = dash.pickRepresentation(parsed, { prefer: 'highest' });
+  if (!rep) return { ok: false, error: '这份清单里没有可用的码率' };
+
+  // drm / live 在 parse 结果上，不在单档里：先合进去再判，否则 DRM 会被漏过
+  const plan = dash.planDashDownload({
+    ...rep,
+    drm: parsed.drm === true,
+    live: parsed.live === true,
+    drmReason: parsed.drmReason,
+  });
+
+  const body = {
+    ok: true,
+    kind: 'dash',
+    url,
+    sourceUrl: url,
+    plan,
+    summary: dash.describePlan(parsed, rep),
+    segments: plan.ok && Array.isArray(plan.segments) ? plan.segments.length : 0,
+    // 与 HLS 同样的对齐：dash.js 用 url/index，下载层统一读 url 与 sequence。
+    // fMP4 还多一个初始化段（moov）：不带上它，拼出来的文件播放器认不出，
+    // 所以把它放在第 0 位——合并顺序就是数组顺序，不需要额外的序号字段。
+    segmentsData: plan.ok ? buildDashPieces(rep, plan.segments) : [],
+    initIncluded: plan.ok && Boolean(rep.init && rep.init.url),
+    live: parsed.live === true,
+    // DASH 的加密只走 ContentProtection，那种情况上面已经按 DRM 拒了，
+    // 所以这里不写 true —— 说"加密了但能下"会让用户以为拿到的是明文。
+    encrypted: false,
+    drm: parsed.drm === true,
+    variants: Array.isArray(parsed.representations) ? parsed.representations.length : 0,
+    multiPeriod: parsed.multiPeriod === true,
+    codecs: rep.codecs || '',
+  };
+
+  diagnostics.info('MEDIA_PLAN_DASH', `解析 DASH 清单：${body.segments} 段${plan.ok ? '' : `（不可下载：${plan.reason}）`}`, {
+    segments: body.segments,
+    variants: body.variants,
+    drm: body.drm,
+    live: body.live,
+    multiPeriod: body.multiPeriod,
+  });
+  return body;
+}
+
+/**
  * 开始下载：先让用户选落点，再按分片取、按序号拼。
  *
  * 三条硬约束：
@@ -2946,8 +3031,11 @@ async function startMediaDownload(payload) {
   if (!ctx) return { ok: false, error: '当前没有可用标签' };
 
   const rawName = payload && payload.name ? String(payload.name) : '媒体';
-  // 扩展名由这里决定：下载出来的是 MPEG-TS 字节流，不转码（P0 边界）
-  const fileName = /\.[a-z0-9]{2,5}$/i.test(rawName) ? rawName : `${rawName}.ts`;
+  // 扩展名由这里决定，且**不转码**（P0 边界）：HLS 拼出来是 MPEG-TS 字节流；
+  // DASH 是 fMP4 分片，按 .mp4 存（能不能直接播取决于初始化段，界面已如实提示）。
+  const isDashPlan = plan.kind === 'dash';
+  const fallbackExt = isDashPlan ? '.mp4' : '.ts';
+  const fileName = /\.[a-z0-9]{2,5}$/i.test(rawName) ? rawName : `${rawName}${fallbackExt}`;
   // 验证旋钮：自动验收没法点模态保存框，允许用环境变量指定落点目录。
   // 与 NYX_FULLSHOT_PATH 同一性质——只在跑探针时设，界面永远走保存框。
   const forcedDir = String(process.env.NYX_MEDIA_SAVE_DIR || '');
@@ -2956,7 +3044,7 @@ async function startMediaDownload(payload) {
     : dialog.showSaveDialogSync(dialogParent(), {
         title: '把媒体存到哪里',
         defaultPath: mediaDownload.buildTarget(app.getPath('downloads'), fileName),
-        filters: [{ name: 'MPEG-TS 视频', extensions: ['ts'] }],
+        filters: [isDashPlan ? { name: 'MP4 视频', extensions: ['mp4'] } : { name: 'MPEG-TS 视频', extensions: ['ts'] }],
       });
   if (!picked) return { ok: false, error: '已取消：没有选择保存位置' };
 

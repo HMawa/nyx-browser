@@ -282,6 +282,7 @@
     "在资源管理器里定位到这个文件": "Reveal this file in Explorer",
     "没能清空：": "Could not clear: ",
     "没能清空": "Could not clear",
+    "这是多段清单，只解析了第一段": "Multi-period manifest; only the first period was parsed",
     "已清掉 {n} 条记录（文件还在原来的位置）": "Cleared {n} entries (the files are still where they were)",
   };
 

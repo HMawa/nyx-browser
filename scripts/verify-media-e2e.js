@@ -69,6 +69,48 @@ function slowPayload(index) {
 const SEG_BYTES = Array.from({ length: SEGMENTS }, (_, i) => segmentPayload(i));
 const EXPECTED = Buffer.concat(SEG_BYTES);
 
+/* ---------- DASH：fMP4 与 TS 的差别就在"初始化段" ---------- */
+
+const DASH_SEGMENTS = 3;
+
+function dashInitPayload() {
+  // 初始化段（moov）：单独一段，合并后必须排在最前面
+  const body = Buffer.alloc(256);
+  body.write('MOOV|init|', 0, 'ascii');
+  for (let i = 10; i < body.length; i += 1) body[i] = (i * 31) % 256;
+  return body;
+}
+
+function dashMediaPayload(index) {
+  const size = 400 + index * 77;
+  const body = Buffer.alloc(size);
+  body.write(`DSH${String(index).padStart(2, '0')}|`, 0, 'ascii');
+  for (let i = 12; i < size; i += 1) body[i] = (index * 43 + i) % 256;
+  return body;
+}
+
+const DASH_INIT = dashInitPayload();
+const DASH_MEDIA = Array.from({ length: DASH_SEGMENTS }, (_, i) => dashMediaPayload(i));
+const DASH_EXPECTED = Buffer.concat([DASH_INIT, ...DASH_MEDIA]);
+
+function dashManifest() {
+  // 两档码率，界面上应挑最高那档；SegmentTemplate + Number 占位符
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT12S">',
+    '  <Period>',
+    '    <AdaptationSet mimeType="video/mp4" segmentAlignment="true">',
+    '      <SegmentTemplate timescale="1" duration="4" startNumber="1"',
+    '        initialization="init-$RepresentationID$.m4s" media="$RepresentationID$/seg-$Number$.m4s"/>',
+    '      <Representation id="low" bandwidth="400000" width="640" height="360" codecs="avc1.4d401e"/>',
+    '      <Representation id="hi" bandwidth="2400000" width="1280" height="720" codecs="avc1.640028"/>',
+    '    </AdaptationSet>',
+    '  </Period>',
+    '</MPD>',
+    '',
+  ].join('\n');
+}
+
 const requestLog = [];
 let webServer = null;
 
@@ -140,6 +182,23 @@ function startWebServer() {
         if (index >= 0 && index < SLOW_SEGMENTS) {
           // 每段都慢一点，才来得及在中途点取消；不慢的话 24 段一秒就跑完了
           setTimeout(() => send('video/mp2t', slowPayload(index)), SLOW_DELAY_MS);
+          return;
+        }
+      }
+      // DASH：清单、初始化段、媒体段。startNumber=1，所以 seg-1 是本机数组的第 0 个。
+      if (clean === '/dash/manifest.mpd') {
+        send('application/dash+xml', dashManifest());
+        return;
+      }
+      if (clean === '/dash/init-hi.m4s') {
+        send('video/mp4', DASH_INIT);
+        return;
+      }
+      const dashSeg = clean.match(/^\/dash\/hi\/seg-(\d+)\.m4s$/);
+      if (dashSeg) {
+        const index = Number(dashSeg[1]) - 1;
+        if (index >= 0 && index < DASH_MEDIA.length) {
+          send('video/mp4', DASH_MEDIA[index]);
           return;
         }
       }
@@ -431,6 +490,40 @@ async function main() {
       })()`)
       .catch(() => []);
     check('10. 整个过程没有产生页面错误', Array.isArray(errors) && errors.length === 0, JSON.stringify(errors));
+
+    // DASH：与 HLS 走同一条通道，唯一区别是"初始化段必须排在第一位"
+    setPhase('DASH 清单');
+    const dashUrl = `http://127.0.0.1:${WEB_PORT}/dash/manifest.mpd`;
+    const dashPlan = await shell.eval(`window.nyx.mediaPlan({ url: ${JSON.stringify(dashUrl)} })`);
+    check(
+      '11. DASH 清单解析成功：挑最高那档（2400k），三段外加初始化段',
+      !!dashPlan && dashPlan.ok === true && dashPlan.kind === 'dash' && dashPlan.segments === DASH_SEGMENTS
+        && dashPlan.variants === 2 && dashPlan.initIncluded === true,
+      JSON.stringify({
+        kind: dashPlan && dashPlan.kind,
+        segments: dashPlan && dashPlan.segments,
+        variants: dashPlan && dashPlan.variants,
+        initIncluded: dashPlan && dashPlan.initIncluded,
+        summary: dashPlan && dashPlan.summary,
+      }),
+    );
+
+    setPhase('DASH 下载');
+    const dashStart = await shell.eval(`window.nyx.mediaStart({ url: ${JSON.stringify(dashUrl)}, name: 'e2e-dash' })`);
+    const dashDone = dashStart && dashStart.ok ? await waitTaskEnd(shell, dashStart.id, 60000) : null;
+    const dashTarget = path.join(saveDir, 'e2e-dash.mp4');
+    const dashActual = fs.existsSync(dashTarget) ? fs.readFileSync(dashTarget) : Buffer.alloc(0);
+    check(
+      '12. DASH 拼出来的文件 = 初始化段 + 三段，逐字节一致（moov 丢了播放器就打不开）',
+      !!dashDone && dashDone.state === 'done' && dashActual.length === DASH_EXPECTED.length
+        && sha256(dashActual) === sha256(DASH_EXPECTED),
+      JSON.stringify({
+        state: dashDone && dashDone.state,
+        bytes: dashActual.length,
+        expect: DASH_EXPECTED.length,
+        actual: sha256(dashActual).slice(0, 16),
+      }),
+    );
     setPhase('收尾');
   } finally {
     clearTimeout(watchdog);

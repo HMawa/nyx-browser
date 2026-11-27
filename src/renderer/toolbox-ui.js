@@ -808,6 +808,7 @@ const TB = (key, vars) =>
       const bits = [];
       if (res.summary) bits.push(res.summary);
       if (res.segments) bits.push(`${res.segments}${TB(' 段')}`);
+      if (res.multiPeriod) bits.push(TB('这是多段清单，只解析了第一段'));
       if (res.encrypted) bits.push(TB('AES-128 加密：1.21.0 还不会解密（P1 才做），现在下回来是密文'));
       els.tbMediaPlanSummary.textContent = bits.join('｜') || TB('清单解析完成');
     }

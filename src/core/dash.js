@@ -1,0 +1,825 @@
+'use strict';
+
+/**
+ * MPEG-DASH（MPD）清单解析：纯逻辑，不碰网络、不碰磁盘、不读时钟。
+ *
+ * 为什么单独成模块：DASH 的地址规则比 HLS 绕得多（BaseURL 四层逐级拼接、
+ * SegmentTemplate 的 $Number$ / $Time$ 两套计数、SegmentTimeline 的 r=-1 重复、
+ * SegmentList / SegmentBase 两种完全不同的分片表达），把这些规则写成纯函数
+ * 就能用 20 多条断言离线跑完，不用起 Electron、不用真网络。
+ *
+ * 三条边界（与 hls.js 保持一致）：
+ * - 不做 DRM 破解：只要清单里出现 ContentProtection 就判 drm 并拒绝；
+ * - 不新增依赖：XML 只按 DASH 需要的程度手写解析（元素、属性、文本、实体）；
+ * - 隐私模式不落盘：这里只解析，落盘由下载层决定。
+ *
+ * 已知边界（1.21.0 P0）：只看第一个 Period；SegmentBase 单文件索引式不下载。
+ */
+
+/** 单份清单允许的最大分片数（防止坏清单把内存和用户带宽吃光） */
+const MAX_SEGMENTS = 5000;
+
+/** 解析阶段最多展开这么多段：比上限多 1，用来区分"正好到上限"与"明显超了" */
+const EXPAND_LIMIT = MAX_SEGMENTS + 1;
+
+/** 只认 XML 里最常见的五个命名实体；数字实体另外处理 */
+const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/* ------------------------------ 实体与 XML ------------------------------ */
+
+/** 还原 `&amp;` / `&#38;` / `&#x26;` 这类实体；认不出就原样保留，不抛错 */
+function decodeEntities(text) {
+  return String(text || '').replace(/&(#x[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]*);/g, (match, body) => {
+    if (body[0] === '#') {
+      const hex = body[1] === 'x' || body[1] === 'X';
+      const code = Number.parseInt(hex ? body.slice(2) : body.slice(1), hex ? 16 : 10);
+      if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
+        try {
+          return String.fromCodePoint(code);
+        } catch {
+          return match;
+        }
+      }
+      return match;
+    }
+    const key = body.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, key) ? NAMED_ENTITIES[key] : match;
+  });
+}
+
+/** `mpd:SegmentTemplate` → `SegmentTemplate`；没有前缀就原样返回 */
+function localNameOf(name) {
+  const text = String(name || '');
+  const colon = text.lastIndexOf(':');
+  return colon >= 0 ? text.slice(colon + 1) : text;
+}
+
+/**
+ * 从 `<` 位置读一个标签，直到引号外的 `>`。
+ * 返回 `{ name, localName, attrs, close, selfClosing, end }`；读到文件尾返回 null。
+ */
+function readTag(source, start) {
+  let cursor = start + 1;
+  let quote = '';
+  while (cursor < source.length) {
+    const ch = source[cursor];
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      break;
+    }
+    cursor += 1;
+  }
+  if (cursor >= source.length) return null;
+  let body = source.slice(start + 1, cursor);
+  let close = false;
+  let selfClosing = false;
+  if (body.startsWith('/')) {
+    close = true;
+    body = body.slice(1);
+  }
+  if (body.endsWith('/')) {
+    selfClosing = true;
+    body = body.slice(0, -1);
+  }
+  body = body.trim();
+  if (!body) return { name: '', localName: '', attrs: {}, close: false, selfClosing: true, end: cursor + 1 };
+  const space = body.search(/\s/);
+  const name = (space < 0 ? body : body.slice(0, space)).trim();
+  const attrText = space < 0 ? '' : body.slice(space);
+  const attrs = {};
+  if (attrText) {
+    const pattern = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+    let match = pattern.exec(attrText);
+    while (match) {
+      const value = match[2] !== undefined ? match[2] : match[3] !== undefined ? match[3] : match[4];
+      attrs[match[1]] = decodeEntities(value);
+      match = pattern.exec(attrText);
+    }
+  }
+  return { name, localName: localNameOf(name), attrs, close, selfClosing, end: cursor + 1 };
+}
+
+/**
+ * 极简 XML 树：只保留元素与文本，忽略注释 / 声明 / DOCTYPE / CDATA 标记。
+ * DASH 清单不需要完整 XML 语义，这样就不引第三方库。
+ */
+function parseXml(text) {
+  const document = { name: '#document', localName: '#document', attrs: {}, children: [], text: '' };
+  const stack = [document];
+  const source = String(text || '');
+  const appendText = (chunk, decode) => {
+    const current = stack[stack.length - 1];
+    const value = decode ? decodeEntities(chunk) : chunk;
+    if (value) current.text += value;
+  };
+  let index = 0;
+  while (index < source.length) {
+    const lt = source.indexOf('<', index);
+    if (lt < 0) {
+      appendText(source.slice(index), true);
+      break;
+    }
+    if (lt > index) appendText(source.slice(index, lt), true);
+    if (source.startsWith('<!--', lt)) {
+      const end = source.indexOf('-->', lt + 4);
+      index = end < 0 ? source.length : end + 3;
+      continue;
+    }
+    if (source.startsWith('<![CDATA[', lt)) {
+      const end = source.indexOf(']]>', lt + 9);
+      appendText(end < 0 ? source.slice(lt + 9) : source.slice(lt + 9, end), false);
+      index = end < 0 ? source.length : end + 3;
+      continue;
+    }
+    if (source.startsWith('<?', lt)) {
+      const end = source.indexOf('?>', lt + 2);
+      index = end < 0 ? source.length : end + 2;
+      continue;
+    }
+    if (source.startsWith('<!', lt)) {
+      const end = source.indexOf('>', lt + 2);
+      index = end < 0 ? source.length : end + 1;
+      continue;
+    }
+    const tag = readTag(source, lt);
+    if (!tag) {
+      index = source.length;
+      break;
+    }
+    index = tag.end;
+    if (tag.close) {
+      for (let depth = stack.length - 1; depth > 0; depth -= 1) {
+        if (stack[depth].localName === tag.localName) {
+          stack.length = depth;
+          break;
+        }
+      }
+      continue;
+    }
+    if (!tag.name) continue;
+    const node = { name: tag.name, localName: tag.localName, attrs: tag.attrs, children: [], text: '' };
+    stack[stack.length - 1].children.push(node);
+    if (!tag.selfClosing) stack.push(node);
+  }
+  return document;
+}
+
+/* ------------------------------ 节点取值 ------------------------------ */
+
+/** 属性读取：先按原名，再按去前缀的本地名（兼容 `mpd:type` 这类写法） */
+function attr(node, name, fallback) {
+  if (!node || !node.attrs) return fallback;
+  const attrs = node.attrs;
+  if (Object.prototype.hasOwnProperty.call(attrs, name)) return attrs[name];
+  const lower = String(name).toLowerCase();
+  for (const key of Object.keys(attrs)) {
+    if (localNameOf(key).toLowerCase() === lower) return attrs[key];
+  }
+  return fallback;
+}
+
+/** 直接子元素里挑出指定本地名的，保持文档顺序 */
+function children(node, localName) {
+  const list = node && Array.isArray(node.children) ? node.children : [];
+  return localName ? list.filter((child) => child.localName === localName) : list;
+}
+
+/** 第一个同名子元素，没有就 null */
+function firstChild(node, localName) {
+  return children(node, localName)[0] || null;
+}
+
+/** 元素的直接文本（BaseURL 会用到），去首尾空白 */
+function textOf(node) {
+  return node && typeof node.text === 'string' ? node.text.trim() : '';
+}
+
+/** 深度优先遍历整棵树（DRM 判定要在任何层级找 ContentProtection） */
+function walk(node, visitor) {
+  if (!node) return;
+  visitor(node);
+  for (const child of node.children || []) walk(child, visitor);
+}
+
+/** 字符串转数字；空串 / 非法值给 fallback（默认 0） */
+function toNumber(value, fallback) {
+  const num = Number(String(value === undefined || value === null ? '' : value).trim());
+  if (Number.isFinite(num)) return num;
+  return fallback === undefined ? 0 : fallback;
+}
+
+/** 秒数保留三位小数，避免 0.1 + 0.2 这类浮点噪音进断言与界面 */
+function roundSeconds(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.round(num * 1000) / 1000;
+}
+
+/* ------------------------------ 地址与时长 ------------------------------ */
+
+/**
+ * 逐层拼 BaseURL：父地址 + 相对地址，出来的是绝对地址。
+ * 父地址不合法时尽量拼出能看的串（不抛错），保证解析不因一个坏 BaseURL 整份失败。
+ */
+function joinBaseUrl(parentBase, childText) {
+  const text = String(childText || '').trim();
+  const parent = String(parentBase || '').trim();
+  if (!text) return parent;
+  try {
+    return new URL(text, parent).href;
+  } catch {
+    // 绝对地址自己就能成立；相对地址只能靠字符串拼接兜住
+    try {
+      return new URL(text).href;
+    } catch {
+      if (!parent) return text;
+      return parent.endsWith('/') ? `${parent}${text}` : `${parent}/${text}`;
+    }
+  }
+}
+
+/** 分片地址补全：base 是这一档码率自己的绝对目录地址 */
+function resolveUrl(raw, baseUrl) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  try {
+    return new URL(text, String(baseUrl || '')).href;
+  } catch {
+    try {
+      return new URL(text).href;
+    } catch {
+      return text;
+    }
+  }
+}
+
+/**
+ * 解析 ISO 8601 时长：`PT1H2M3.5S` / `PT30S` / `P1DT2H` → 秒。
+ * 解析不了返回 0（调用方据此说"没写总时长"，不编一个数）。
+ */
+function parseIsoDuration(text) {
+  const source = String(text || '').trim();
+  if (!source) return 0;
+  const match = /^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/i.exec(source);
+  if (!match) return 0;
+  const days = Number(match[1] || 0);
+  const hours = Number(match[2] || 0);
+  const minutes = Number(match[3] || 0);
+  const seconds = Number(match[4] || 0);
+  const total = days * 86400 + hours * 3600 + minutes * 60 + seconds;
+  if (!Number.isFinite(total) || total < 0) return 0;
+  return Math.round(total * 1e6) / 1e6;
+}
+
+/* ------------------------------ 模板与时间线 ------------------------------ */
+
+/**
+ * 替换 SegmentTemplate 里的占位符：
+ * `$RepresentationID$`、`$Number$`、`$Bandwidth$`、`$Time$`，
+ * 也认 `$Number%05d$` 这种 printf 写法（按宽度补零）。未知占位符原样保留。
+ */
+function resolveTemplate(template, vars) {
+  const source = String(template || '');
+  if (!source) return '';
+  const table = vars || {};
+  return source.replace(/\$(\$|[A-Za-z][A-Za-z0-9]*)(?:%0?(\d*)d)?\$/g, (match, name, width) => {
+    if (name === '$') return '$';
+    if (!Object.prototype.hasOwnProperty.call(table, name)) return match;
+    const value = table[name];
+    if (value === undefined || value === null) return match;
+    const text = String(value);
+    if (width) {
+      const target = Math.max(1, Number(width) || 0);
+      return text.padStart(target, '0');
+    }
+    return text;
+  });
+}
+
+/**
+ * 把 `<SegmentTimeline>` 展开成 `[{ t, d }]`（t 是段起始时间，单位 timescale ticks）。
+ * r 的语义：缺省 0 表示只出现一次；正数表示额外重复 r 次；-1 表示一直重复到
+ * 下一个 `<S>` 的 t、Period 结束，或者（两者都没有时）MAX_SEGMENTS 上限。
+ */
+function expandTimeline(timelineNode, options) {
+  const opts = options || {};
+  const limit = Number.isInteger(opts.limit) ? opts.limit : EXPAND_LIMIT;
+  const periodEndTicks = Number.isFinite(opts.periodEndTicks) ? opts.periodEndTicks : null;
+  const items = children(timelineNode, 'S');
+  const out = [];
+  let cursor = 0;
+  for (let index = 0; index < items.length; index += 1) {
+    if (out.length >= limit) break;
+    const node = items[index];
+    const duration = toNumber(attr(node, 'd', ''), 0);
+    if (!(duration > 0)) break; // 没有 d 的 S 算不出来，后面的也别瞎猜
+    const rawT = attr(node, 't', '');
+    const hasT = String(rawT === undefined || rawT === null ? '' : rawT).trim() !== '';
+    const start = hasT ? toNumber(rawT, 0) : cursor;
+    const rawR = attr(node, 'r', '');
+    const repeat = String(rawR === undefined || rawR === null ? '' : rawR).trim() === '' ? 0 : toNumber(rawR, 0);
+    let count = 1;
+    if (repeat >= 0) {
+      count = repeat + 1;
+    } else {
+      const next = items[index + 1];
+      const nextT = next ? attr(next, 't', '') : '';
+      const nextHasT = next ? String(nextT === undefined || nextT === null ? '' : nextT).trim() !== '' : false;
+      if (nextHasT) {
+        count = Math.ceil((toNumber(nextT, 0) - start) / duration);
+      } else if (next) {
+        // 下一条没写 t，默认接着这一条走；r=-1 没有可数的终点，按一条处理
+        count = 1;
+      } else if (periodEndTicks !== null) {
+        count = Math.ceil((periodEndTicks - start) / duration);
+      } else {
+        // 契约：没有下一个 S、也没有 Period 终点时，重复到 MAX_SEGMENTS 为止
+        count = Math.max(1, MAX_SEGMENTS - out.length);
+      }
+    }
+    if (!Number.isFinite(count) || count <= 0) count = 1;
+    const room = limit - out.length;
+    if (room <= 0) break;
+    count = Math.min(count, room);
+    for (let step = 0; step < count; step += 1) {
+      out.push({ t: start + step * duration, d: duration });
+    }
+    cursor = start + count * duration;
+  }
+  return out;
+}
+
+/* ------------------------------ 分片构建 ------------------------------ */
+
+/**
+ * SegmentTemplate 的写法有两种：带 SegmentTimeline（$Time$ 有真实起点）和只给
+ * duration（按 Period 总时长平均切，$Time$ 用"序号 × 每段 ticks"推）。
+ */
+function buildTemplateSegments(options) {
+  const template = options.template;
+  const base = options.base;
+  const id = options.id;
+  const bandwidth = options.bandwidth;
+  const media = options.media;
+  const result = { init: null, segments: [], reason: '' };
+  const timescale = Math.max(1, toNumber(attr(template, 'timescale', '1'), 1));
+  const startNumber = toNumber(attr(template, 'startNumber', '1'), 1);
+  const initTemplate = String(attr(template, 'initialization', '') || '').trim();
+
+  if (initTemplate) {
+    const url = resolveTemplate(initTemplate, {
+      RepresentationID: id,
+      Bandwidth: bandwidth,
+      Number: startNumber,
+      Time: 0,
+    });
+    result.init = { url: resolveUrl(url, base) };
+  }
+
+  const makeSegment = (position, startTicks, durationTicks) => ({
+    url: resolveUrl(
+      resolveTemplate(media, {
+        RepresentationID: id,
+        Bandwidth: bandwidth,
+        Number: startNumber + position,
+        Time: startTicks,
+      }),
+      base,
+    ),
+    index: position,
+    duration: roundSeconds(durationTicks / timescale),
+  });
+
+  const timelineNode = firstChild(template, 'SegmentTimeline');
+  if (timelineNode) {
+    const entries = expandTimeline(timelineNode, {
+      periodEndTicks: options.periodDuration > 0 ? options.periodDuration * timescale : null,
+    });
+    result.segments = entries.map((entry, position) => makeSegment(position, entry.t, entry.d));
+    if (!result.segments.length) {
+      result.reason = '这份码率的 SegmentTimeline 里没有可用的 <S> 分段条目。';
+    }
+    return result;
+  }
+
+  const segmentTicks = toNumber(attr(template, 'duration', ''), 0);
+  if (!(segmentTicks > 0)) {
+    result.reason = '这份码率的 SegmentTemplate 既没有 SegmentTimeline，也没有 duration 属性，算不出每段多长。';
+    return result;
+  }
+  if (!(options.periodDuration > 0)) {
+    result.reason = '清单里没写总时长（mediaPresentationDuration / Period@duration），算不出要下多少段。';
+    return result;
+  }
+  const total = Math.ceil((options.periodDuration * timescale) / segmentTicks - 1e-9);
+  const count = Math.max(0, Math.min(EXPAND_LIMIT, total));
+  for (let position = 0; position < count; position += 1) {
+    result.segments.push(makeSegment(position, position * segmentTicks, segmentTicks));
+  }
+  return result;
+}
+
+/** SegmentList：Init 用 `<Initialization sourceURL>`，分片逐个列在 `<SegmentURL media>` */
+function buildListSegments(options) {
+  const list = options.list;
+  const base = options.base;
+  const result = { init: null, segments: [], reason: '' };
+  const timescale = Math.max(1, toNumber(attr(list, 'timescale', '1'), 1));
+  const defaultTicks = toNumber(attr(list, 'duration', ''), 0);
+  const initNode = firstChild(list, 'Initialization');
+  const sourceUrl = initNode ? String(attr(initNode, 'sourceURL', '') || '').trim() : '';
+  if (sourceUrl) result.init = { url: resolveUrl(sourceUrl, base) };
+
+  const timelineNode = firstChild(list, 'SegmentTimeline');
+  const entries = timelineNode
+    ? expandTimeline(timelineNode, {
+        periodEndTicks: options.periodDuration > 0 ? options.periodDuration * timescale : null,
+      })
+    : [];
+
+  for (const node of children(list, 'SegmentURL')) {
+    const url = resolveUrl(String(attr(node, 'media', '') || '').trim(), base);
+    if (!url) continue;
+    const position = result.segments.length;
+    const durationTicks = entries[position] ? entries[position].d : defaultTicks;
+    const segment = {
+      url,
+      index: position,
+      duration: roundSeconds(durationTicks / timescale),
+    };
+    const mediaRange = String(attr(node, 'mediaRange', '') || '').trim();
+    if (mediaRange) segment.byteRange = mediaRange;
+    result.segments.push(segment);
+  }
+  if (!result.segments.length) {
+    result.reason = '这份码率的 SegmentList 里没有可用的 SegmentURL 分片地址。';
+  }
+  return result;
+}
+
+/** SegmentTemplate 在 AdaptationSet 与 Representation 两级都可能有，属性逐项合并（近的赢） */
+function mergeSegmentTemplate(parent, child) {
+  if (!parent && !child) return null;
+  if (!parent) return child;
+  if (!child) return parent;
+  const attrs = { ...parent.attrs, ...child.attrs };
+  const timeline = firstChild(child, 'SegmentTimeline') || firstChild(parent, 'SegmentTimeline');
+  return { attrs, children: timeline ? [timeline] : [] };
+}
+
+/** SegmentList 同理：属性叠加，Initialization / SegmentTimeline / SegmentURL 按"近的优先" */
+function mergeSegmentList(parent, child) {
+  if (!parent && !child) return null;
+  if (!parent) return child;
+  if (!child) return parent;
+  const attrs = { ...parent.attrs, ...child.attrs };
+  const init = firstChild(child, 'Initialization') || firstChild(parent, 'Initialization');
+  const timeline = firstChild(child, 'SegmentTimeline') || firstChild(parent, 'SegmentTimeline');
+  const urls = children(child, 'SegmentURL').length ? children(child, 'SegmentURL') : children(parent, 'SegmentURL');
+  const merged = [];
+  if (init) merged.push(init);
+  if (timeline) merged.push(timeline);
+  merged.push(...urls);
+  return { attrs, children: merged };
+}
+
+/**
+ * 从 `<Representation>` 生成一档码率的计划数据。
+ * 分片来源优先级：SegmentTemplate → SegmentList → SegmentBase。
+ */
+function buildRepresentation(input) {
+  const repNode = input.representation;
+  const asNode = input.adaptationSet || null;
+  const id = String(attr(repNode, 'id', '') || '').trim();
+  const bandwidth = toNumber(attr(repNode, 'bandwidth', ''), 0);
+  const width = toNumber(attr(repNode, 'width', ''), 0) || toNumber(attr(asNode, 'width', ''), 0);
+  const height = toNumber(attr(repNode, 'height', ''), 0) || toNumber(attr(asNode, 'height', ''), 0);
+  const mimeType = String(attr(repNode, 'mimeType', '') || attr(asNode, 'mimeType', '') || '');
+  const codecs = String(attr(repNode, 'codecs', '') || attr(asNode, 'codecs', '') || '');
+  const repBase = joinBaseUrl(input.baseUrl, textOf(firstChild(repNode, 'BaseURL')));
+
+  let init = null;
+  let segments = [];
+  let segmentBase = false;
+  let reason = '';
+
+  const template = mergeSegmentTemplate(firstChild(asNode, 'SegmentTemplate'), firstChild(repNode, 'SegmentTemplate'));
+  const templateMedia = template ? String(attr(template, 'media', '') || '').trim() : '';
+
+  if (template && templateMedia) {
+    const built = buildTemplateSegments({
+      template,
+      media: templateMedia,
+      id,
+      bandwidth,
+      base: repBase,
+      periodDuration: input.periodDuration,
+    });
+    init = built.init;
+    segments = built.segments;
+    reason = built.reason;
+  } else {
+    const list = mergeSegmentList(firstChild(asNode, 'SegmentList'), firstChild(repNode, 'SegmentList'));
+    if (list) {
+      const built = buildListSegments({
+        list,
+        base: repBase,
+        periodDuration: input.periodDuration,
+      });
+      init = built.init;
+      segments = built.segments;
+      reason = built.reason;
+    } else {
+      const baseNode = firstChild(repNode, 'SegmentBase') || firstChild(asNode, 'SegmentBase');
+      if (baseNode) {
+        // 单文件索引式：不产生分片，只打标记，交给 planDashDownload 说"还没支持"
+        segmentBase = true;
+        const initNode = firstChild(baseNode, 'Initialization');
+        const sourceUrl = initNode ? String(attr(initNode, 'sourceURL', '') || '').trim() : '';
+        if (sourceUrl) init = { url: resolveUrl(sourceUrl, repBase) };
+      } else if (template) {
+        reason = '这份码率的 SegmentTemplate 缺少 media 属性，拼不出分片地址。';
+      } else {
+        reason = '这份码率没有给出分片方式（没有 SegmentTemplate / SegmentList / SegmentBase），拿不到分片地址。';
+      }
+    }
+  }
+
+  const totalDuration = roundSeconds(segments.reduce((sum, item) => sum + (item.duration || 0), 0));
+  const rep = {
+    id,
+    bandwidth,
+    width,
+    height,
+    mimeType,
+    codecs,
+    init,
+    segments,
+    totalDuration,
+    segmentCount: segments.length,
+    segmentBase,
+    // 清单级信息挂在每一档上：planDashDownload(rep) 只接一档也能说清为什么不能下
+    drm: Boolean(input.drm),
+    drmReason: input.drmReason || '',
+    live: Boolean(input.live),
+  };
+  if (reason) rep.reason = reason;
+  return rep;
+}
+
+/* ------------------------------ DRM 与清单 ------------------------------ */
+
+/**
+ * DRM 判定：只要任何层级出现 `<ContentProtection>` 就按受保护处理（宁可错拒，
+ * 也不把加密内容下成乱码）；括号里的名字按 widevine / playready / mp4protection /
+ * cenc 的顺序取，都认不出就写 ContentProtection。
+ */
+function detectDrm(root) {
+  const flags = { widevine: false, playready: false, mp4protection: false, cenc: false };
+  let seen = false;
+  walk(root, (node) => {
+    if (node.localName !== 'ContentProtection') return;
+    seen = true;
+    const chunks = [];
+    for (const key of Object.keys(node.attrs)) chunks.push(key, String(node.attrs[key] || ''));
+    if (node.text) chunks.push(node.text);
+    for (const chunk of chunks) {
+      const text = String(chunk).toLowerCase();
+      if (text.includes('urn:mpeg:dash:mp4protection') || text.includes('mp4protection')) flags.mp4protection = true;
+      if (text.includes('widevine')) flags.widevine = true;
+      if (text.includes('playready')) flags.playready = true;
+      if (text.includes('cenc')) flags.cenc = true;
+    }
+  });
+  if (!seen) return { drm: false, drmReason: '' };
+  const label = flags.widevine
+    ? 'widevine'
+    : flags.playready
+      ? 'playready'
+      : flags.mp4protection
+        ? 'mp4protection'
+        : flags.cenc
+          ? 'cenc'
+          : 'ContentProtection';
+  return { drm: true, drmReason: `这份清单声明了 DRM 保护（${label}），不做破解，已停止。` };
+}
+
+/**
+ * 解析 MPD 文本。
+ *
+ * @param {string} text MPD 内容
+ * @param {string} baseUrl MPD 自己的绝对地址（相对 BaseURL 按它补全）
+ * @returns {object} 成功 `{ok:true, ...}`；失败 `{ok:false, isDash, reason}`
+ */
+function parseMpd(text, baseUrl) {
+  const source = text === undefined || text === null ? '' : String(text);
+  if (!source.trim()) {
+    return { ok: false, isDash: false, reason: '清单是空的，没有内容可以解析。' };
+  }
+  // isDash 只看"像不像 MPD"，和解析成不成功无关：坏 XML 也要让调用方知道这是 DASH
+  const looksDash = /<(?:[A-Za-z_][\w.-]*:)?MPD[\s/>]/i.test(source);
+  const document = parseXml(source);
+  const root = (document.children || []).find((node) => node.localName === 'MPD') || null;
+  if (!root) {
+    return {
+      ok: false,
+      isDash: looksDash,
+      reason: looksDash
+        ? '清单里有 <MPD>，但 XML 结构不完整，没能解析出根元素。'
+        : '这不是 DASH 清单（没找到 <MPD> 根元素）。',
+    };
+  }
+
+  const typeText = String(attr(root, 'type', 'static') || 'static').trim().toLowerCase();
+  const live = typeText === 'dynamic';
+  const type = live ? 'dynamic' : 'static';
+  const mpdDuration = parseIsoDuration(attr(root, 'mediaPresentationDuration', ''));
+  const minBufferTime = parseIsoDuration(attr(root, 'minBufferTime', ''));
+  const mpdBase = joinBaseUrl(String(baseUrl || '').trim(), textOf(firstChild(root, 'BaseURL')));
+  const drmInfo = detectDrm(root);
+
+  const periodNodes = children(root, 'Period');
+  const multiPeriod = periodNodes.length > 1;
+  // 契约：只看第一个 Period（多 Period 标记出来，但不报错）
+  const period = periodNodes.length ? periodNodes[0] : root;
+  const hasPeriod = periodNodes.length > 0;
+  const periodBase = hasPeriod ? joinBaseUrl(mpdBase, textOf(firstChild(period, 'BaseURL'))) : mpdBase;
+  const periodStart = hasPeriod ? parseIsoDuration(attr(period, 'start', '')) : 0;
+  const ownDuration = hasPeriod ? parseIsoDuration(attr(period, 'duration', '')) : 0;
+  let periodDuration = ownDuration;
+  if (!(periodDuration > 0) && mpdDuration > 0) {
+    // 单 Period 的常见写法：Period 不写 duration，用 MPD 的总时长
+    periodDuration = Math.max(0, mpdDuration - periodStart);
+  }
+
+  const representations = [];
+  const adaptationSets = children(period, 'AdaptationSet');
+  if (adaptationSets.length) {
+    for (const asNode of adaptationSets) {
+      const asBase = joinBaseUrl(periodBase, textOf(firstChild(asNode, 'BaseURL')));
+      for (const repNode of children(asNode, 'Representation')) {
+        representations.push(
+          buildRepresentation({
+            representation: repNode,
+            adaptationSet: asNode,
+            baseUrl: asBase,
+            periodDuration,
+            drm: drmInfo.drm,
+            drmReason: drmInfo.drmReason,
+            live,
+          }),
+        );
+      }
+    }
+  } else {
+    // 容错：极简清单可能把 Representation 直接挂在 Period 下
+    for (const repNode of children(period, 'Representation')) {
+      representations.push(
+        buildRepresentation({
+          representation: repNode,
+          adaptationSet: null,
+          baseUrl: periodBase,
+          periodDuration,
+          drm: drmInfo.drm,
+          drmReason: drmInfo.drmReason,
+          live,
+        }),
+      );
+    }
+  }
+
+  if (!representations.length) {
+    return { ok: false, isDash: true, reason: '这份 DASH 清单里没有找到任何码率（Representation），没法选档。' };
+  }
+
+  return {
+    ok: true,
+    isDash: true,
+    type,
+    live,
+    drm: drmInfo.drm,
+    drmReason: drmInfo.drmReason,
+    representations,
+    duration: mpdDuration > 0 ? mpdDuration : periodDuration,
+    minBufferTime,
+    baseUrl: mpdBase,
+    multiPeriod,
+  };
+}
+
+/* ------------------------------ 下载计划与文案 ------------------------------ */
+
+/**
+ * 判断一档码率能不能下。
+ *
+ * 判定顺序（与界面提示一一对应）：没有分片 → 有 DRM → 直播 → SegmentBase → 超上限。
+ * 注意 SegmentBase 本身就不产出分片，所以要把它和"完全没有分片信息"分开判，
+ * 否则永远只会报"没有分片"，说不出"单文件索引还没支持"。
+ *
+ * @param {object} rep parseMpd 返回的某一档
+ * @returns {{ok:true, segments:Array, totalDuration:number}|{ok:false, reason:string}}
+ */
+function planDashDownload(rep) {
+  const segments = rep && Array.isArray(rep.segments) ? rep.segments : [];
+  const segmentBase = Boolean(rep && rep.segmentBase);
+  if (!segments.length && !segmentBase) {
+    return {
+      ok: false,
+      reason: (rep && rep.reason) || '这份码率没有分片（清单里没有分片地址），现在下不了。',
+    };
+  }
+  if (rep && rep.drm) {
+    return { ok: false, reason: rep.drmReason || '这份内容受 DRM 保护，本工具不处理。' };
+  }
+  if (rep && rep.live) {
+    return { ok: false, reason: '这是直播流（type="dynamic"），直播要边下边等，1.21.0 不做。' };
+  }
+  if (segmentBase) {
+    return {
+      ok: false,
+      reason: '这份清单用的是单文件索引（SegmentBase），按索引区间定位一个整文件的方式 1.21.0 还没支持，现在下不了。',
+    };
+  }
+  if (segments.length > MAX_SEGMENTS) {
+    return {
+      ok: false,
+      reason: `分段太多（${segments.length} 段，上限 ${MAX_SEGMENTS} 段），为了不让一次下载失控，这条先不下。`,
+    };
+  }
+  const totalDuration = roundSeconds(segments.reduce((sum, item) => sum + (item.duration || 0), 0));
+  return { ok: true, segments, totalDuration };
+}
+
+/** 码率转人话：5200000 → `5.2 Mbps`；太小就写 Kbps */
+function formatBandwidth(bandwidth) {
+  const value = Number(bandwidth) || 0;
+  if (value <= 0) return '';
+  if (value >= 1000000) {
+    const mbps = Math.round(value / 100000) / 10;
+    return `${Number.isInteger(mbps) ? String(mbps) : mbps.toFixed(1)} Mbps`;
+  }
+  const kbps = Math.round(value / 100) / 10;
+  return `${Number.isInteger(kbps) ? String(kbps) : kbps.toFixed(1)} Kbps`;
+}
+
+/** 秒数转人话：24 → `24`，24.5 → `24.5` */
+function formatSeconds(value) {
+  const num = Number(value) || 0;
+  const rounded = Math.round(num * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/**
+ * 给界面用的一句中文摘要，例如
+ * `DASH · 1920×1080 · 5.2 Mbps · 6 段 · 约 24 秒（未加密）`。
+ * 直播开头加 `直播 · `，受保护时结尾换成 `（有 DRM 保护）`。
+ *
+ * @param {object} parsed parseMpd 的返回值
+ * @param {object} [rep] 指定哪一档；不给就按最高码率挑
+ */
+function describePlan(parsed, rep) {
+  const info = parsed || {};
+  if (info.ok === false) return info.reason || '这份 DASH 清单现在看不了。';
+  const target = rep || pickRepresentation(info, { prefer: 'highest' }) || null;
+  const parts = [];
+  if (info.live) parts.push('直播');
+  parts.push('DASH');
+  if (target && target.width && target.height) parts.push(`${target.width}×${target.height}`);
+  const bandwidth = formatBandwidth(target ? target.bandwidth : 0);
+  if (bandwidth) parts.push(bandwidth);
+  parts.push(`${target && Number.isFinite(target.segmentCount) ? target.segmentCount : 0} 段`);
+  const seconds = target && target.totalDuration > 0 ? target.totalDuration : Number(info.duration) || 0;
+  parts.push(seconds > 0 ? `约 ${formatSeconds(seconds)} 秒` : '时长未知');
+  const suffix = info.drm || (target && target.drm) ? '（有 DRM 保护）' : '（未加密）';
+  return `${parts.join(' · ')}${suffix}`;
+}
+
+/**
+ * 选一档码率：默认按带宽最高，`prefer:'lowest'` 按最低；同带宽保持清单原顺序。
+ * 没有码率时返回 null。
+ */
+function pickRepresentation(parsed, options) {
+  const list = parsed && Array.isArray(parsed.representations) ? parsed.representations : [];
+  if (!list.length) return null;
+  const prefer = options && options.prefer === 'lowest' ? 'lowest' : 'highest';
+  let chosen = list[0];
+  for (const rep of list) {
+    const current = Number(rep && rep.bandwidth) || 0;
+    const best = Number(chosen && chosen.bandwidth) || 0;
+    if (prefer === 'lowest' ? current < best : current > best) chosen = rep;
+  }
+  return chosen;
+}
+
+module.exports = {
+  MAX_SEGMENTS,
+  parseMpd,
+  resolveTemplate,
+  parseIsoDuration,
+  planDashDownload,
+  describePlan,
+  pickRepresentation,
+};

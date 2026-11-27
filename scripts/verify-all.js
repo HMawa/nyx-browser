@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把六十七个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把六十八个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -518,7 +518,7 @@ const STEPS = [
     label: '媒体下载真机 e2e',
     script: 'verify-media-e2e.js',
     runner: 'electron',
-    items: '10 项',
+    items: '12 项',
     // 单跑约 64 秒；全量回归里机器被前面的脚本压得很重，给足余量，
     // 真挂死由脚本自己的 200 秒看门狗报「卡在哪个阶段」。
     timeoutMs: 300000,
@@ -527,6 +527,12 @@ const STEPS = [
     label: '媒体下载历史',
     script: 'verify-media-history.js',
     items: '18 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: '媒体 DASH 解析',
+    script: 'verify-dash.js',
+    items: '32 项',
     timeoutMs: 60000,
   },
 ];
