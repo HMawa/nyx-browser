@@ -643,7 +643,9 @@ check('34. 界面：动作表旁边也有「导出 CSV」，走同一个时间�
   assert(/bindAuditExport\('btn-agent-actions-export', 'actions', 'agent-actions-audit-note'\);/.test(js), '动作表要绑成 actions');
   assert(/function bindAuditExport\(buttonId, kind, noteId\)/.test(js), '缺共用绑定函数');
   assert(/agentSettingsAuditExport\(\{ days, kind \}\)/.test(js), '导出要带上 kind');
-  assert(/当前内核不支持导出\$\{what\}/.test(js), '不支持时要说清是哪一张表');
+  // 1.20.1 之后这句走语言包（`tr('…', '中文原文', { what })`），所以断言改成盯「键 + 中文原文 + {what} 占位符」：
+  // 这比盯旧的字面量更严——键必须在两个语言包里都存在（verify-i18n 也会查），而且句子里必须真的能说出是哪一张表。
+  assert(/tr\('settings\.dynamic\.unsupportedExport', '当前内核不支持导出\{what\}。'/.test(js), '不支持时要说清是哪一张表');
   return 'ok';
 });
 

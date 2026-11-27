@@ -983,7 +983,8 @@ check('56. 接线：存模板与删模板各一个 IPC，界面输入框与删�
   assert.ok(html.includes('id="offline-private-template-name"'), '设置页缺命名输入框');
   assert.ok(html.includes('id="btn-offline-private-template-save"'), '设置页缺保存按钮');
   assert.ok(/function wireTemplateSave\(\)/.test(js), '缺保存按钮的绑定');
-  assert.ok(/template\.custom \? `\$\{template\.label\}（我的）`/.test(js), '自定义模板要有标记');
+  // 1.20.1 之后这个标记走语言包（`tr('…', '{label}（我的）', { label })`），断言改成盯键 + 中文原文 + 占位符。
+  assert.ok(/tr\('settings\.dynamic\.myTemplateLabel', '\{label\}（我的）'/.test(js), '自定义模板要有标记');
   assert.ok(/offlineCachePrivateTemplateRemove\(\{ key: template\.key \}\)/.test(js), '自定义模板要能删');
 });
 

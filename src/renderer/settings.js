@@ -468,7 +468,7 @@
     head.classList.add('fold-head');
     head.setAttribute('role', 'button');
     head.setAttribute('tabindex', '0');
-    head.setAttribute('title', `${title}：点击铺开或收回`);
+    head.setAttribute('title', tr('settings.dynamic.cardFoldTitle', '{title}：点击铺开或收回', { title }));
 
     const value = document.createElement('span');
     value.className = 'fold-value';
@@ -573,13 +573,13 @@
         openAll.type = 'button';
         openAll.className = 'btn btn-mini';
         openAll.dataset.foldAll = 'open';
-        openAll.textContent = '全部铺开';
+        openAll.textContent = tr('settings.dynamic.expandAll', '全部铺开');
 
         const closeAll = document.createElement('button');
         closeAll.type = 'button';
         closeAll.className = 'btn btn-mini';
         closeAll.dataset.foldAll = 'close';
-        closeAll.textContent = '全部收回';
+        closeAll.textContent = tr('settings.dynamic.collapseAll', '全部收回');
 
         tools.appendChild(openAll);
         tools.appendChild(closeAll);
@@ -726,7 +726,7 @@
 
       const groupEl = document.createElement('div');
       groupEl.className = 'mindmap-group';
-      groupEl.textContent = group.label || '未命名分组';
+      groupEl.textContent = group.label || tr('settings.dynamic.unnamedGroup', '未命名分组');
       block.appendChild(groupEl);
 
       const leaves = document.createElement('div');
@@ -904,7 +904,7 @@
     const advanced = document.createElement('details');
     advanced.className = 'net-advanced net-shell-only';
     const summary = document.createElement('summary');
-    summary.textContent = `③ ${terms.advancedTitle || '高级'}`;
+    summary.textContent = tr('settings.dynamic.advancedStepTitle', '③ {title}', { title: terms.advancedTitle || tr('settings.dynamic.advancedTitle', '高级') });
     advanced.appendChild(summary);
     for (const selector of ['#iface-card', '#smart-card', '#stat-grid', '#tabs', '.tab-panels']) {
       const node = main.querySelector(selector);
@@ -1111,12 +1111,12 @@
       }
       // 「跟随默认」这一项必须带出当前解析结果，否则用户不知道自动选了哪一档
       const auto = select.querySelector('option[value="auto"]');
-      if (auto) auto.textContent = `${tr('settings.networkFollowDefault', '跟随默认')}（${payload.label}）`;
+      if (auto) auto.textContent = tr('settings.dynamic.followDefaultWithLabel', '{mode}（{label}）', { mode: tr('settings.networkFollowDefault', '跟随默认'), label: payload.label });
       select.value = payload.saved === 'auto' ? 'auto' : payload.identity;
     }
 
     const label = byId('net-identity-label');
-    if (label) label.textContent = `接入方式：${payload.label}`;
+    if (label) label.textContent = tr('settings.dynamic.accessModeLine', '接入方式：{label}', { label: payload.label });
     // 事实陈述必须原样；上面的身份说明与范围说明两行小字已移除（2026-11-19）
     const statement = byId('net-identity-statement');
     if (statement) statement.textContent = payload.statement || '';
@@ -1202,14 +1202,14 @@ function wireScriptPolicy() {
       if (!res || res.ok === false) {
         const message = (res && res.error) || '未知原因';
         if (status) {
-          status.textContent = `没保存：${message}`;
+          status.textContent = tr('settings.dynamic.notSavedMsg', '没保存：{reason}', { reason: message });
           status.className = 'hint is-warn';
         }
         return;
       }
       applyScriptPolicy(res);
       if (status) {
-        status.textContent = '已保存。';
+        status.textContent = tr('settings.dynamic.savedFull', '已保存。');
         status.className = 'hint is-ok';
       }
     });
@@ -1437,7 +1437,7 @@ function wireNetIdentity() {
 
     const level = document.createElement('span');
     level.className = 'diag-level';
-    level.textContent = entry.level === 'error' ? '错误' : entry.level === 'warn' ? '警告' : '提示';
+    level.textContent = entry.level === 'error' ? tr('settings.dynamic.levelError', '错误') : entry.level === 'warn' ? tr('settings.dynamic.levelWarn', '警告') : tr('settings.dynamic.levelInfo', '提示');
 
     const body = document.createElement('span');
     body.className = 'diag-body';
@@ -1485,21 +1485,21 @@ function wireNetIdentity() {
       copy.dataset.wired = 'true';
       copy.addEventListener('click', async () => {
         if (!lastProcessText) {
-          if (statusEl) statusEl.textContent = '先刷新一次进程列表再复制。';
+          if (statusEl) statusEl.textContent = tr('settings.dynamic.refreshBeforeCopy', '先刷新一次进程列表再复制。');
           return;
         }
         if (!window.nyx.processCopy) return;
         const res = await window.nyx.processCopy({ text: lastProcessText });
         if (statusEl) {
           statusEl.className = res && res.ok === true ? 'hint' : 'hint is-warn';
-          statusEl.textContent = res && res.ok === true ? '已复制（可直接粘到任务管理器里对照）' : (res && res.error) || '没能复制';
+          statusEl.textContent = res && res.ok === true ? tr('settings.dynamic.copiedForTaskManager', '已复制（可直接粘到任务管理器里对照）') : (res && res.error) || tr('settings.dynamic.copyFailed', '没能复制');
         }
       });
     }
 
     if (!window.nyx.processList) {
       if (badge) { badge.textContent = tr('settings.dynamic.unavailable', '不可用'); badge.className = 'badge bad'; }
-      if (statusEl) statusEl.textContent = '当前内核不支持读取进程信息。';
+      if (statusEl) statusEl.textContent = tr('settings.dynamic.unsupportedReadProcesses', '当前内核不支持读取进程信息。');
       return;
     }
 
@@ -1508,14 +1508,14 @@ function wireNetIdentity() {
       if (badge) { badge.textContent = tr('settings.dynamic.unreadable', '读不到'); badge.className = 'badge bad'; }
       if (statusEl) {
         statusEl.className = 'hint is-warn';
-        statusEl.textContent = (res && res.error) || '读不到进程信息。';
+        statusEl.textContent = (res && res.error) || tr('settings.dynamic.cannotReadProcessInfo', '读不到进程信息。');
       }
       return;
     }
 
     lastProcessText = res.text || '';
     if (badge) {
-      badge.textContent = `${res.count} 个进程 · ${res.totalMb} MB`;
+      badge.textContent = tr('settings.dynamic.processCount', '{count} 个进程 · {totalMb} MB', { count: res.count, totalMb: res.totalMb });
       badge.className = 'badge ok';
     }
     rowsEl.textContent = '';
@@ -1553,7 +1553,7 @@ function wireNetIdentity() {
       status = await window.nyx.getDiagnosticsStatus();
     } catch (err) {
       if (statusEl) statusEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
-      if (gridEl) renderKvGrid(gridEl, [['错误', err.message]]);
+      if (gridEl) renderKvGrid(gridEl, [[tr('settings.dynamic.levelError', '错误'), err.message]]);
       return;
     }
     if (!status || !status.ok) {
@@ -1566,10 +1566,10 @@ function wireNetIdentity() {
 
     if (statusEl) {
       statusEl.textContent = counts.error
-        ? `${counts.error} 条错误`
+        ? tr('settings.dynamic.errorCount', '{count} 条错误', { count: counts.error })
         : counts.total
-          ? '无错误'
-          : '暂无记录';
+          ? tr('settings.dynamic.noErrors', '无错误')
+          : tr('settings.dynamic.noRecordsYet', '暂无记录');
       statusEl.classList.toggle('is-bad', Boolean(counts.error));
     }
 
@@ -1589,7 +1589,7 @@ function wireNetIdentity() {
     }
 
     if (countEl) {
-      countEl.textContent = `错误 ${counts.error} / 警告 ${counts.warn} / 提示 ${counts.info}`;
+      countEl.textContent = tr('settings.dynamic.levelCountsLine', '错误 {error} / 警告 {warn} / 提示 {info}', { error: counts.error, warn: counts.warn, info: counts.info });
     }
 
     let list = { items: [] };
@@ -1598,7 +1598,7 @@ function wireNetIdentity() {
     } catch (err) {
       if (listEl) {
         listEl.textContent = '';
-        listEl.appendChild(hintLine(`读取记录失败：${err.message}`));
+        listEl.appendChild(hintLine(tr('settings.dynamic.readRecordsFailed', '读取记录失败：{reason}', { reason: err.message })));
       }
       return;
     }
@@ -1650,7 +1650,7 @@ function wireNetIdentity() {
 
     const tag = document.createElement('span');
     tag.className = 'sw-role-tag';
-    tag.textContent = role.ok ? '与声明一致' : role.note || '与声明不一致';
+    tag.textContent = role.ok ? tr('settings.dynamic.matchesDeclared', '与声明一致') : role.note || tr('settings.dynamic.mismatchesDeclared', '与声明不一致');
     head.appendChild(tag);
     box.appendChild(head);
 
@@ -1694,13 +1694,13 @@ function wireNetIdentity() {
 
     const level = document.createElement('span');
     level.className = 'diag-level';
-    level.textContent = item.ok ? '可以' : item.found ? '偏宽' : '缺失';
+    level.textContent = item.ok ? tr('settings.dynamic.cspOk', '可以') : item.found ? tr('settings.dynamic.cspLoose', '偏宽') : tr('settings.dynamic.cspMissing', '缺失');
 
     const body = document.createElement('span');
     body.className = 'diag-body';
     body.textContent = item.ok
-      ? '来源限制正常'
-      : (item.warnings || []).join('；') || '需要检查';
+      ? tr('settings.dynamic.cspOriginRestricted', '来源限制正常')
+      : (item.warnings || []).join('；') || tr('settings.dynamic.cspNeedsReview', '需要检查');
 
     row.appendChild(file);
     row.appendChild(level);
@@ -1724,7 +1724,7 @@ function wireNetIdentity() {
         badgeEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
         badgeEl.classList.add('is-bad');
       }
-      if (summaryEl) renderKvGrid(summaryEl, [['错误', err.message]]);
+      if (summaryEl) renderKvGrid(summaryEl, [[tr('settings.dynamic.levelError', '错误'), err.message]]);
       return;
     }
 
@@ -1733,13 +1733,13 @@ function wireNetIdentity() {
         badgeEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
         badgeEl.classList.add('is-bad');
       }
-      if (summaryEl) renderKvGrid(summaryEl, [['错误', (data && data.error) || '未知原因']]);
+      if (summaryEl) renderKvGrid(summaryEl, [[tr('settings.dynamic.levelError', '错误'), (data && data.error) || '未知原因']]);
       return;
     }
 
     const summary = data.summary || {};
     if (badgeEl) {
-      badgeEl.textContent = data.ok ? '全部一致' : '有差异';
+      badgeEl.textContent = data.ok ? tr('settings.dynamic.allMatch', '全部一致') : tr('settings.dynamic.differs', '有差异');
       badgeEl.classList.toggle('is-bad', !data.ok);
     }
 
@@ -1762,19 +1762,19 @@ function wireNetIdentity() {
       rolesEl.textContent = '';
       const roles = data.roles || [];
       if (!roles.length) {
-        rolesEl.appendChild(hintLine('这一轮没有核对到任何窗口。'));
+        rolesEl.appendChild(hintLine(tr('settings.dynamic.noWindowChecked', '这一轮没有核对到任何窗口。')));
       } else {
         for (const role of roles) rolesEl.appendChild(buildSecurityRoleBlock(role));
       }
       for (const item of data.notCreated || []) {
-        rolesEl.appendChild(hintLine(`${item.label}：本次启动还没创建过，没验到（不是通过）。`));
+        rolesEl.appendChild(hintLine(tr('settings.dynamic.windowNeverCreated', '{label}：本次启动还没创建过，没验到（不是通过）。', { label: item.label })));
       }
     }
 
     if (cspEl) {
       cspEl.textContent = '';
       const rows = data.csp || [];
-      if (!rows.length) cspEl.appendChild(hintLine('没有扫到本地页面。'));
+      if (!rows.length) cspEl.appendChild(hintLine(tr('settings.dynamic.noLocalPages', '没有扫到本地页面。')));
       else for (const item of rows) cspEl.appendChild(buildCspBlock(item));
     }
   }
@@ -1791,13 +1791,13 @@ function wireNetIdentity() {
     btn.disabled = true;
     out.hidden = false;
     out.className = 'sw-probe-out';
-    out.textContent = '正在临时窗口里尝试注入…';
+    out.textContent = tr('settings.dynamic.injectingTrial', '正在临时窗口里尝试注入…');
 
     try {
       const result = await window.nyx.securityProbe();
       if (!result || result.ok !== true) {
         out.classList.add('is-bad');
-        out.textContent = `演示没能完成：${(result && (result.error || result.summary)) || '未知原因'}`;
+        out.textContent = tr('settings.dynamic.demoIncomplete', '演示没能完成：{reason}', { reason: (result && (result.error || result.summary)) || tr('settings.dynamic.unknownReason', '未知原因') });
         setStatus('注入演示没能跑起来，原因见下方', true);
         return;
       }
@@ -1822,7 +1822,7 @@ function wireNetIdentity() {
       if (passed) await loadSecuritySwitches();
     } catch (err) {
       out.classList.add('is-bad');
-      out.textContent = `演示没能完成：${err.message}`;
+      out.textContent = tr('settings.dynamic.demoIncomplete', '演示没能完成：{reason}', { reason: err.message });
       setStatus('注入演示没能跑起来，原因见下方', true);
     } finally {
       btn.disabled = false;
@@ -1928,7 +1928,7 @@ function wireNetIdentity() {
   async function saveUiPref(key, value) {
     const res = await window.nyx.setUiPref(key, value);
     if (!res || !res.ok) {
-      setStatus(`保存失败：${(res && res.error) || '未知原因'}`);
+      setStatus(tr('settings.dynamic.saveFailedReason', '保存失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') }));
       await loadUiPrefs();
       return;
     }
@@ -1936,7 +1936,7 @@ function wireNetIdentity() {
     if (key === 'motionLevel') {
       applySettingsMotion(res.ui);
       const motionLabel = res.ui && res.ui.motionLevel === 'lively' ? '活泼' : '克制';
-      byId('appearance-hint').textContent = `动效已切到「${motionLabel}」，主窗口与设置页都已生效。`;
+      byId('appearance-hint').textContent = tr('settings.dynamic.motionSwitched', '动效已切到「{label}」，主窗口与设置页都已生效。', { label: motionLabel });
       setStatus('外观设置已更新');
       return;
     }
@@ -1946,7 +1946,7 @@ function wireNetIdentity() {
         : key === 'toolbarLabels'
           ? '顶栏按钮文字'
           : '隐私模式开关';
-    byId('appearance-hint').textContent = `${label}已${value ? '显示' : '隐藏'}，主窗口顶栏已同步。`;
+    byId('appearance-hint').textContent = tr('settings.dynamic.labelShownHidden', '{label}已{state}，主窗口顶栏已同步。', { label, state: value ? tr('settings.dynamic.shownWord', '显示') : tr('settings.dynamic.hiddenWord', '隐藏') });
     setStatus('外观设置已更新');
   }
 
@@ -2130,13 +2130,13 @@ function wireNetIdentity() {
 
     const loadLanguage = async () => {
       if (!window.nyx || typeof window.nyx.languageState !== 'function') {
-        if (byId('lang-hint')) byId('lang-hint').textContent = '这个版本没有语言接口，界面固定简体中文。';
+        if (byId('lang-hint')) byId('lang-hint').textContent = tr('settings.dynamic.noLangApi', '这个版本没有语言接口，界面固定简体中文。');
         return;
       }
       const res = await window.nyx.languageState();
       if (!res || !res.ok) {
         if (byId('lang-hint')) {
-          byId('lang-hint').textContent = `语言读不出来：${(res && res.error) || '未知原因'}。界面暂时按中文显示。`;
+          byId('lang-hint').textContent = tr('settings.dynamic.langReadFailedFallback', '语言读不出来：{reason}。界面暂时按中文显示。', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
         }
         return;
       }
@@ -2145,10 +2145,10 @@ function wireNetIdentity() {
       if (byId('lang-hint')) {
         byId('lang-hint').textContent =
           res.resolved.source === 'preference'
-            ? '当前用的是你选的语言。语言偏好只存本机，重启后保持。'
+            ? tr('settings.dynamic.langChosenHint', '当前用的是你选的语言。语言偏好只存本机，重启后保持。')
             : res.resolved.source === 'system'
-              ? '你还没选过，现在跟随系统语言；选一次之后就按你的选择来。'
-              : '系统和偏好里都没有支持的语言，先用简体中文。';
+              ? tr('settings.dynamic.langNotChosen', '你还没选过，现在跟随系统语言；选一次之后就按你的选择来。')
+              : tr('settings.dynamic.noLangFallback', '系统和偏好里都没有支持的语言，先用简体中文。');
       }
     };
 
@@ -2165,7 +2165,7 @@ function wireNetIdentity() {
       renderLanguage();
       setStatus(`界面语言已改为${res.describe || value}（外壳立即生效）`);
       if (byId('lang-hint')) {
-        byId('lang-hint').textContent = '已按你的选择保存。英文界面正在逐批覆盖，设置页其余分区与主进程提示暂时仍是中文。';
+        byId('lang-hint').textContent = tr('settings.dynamic.langSavedHint', '已按你的选择保存。英文界面正在逐批覆盖，设置页其余分区与主进程提示暂时仍是中文。');
       }
     });
 
@@ -2200,9 +2200,9 @@ function wireNetIdentity() {
     uiPrefs = res.ui;
     document.documentElement.dataset.theme = theme;
     renderDisplayBadges(res.ui);
-    byId('appearance-hint').textContent = `主题已切换为${
+    byId('appearance-hint').textContent = tr('settings.dynamic.themeSwitched', '主题已切换为{name}，主窗口已同步。', { name: `${
       event.target.selectedOptions[0].textContent
-    }，主窗口已同步。`;
+    }` });
     setStatus('主题已切换');
   });
 
@@ -2215,7 +2215,7 @@ function wireNetIdentity() {
     await saveUiPref('toolbarLabels', true);
     await loadUiPrefs();
     byId('appearance-hint').textContent =
-      '已恢复默认外观：墨夜主题、克制动效、顶栏显示小字与链路徽标、模式开关。';
+      tr('settings.dynamic.appearanceDefaultsRestored', '已恢复默认外观：墨夜主题、克制动效、顶栏显示小字与链路徽标、模式开关。');
     setStatus('外观已恢复默认');
   });
 
@@ -2240,7 +2240,7 @@ function wireNetIdentity() {
     const permissions = status.permissions || {};
 
     const hardened = hardening.hardened === true || status.mode === 'private';
-    badge.textContent = hardened ? '隐私加固已装配' : '当前为普通模式';
+    badge.textContent = hardened ? tr('settings.dynamic.hardenedInstalled', '隐私加固已装配') : tr('settings.dynamic.normalModeNow', '当前为普通模式');
 
     const linkText = network.link === 'proxy' ? '代理' : network.link === 'direct' ? '直连' : '未知';
 
@@ -2252,7 +2252,7 @@ function wireNetIdentity() {
       ['加固装配', hardening.hardened === true ? '已装配' : hardened ? '随模式生效' : '未装配'],
       ['记住的授权', `${permissions.rememberedAllow || 0} 允许 / ${permissions.rememberedDeny || 0} 拒绝`],
       ['密码条目', vault.credentialCount ?? vault.credentials ?? 0],
-      ['表单记忆', vault.formCount ?? vault.forms ?? 0],
+      [tr('settings.dynamic.formMemory', '表单记忆'), vault.formCount ?? vault.forms ?? 0],
       ['加密后端', vault.backend || '—'],
       ['加密可用', vault.available ? '是' : '否'],
     ]);
@@ -2268,12 +2268,12 @@ function wireNetIdentity() {
 
     const summary = (view && view.summary) || {};
     const decisions = (view && view.decisions) || [];
-    badge.textContent = `本会话决策 ${summary.decisions ?? decisions.length} 条`;
+    badge.textContent = tr('settings.dynamic.decisionsCount', '本会话决策 {count} 条', { count: summary.decisions ?? decisions.length });
 
     if (!decisions.length) {
       const note = document.createElement('p');
       note.className = 'empty-note';
-      note.textContent = '本会话尚未发生权限请求。站点申请摄像头、定位、通知等权限时，决策会记录在这里。';
+      note.textContent = tr('settings.dynamic.permissionDecisionsEmpty', '本会话尚未发生权限请求。站点申请摄像头、定位、通知等权限时，决策会记录在这里。');
       wrap.appendChild(note);
       return;
     }
@@ -2337,22 +2337,22 @@ function wireNetIdentity() {
 
     const entries = (view && Array.isArray(view.whitelist)) ? view.whitelist : [];
     const error = (view && view.whitelistError) || '';
-    badge.textContent = `白名单 ${entries.length} 个站点`;
+    badge.textContent = tr('settings.dynamic.whitelistCount', '白名单 {count} 个站点', { count: entries.length });
     badge.classList.toggle('bad', Boolean(error));
 
     if (hint) {
       hint.textContent = error
-        ? `白名单读写有问题：${error}`
+        ? tr('settings.dynamic.whitelistIoProblem', '白名单读写有问题：{reason}', { reason: error })
         : entries.length
-          ? '这些站点在正常模式下不再询问对应设备；撤销后下次访问会重新询问。'
-          : '还没有站点进入白名单。站点选择「始终允许」后会出现在这里。';
+          ? tr('settings.dynamic.siteRulesPermExplain', '这些站点在正常模式下不再询问对应设备；撤销后下次访问会重新询问。')
+          : tr('settings.dynamic.whitelistEmpty', '还没有站点进入白名单。站点选择「始终允许」后会出现在这里。');
       hint.classList.toggle('warn-text', Boolean(error));
     }
 
     if (!entries.length) {
       const note = document.createElement('p');
       note.className = 'empty-note';
-      note.textContent = '摄像头、麦克风、屏幕共享等设备的「始终允许」会记录在这份名单里；隐私模式一律拒绝，不读这份名单。';
+      note.textContent = tr('settings.dynamic.whitelistExplain', '摄像头、麦克风、屏幕共享等设备的「始终允许」会记录在这份名单里；隐私模式一律拒绝，不读这份名单。');
       wrap.appendChild(note);
       return;
     }
@@ -2420,12 +2420,12 @@ function wireNetIdentity() {
 
     const credentials = (entries && entries.credentials) || [];
     const forms = (entries && entries.forms) || [];
-    badge.textContent = `${credentials.length} 个站点密码 / ${forms.length} 份表单记忆`;
+    badge.textContent = tr('settings.dynamic.credAndFormsCount', '{passwords} 个站点密码 / {forms} 份表单记忆', { passwords: credentials.length, forms: forms.length });
 
     if (!credentials.length && !forms.length) {
       const note = document.createElement('p');
       note.className = 'empty-note';
-      note.textContent = '密码库为空。页面提交登录表单并选择记住后，条目会出现在这里。';
+      note.textContent = tr('settings.dynamic.passwordStoreEmpty', '密码库为空。页面提交登录表单并选择记住后，条目会出现在这里。');
       wrap.appendChild(note);
       return;
     }
@@ -2449,7 +2449,7 @@ function wireNetIdentity() {
       const row = document.createElement('tr');
 
       const typeCell = document.createElement('td');
-      typeCell.textContent = '站点密码';
+      typeCell.textContent = tr('settings.dynamic.sitePasswords', '站点密码');
       row.appendChild(typeCell);
 
       const originCell = document.createElement('td');
@@ -2457,7 +2457,7 @@ function wireNetIdentity() {
       row.appendChild(originCell);
 
       const contentCell = document.createElement('td');
-      contentCell.textContent = entry.usernameHint ? `用户名 ${entry.usernameHint}` : '（无用户名）';
+      contentCell.textContent = entry.usernameHint ? tr('settings.dynamic.usernameLine', '用户名 {hint}', { hint: entry.usernameHint }) : tr('settings.dynamic.credNoUsername', '（无用户名）');
       row.appendChild(contentCell);
 
       const timeCell = document.createElement('td');
@@ -2481,7 +2481,7 @@ function wireNetIdentity() {
       const row = document.createElement('tr');
 
       const typeCell = document.createElement('td');
-      typeCell.textContent = '表单记忆';
+      typeCell.textContent = tr('settings.dynamic.formMemory', '表单记忆');
       row.appendChild(typeCell);
 
       const originCell = document.createElement('td');
@@ -2489,7 +2489,7 @@ function wireNetIdentity() {
       row.appendChild(originCell);
 
       const contentCell = document.createElement('td');
-      contentCell.textContent = `${entry.fields || 0} 个字段`;
+      contentCell.textContent = tr('settings.dynamic.fieldsCount', '{count} 个字段', { count: entry.fields || 0 });
       row.appendChild(contentCell);
 
       const timeCell = document.createElement('td');
@@ -2577,7 +2577,7 @@ function wireNetIdentity() {
       renderPrivacyLink(await window.nyx.privacyLink());
     } catch (err) {
       const status = byId('privacy-link-status');
-      if (status) status.textContent = `读取出站方式失败：${err.message}`;
+      if (status) status.textContent = tr('settings.dynamic.readProxyModeFailed', '读取出站方式失败：{reason}', { reason: err.message });
     }
 
     if (!privacyLinkWired) wirePrivacyLink();
@@ -2596,8 +2596,8 @@ function wireNetIdentity() {
     ack.addEventListener('change', () => {
       if (status) {
         status.textContent = ack.checked
-          ? '已勾选风险确认，选择「真实 IP」后立即生效'
-          : '取消勾选后无法选择「真实 IP」';
+          ? tr('settings.dynamic.riskCheckedOn', '已勾选风险确认，选择「真实 IP」后立即生效')
+          : tr('settings.dynamic.uncheckNoDirectIp', '取消勾选后无法选择「真实 IP」');
         status.classList.toggle('is-warn', ack.checked);
       }
       if (!ack.checked && directRadio.checked) {
@@ -2612,14 +2612,14 @@ function wireNetIdentity() {
         directRadio.checked = false;
         proxyRadio.checked = true;
         if (status) {
-          status.textContent = '要把隐私模式改成直连，请先勾选「我已了解上述风险」。';
+          status.textContent = tr('settings.dynamic.confirmRiskFirst', '要把隐私模式改成直连，请先勾选「我已了解上述风险」。');
           status.classList.add('is-warn');
         }
         return;
       }
 
       if (status) {
-        status.textContent = link === 'direct' ? '正在改为真实 IP…' : '正在改回经代理…';
+        status.textContent = link === 'direct' ? tr('settings.dynamic.switchingToDirect', '正在改为真实 IP…') : tr('settings.dynamic.revertingToProxy', '正在改回经代理…');
         status.classList.remove('is-warn');
       }
 
@@ -2632,7 +2632,7 @@ function wireNetIdentity() {
 
       if (!res || res.ok === false) {
         if (status) {
-          status.textContent = `没有改成：${(res && res.error) || '未知原因'}`;
+          status.textContent = tr('settings.dynamic.noChangeMade', '没有改成：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           status.classList.add('is-warn');
         }
         await loadPrivacyLink();
@@ -2667,10 +2667,10 @@ function wireNetIdentity() {
     if (!badge || !status) return;
 
     const level = data.level === 'risk' || data.level === 'unknown' ? data.level : 'none';
-    badge.textContent = level === 'risk' ? '有风险' : level === 'unknown' ? '无法确认' : '未发现';
+    badge.textContent = level === 'risk' ? tr('settings.dynamic.atRisk', '有风险') : level === 'unknown' ? tr('settings.dynamic.cannotConfirm', '无法确认') : tr('settings.dynamic.notFound', '未发现');
     badge.className = `badge ${level === 'none' ? 'ok' : level === 'risk' ? 'bad' : 'warn'}`;
 
-    status.textContent = data.title ? `${data.title}。${data.summary || ''}` : '还没有检测结果';
+    status.textContent = data.title ? `${data.title}。${data.summary || ''}` : tr('settings.dynamic.noScanYet', '还没有检测结果');
     status.className = `hint ${level === 'none' ? 'is-ok' : 'is-warn'}`;
 
     if (hitsEl) {
@@ -2708,14 +2708,14 @@ function wireNetIdentity() {
     if (!window.nyx || typeof window.nyx.screenWatch !== 'function') {
       const status = byId('screen-watch-status');
       if (status) {
-        status.textContent = '当前内核不支持录屏检测。';
+        status.textContent = tr('settings.dynamic.unsupportedScreenWatch', '当前内核不支持录屏检测。');
         status.className = 'hint is-warn';
       }
       return;
     }
     const status = byId('screen-watch-status');
     if (status) {
-      status.textContent = '正在检查本机进程…';
+      status.textContent = tr('settings.dynamic.checkingLocalProcesses', '正在检查本机进程…');
       status.className = 'hint';
     }
     try {
@@ -2723,7 +2723,7 @@ function wireNetIdentity() {
       renderScreenWatch(res);
     } catch (err) {
       if (status) {
-        status.textContent = `检测失败：${err && err.message ? err.message : '未知原因'}`;
+        status.textContent = tr('settings.dynamic.detectionFailedDetail', '检测失败：{reason}', { reason: err && err.message ? err.message : tr('settings.dynamic.unknownReason', '未知原因') });
         status.className = 'hint is-warn';
       }
     }
@@ -2791,8 +2791,8 @@ function wireNetIdentity() {
     if (facts) {
       const limit = Number(data.limit) || 0;
       facts.textContent = count
-        ? `当前保存了 ${count} 页正文快照${limit ? `（最多 ${limit} 页，最旧的会被顶掉）` : ''} · 文件：${data.file || '未知'}`
-        : `还没有保存任何正文快照${limit ? `（最多保存 ${limit} 页）` : ''} · 文件：${data.file || '未知'}`;
+        ? tr('settings.dynamic.snapshotCountLine', '当前保存了 {count} 页正文快照{limit} · 文件：{file}', { count, limit: limit ? tr('settings.dynamic.snapshotLimitSuffix', '（最多 {limit} 页，最旧的会被顶掉）', { limit }) : '', file: data.file || tr('settings.dynamic.unknownWord', '未知') })
+        : tr('settings.dynamic.noSnapshotsYet', '还没有保存任何正文快照{limit} · 文件：{file}', { limit: limit ? tr('settings.dynamic.snapshotLimitSaved', '（最多保存 {limit} 页）', { limit }) : '', file: data.file || tr('settings.dynamic.unknownWord', '未知') });
     }
 
     // 隐私模式那半边（用户第 2 项）：加密是否可用、存了几条、为什么没存，都要说出来
@@ -2803,7 +2803,7 @@ function wireNetIdentity() {
       // 系统密钥不可用时这个开关是摆设，直接禁掉并说明原因，别让人以为开了就有
       const usable = data.privateAvailable !== false;
       privateBox.disabled = !usable;
-      privateBox.title = usable ? '' : (data.privateReason || '系统密钥不可用，隐私模式的快照不会被保存。');
+      privateBox.title = usable ? '' : (data.privateReason || tr('settings.dynamic.keyUnavailable', '系统密钥不可用，隐私模式的快照不会被保存。'));
     }
     const privateFacts = byId('offline-private-facts');
     if (privateFacts) {
@@ -2811,7 +2811,7 @@ function wireNetIdentity() {
       const privateCount = Number(info.count) || 0;
       const parts = [];
       if (data.privateAvailable === false) {
-        parts.push(data.privateReason || '系统密钥不可用，隐私模式的快照不会被保存。');
+        parts.push(data.privateReason || tr('settings.dynamic.keyUnavailable', '系统密钥不可用，隐私模式的快照不会被保存。'));
       } else if (privateEnabled) {
         parts.push(
           privateCount
@@ -2836,7 +2836,7 @@ function wireNetIdentity() {
     if (brokenText) {
       brokenText.textContent = broken
         ? data.privateBrokenNote ||
-          `有 ${broken} 条加密快照解不开（多半是换了系统账户或系统密钥变了）。它们显示不出来，也不会自己恢复。`
+          tr('settings.dynamic.brokenSnapshots', '有 {count} 条加密快照解不开（多半是换了系统账户或系统密钥变了）。它们显示不出来，也不会自己恢复。', { count: broken })
         : '';
     }
   }
@@ -2858,9 +2858,11 @@ function wireNetIdentity() {
       const blockCount = (data.block || []).length;
       facts.textContent =
         (data.mode === 'allowlist'
-          ? `${wording.only} ${allowCount} 个站点`
-          : `${wording.all}（除非在黑名单里）`) +
-        (blockCount ? ` · ${wording.never} ${blockCount} 个站点：${(data.block || []).join('、')}` : '');
+          ? tr('settings.dynamic.sitesAllowlistFact', '{wording} {count} 个站点', { wording: wording.only, count: allowCount })
+          : tr('settings.dynamic.sitesAllFact', '{wording}（除非在黑名单里）', { wording: wording.all })) +
+        (blockCount
+          ? tr('settings.dynamic.sitesBlockedFact', ' · {wording} {count} 个站点：{sites}', { wording: wording.never, count: blockCount, sites: (data.block || []).join('、') })
+          : '');
     }
   }
 
@@ -2885,12 +2887,12 @@ function wireNetIdentity() {
       if (scope === 'private') body.scope = 'private';
       const res = await window.nyx.offlineCacheSitesSet(body);
       if (!res || res.ok === false) {
-        setOfflineStatus(`没有改成：${(res && res.error) || '未知原因'}`, true);
+        setOfflineStatus(tr('settings.dynamic.noChangeMade', '没有改成：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') }), true);
         renderCacheSites(res);
         return;
       }
       renderCacheSites(res);
-      setOfflineStatus(okText || '已保存。', false);
+      setOfflineStatus(okText || tr('settings.dynamic.savedFull', '已保存。'), false);
     } catch (err) {
       setOfflineStatus(`没有改成：${err && err.message ? err.message : '未知原因'}`, true);
     }
@@ -2915,14 +2917,14 @@ function wireNetIdentity() {
     wireTemplateSave();
     wireTemplateIo();
     if (!window.nyx || typeof window.nyx.offlineCachePrivateTemplates !== 'function') {
-      list.textContent = '当前内核不支持套模板。';
+      list.textContent = tr('settings.dynamic.unsupportedApplyTemplate', '当前内核不支持套模板。');
       return;
     }
     let res = null;
     try {
       res = await window.nyx.offlineCachePrivateTemplates();
     } catch (err) {
-      list.textContent = `读取模板失败：${err && err.message ? err.message : '未知原因'}`;
+      list.textContent = tr('settings.dynamic.readTemplatesFailed', '读取模板失败：{reason}', { reason: err && err.message ? err.message : tr('settings.dynamic.unknownReason', '未知原因') });
       return;
     }
     const templates = (res && Array.isArray(res.templates) && res.templates) || [];
@@ -2933,12 +2935,12 @@ function wireNetIdentity() {
       if (!statusLine) return;
       if (effective && effective.active === false && (force || !statusLine.textContent)) {
         statusLine.className = 'hint is-warn';
-        statusLine.textContent = effective.note || '这份名单现在不会生效。';
+        statusLine.textContent = effective.note || tr('settings.dynamic.listNotActive', '这份名单现在不会生效。');
       }
     };
     showEffective(false);
     if (!templates.length) {
-      list.textContent = '没有可用的模板。';
+      list.textContent = tr('settings.dynamic.noTemplates', '没有可用的模板。');
       return;
     }
     list.textContent = '';
@@ -2948,10 +2950,10 @@ function wireNetIdentity() {
       const head = document.createElement('div');
       head.className = 'template-head';
       const title = document.createElement('strong');
-      title.textContent = template.custom ? `${template.label}（我的）` : template.label;
+      title.textContent = template.custom ? tr('settings.dynamic.myTemplateLabel', '{label}（我的）', { label: template.label }) : template.label;
       const count = document.createElement('span');
       count.className = 'template-count';
-      count.textContent = `${template.count} 个站点`;
+      count.textContent = tr('settings.dynamic.siteCountShort', '{count} 个站点', { count: template.count });
       // 两种语义分开给两颗按钮：并进（默认）与替换（第九轮 ⑤）。替换会覆盖手写名单，
       // 所以它就明写成「替换名单」，不藏在同一个按钮的弹窗里。
       const runApply = async (mode) => {
@@ -2964,7 +2966,7 @@ function wireNetIdentity() {
         if (!applied || applied.ok === false) {
           if (status) {
             status.className = 'hint is-warn';
-            status.textContent = `没有套上：${(applied && applied.error) || '主进程没有响应'}`;
+            status.textContent = tr('settings.dynamic.applyTemplateFailed', '没有套上：{reason}', { reason: (applied && applied.error) || tr('settings.dynamic.mainNoResponse', '主进程没有响应') });
           }
           setOfflineStatus('套模板失败', true);
           return;
@@ -2977,10 +2979,10 @@ function wireNetIdentity() {
           status.className = 'hint is-ok';
           status.textContent =
             `${applied.message}` +
-            (added.length ? `\n新加：${added.join('、')}` : '') +
-            (skipped.length ? `\n本来就在：${skipped.join('、')}` : '') +
-            (dropped.length ? `\n被换掉：${dropped.join('、')}` : '') +
-            (normal && normal.ok === false ? `\n普通模式的名单没改成：${normal.error}` : '');
+            (added.length ? '\n' + tr('settings.dynamic.templateAddedLines', '新加：{list}', { list: added.join('、') }) : '') +
+            (skipped.length ? '\n' + tr('settings.dynamic.templateSkippedLines', '本来就在：{list}', { list: skipped.join('、') }) : '') +
+            (dropped.length ? '\n' + tr('settings.dynamic.templateDroppedLines', '被换掉：{list}', { list: dropped.join('、') }) : '') +
+            (normal && normal.ok === false ? '\n' + tr('settings.dynamic.templateNormalFailedLine', '普通模式的名单没改成：{reason}', { reason: normal.error }) : '');
         }
         renderCacheSites({ ok: true, mode: applied.private ? applied.private.mode : 'allowlist', allow: applied.private ? applied.private.allow : [], block: applied.private ? applied.private.block : [], private: applied.private });
         setOfflineStatus(mode === 'replace' ? '隐私模式名单已按模板切换' : '模板已并入隐私模式名单');
@@ -2988,8 +2990,8 @@ function wireNetIdentity() {
       const apply = document.createElement('button');
       apply.type = 'button';
       apply.className = 'btn btn-mini';
-      apply.textContent = '并进名单';
-      apply.setAttribute('aria-label', `把「${template.label}」的 ${template.count} 个站点并进隐私模式名单`);
+      apply.textContent = tr('settings.dynamic.mergeIntoList', '并进名单');
+      apply.setAttribute('aria-label', tr('settings.dynamic.templateMergeAria', '把「{label}」的 {count} 个站点并进隐私模式名单', { label: template.label, count: template.count }));
       apply.addEventListener('click', async () => {
         apply.disabled = true;
         try {
@@ -3001,9 +3003,9 @@ function wireNetIdentity() {
       const switchBtn = document.createElement('button');
       switchBtn.type = 'button';
       switchBtn.className = 'btn btn-mini';
-      switchBtn.textContent = '替换名单';
-      switchBtn.title = '把这份名单整个换成模板里的站点（屏蔽名单不动，换掉了哪几条会列在下面）';
-      switchBtn.setAttribute('aria-label', `用「${template.label}」替换隐私模式名单（现在手写的那些会被换掉）`);
+      switchBtn.textContent = tr('settings.dynamic.replaceList', '替换名单');
+      switchBtn.title = tr('settings.dynamic.replaceTitleHint', '把这份名单整个换成模板里的站点（屏蔽名单不动，换掉了哪几条会列在下面）');
+      switchBtn.setAttribute('aria-label', tr('settings.dynamic.templateReplaceAria', '用「{label}」替换隐私模式名单（现在手写的那些会被换掉）', { label: template.label }));
       switchBtn.addEventListener('click', async () => {
         switchBtn.disabled = true;
         try {
@@ -3018,7 +3020,7 @@ function wireNetIdentity() {
         remove.type = 'button';
         remove.className = 'btn btn-mini';
         remove.textContent = tr('settings.dynamic.delete', '删除');
-        remove.setAttribute('aria-label', `删掉模板「${template.label}」（只删模板，不动名单）`);
+        remove.setAttribute('aria-label', tr('settings.dynamic.templateDeleteAria', '删掉模板「{label}」（只删模板，不动名单）', { label: template.label }));
         remove.addEventListener('click', async () => {
           remove.disabled = true;
           const status = byId('offline-private-template-status');
@@ -3032,8 +3034,8 @@ function wireNetIdentity() {
           if (status) {
             status.className = res && res.ok ? 'hint is-ok' : 'hint is-warn';
             status.textContent = res && res.ok
-              ? (res.message || '已经删掉这个模板。')
-              : `没能删掉：${(res && res.error) || '主进程没有响应'}`;
+              ? (res.message || tr('settings.dynamic.templateDeleted', '已经删掉这个模板。'))
+              : tr('settings.dynamic.templateDeleteFailed', '没能删掉：{reason}', { reason: (res && res.error) || tr('settings.dynamic.mainNoResponse', '主进程没有响应') });
           }
           if (res && res.ok) await loadPrivateTemplates();
         });
@@ -3064,7 +3066,7 @@ function wireNetIdentity() {
       if (!window.nyx || typeof window.nyx.offlineCachePrivateTemplateSave !== 'function') {
         if (status) {
           status.className = 'hint is-warn';
-          status.textContent = '当前内核不支持保存模板。';
+          status.textContent = tr('settings.dynamic.unsupportedSaveTemplate', '当前内核不支持保存模板。');
         }
         return;
       }
@@ -3080,8 +3082,8 @@ function wireNetIdentity() {
       if (status) {
         status.className = res && res.ok ? 'hint is-ok' : 'hint is-warn';
         status.textContent = res && res.ok
-          ? (res.message || '已存成模板。')
-          : `没能存成模板：${(res && res.error) || '主进程没有响应'}`;
+          ? (res.message || tr('settings.dynamic.templateSaved', '已存成模板。'))
+          : tr('settings.dynamic.templateSaveFailed', '没能存成模板：{reason}', { reason: (res && res.error) || tr('settings.dynamic.mainNoResponse', '主进程没有响应') });
       }
       if (res && res.ok) {
         if (input) input.value = '';
@@ -3119,7 +3121,7 @@ function wireNetIdentity() {
         }
         exportButton.disabled = false;
         if (res && res.ok) say(`已导出 ${res.count} 个模板：${res.path}`, 'ok');
-        else if (res && res.canceled) say('已取消导出。');
+        else if (res && res.canceled) say(tr('settings.dynamic.exportCancelled', '已取消导出。'));
         else say(`没能导出模板：${(res && res.error) || '主进程没有响应'}`);
       });
     }
@@ -3290,7 +3292,7 @@ function wireNetIdentity() {
           const res = await window.nyx.offlineCacheSet({ enabled });
           if (!res || res.ok === false) {
             box.checked = !enabled;
-            setOfflineStatus(`没有改成：${(res && res.error) || '未知原因'}`, true);
+            setOfflineStatus(tr('settings.dynamic.noChangeMade', '没有改成：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') }), true);
             return;
           }
           renderOfflineCache(res);
@@ -3317,7 +3319,7 @@ function wireNetIdentity() {
           const res = await window.nyx.offlineCacheSet({ enabled, private: true });
           if (!res || res.ok === false) {
             privateBox.checked = !enabled;
-            setOfflineStatus(`没有改成：${(res && res.error) || '未知原因'}`, true);
+            setOfflineStatus(tr('settings.dynamic.noChangeMade', '没有改成：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') }), true);
             return;
           }
           renderOfflineCache(res);
@@ -3430,11 +3432,11 @@ function wireNetIdentity() {
     if (adapterLine) {
       const gpu = data.gpu;
       if (gpu && gpu.ok) {
-        adapterLine.textContent = `当前适配器：${gpu.activeName}${gpu.deviceCount > 1 ? `（共 ${gpu.deviceCount} 张）` : ''}`;
+        adapterLine.textContent = tr('settings.dynamic.activeGpuLine', '当前适配器：{name}{count}', { name: gpu.activeName, count: gpu.deviceCount > 1 ? tr('settings.dynamic.gpuCountSuffix', '（共 {count} 张）', { count: gpu.deviceCount }) : '' });
       } else if (gpu && gpu.note) {
-        adapterLine.textContent = `当前适配器：未知（${gpu.note}）`;
+        adapterLine.textContent = tr('settings.dynamic.activeGpuUnknown', '当前适配器：未知（{note}）', { note: gpu.note });
       } else {
-        adapterLine.textContent = '当前适配器：未知（还没有取到显卡信息）';
+        adapterLine.textContent = tr('settings.dynamic.gpuUnknown', '当前适配器：未知（还没有取到显卡信息）');
       }
     }
 
@@ -3442,8 +3444,8 @@ function wireNetIdentity() {
     if (hint) {
       const restart = policy !== bootPolicy;
       hint.textContent = restart
-        ? `已选「${(option && option.label) || policy}」，但本次启动仍按「${(bootOption && bootOption.label) || bootPolicy}」运行——显卡选择发生在启动之前，需要重启才生效。`
-        : `本次启动正在按「${(bootOption && bootOption.label) || bootPolicy}」运行。${(option && option.hint) || ''}`;
+        ? tr('settings.dynamic.gpuRestartNeeded', '已选「{selected}」，但本次启动仍按「{current}」运行——显卡选择发生在启动之前，需要重启才生效。', { selected: (option && option.label) || policy, current: (bootOption && bootOption.label) || bootPolicy })
+        : tr('settings.dynamic.bootingUnderLine', '本次启动正在按「{label}」运行。{hint}', { label: (bootOption && bootOption.label) || bootPolicy, hint: (option && option.hint) || '' });
       hint.classList.toggle('is-warn', restart);
       hint.classList.toggle('is-ok', !restart);
     }
@@ -3451,7 +3453,7 @@ function wireNetIdentity() {
     const restartBtn = byId('btn-gpu-restart');
     if (restartBtn) restartBtn.hidden = policy === bootPolicy;
     const restartHint = byId('gpu-restart-hint');
-    if (restartHint) restartHint.textContent = policy === bootPolicy ? '' : '重启会重新打开当前标签。';
+    if (restartHint) restartHint.textContent = policy === bootPolicy ? '' : tr('settings.dynamic.restartReopensTab', '重启会重新打开当前标签。');
   }
 
   /** 读取并渲染图形性能策略；失败要说原因，不能停在「读取中…」 */
@@ -3463,7 +3465,7 @@ function wireNetIdentity() {
     } catch (err) {
       const hint = byId('gpu-policy-hint');
       if (hint) {
-        hint.textContent = `读取图形性能策略失败：${err.message}`;
+        hint.textContent = tr('settings.dynamic.readGpuPolicyFailed', '读取图形性能策略失败：{reason}', { reason: err.message });
         hint.classList.add('is-warn');
       }
     }
@@ -3494,7 +3496,7 @@ function wireNetIdentity() {
 
       if (!res || res.ok === false) {
         if (hint) {
-          hint.textContent = `没有保存：${(res && res.error) || '未知原因'}`;
+          hint.textContent = tr('settings.dynamic.notSavedReason', '没有保存：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           hint.classList.add('is-warn');
         }
         await loadGpuPolicy();
@@ -3565,13 +3567,13 @@ function wireNetIdentity() {
     }
 
     hint.textContent = tabSleepState.envOverride
-      ? `本次启动被环境变量覆盖（${tabSleepState.envMs} ms）：${tabSleepState.envNote}`
+      ? tr('settings.dynamic.envOverrideLine', '本次启动被环境变量覆盖（{ms} ms）：{note}', { ms: tabSleepState.envMs, note: tabSleepState.envNote })
       : tabSleepState.hint || '';
     hint.classList.toggle('is-warn', Boolean(tabSleepState.envOverride));
 
     if (custom) {
       custom.value = minutes > 0 ? String(minutes) : '';
-      custom.placeholder = off ? '被关掉了' : '分钟';
+      custom.placeholder = off ? tr('settings.dynamic.disabledWord', '被关掉了') : tr('settings.dynamic.minutesUnit', '分钟');
     }
     if (statusEl) statusEl.textContent = '';
   }
@@ -3584,7 +3586,7 @@ function wireNetIdentity() {
     } catch (err) {
       const hint = byId('tab-sleep-hint');
       if (hint) {
-        hint.textContent = `读取标签休眠设置失败：${err.message}`;
+        hint.textContent = tr('settings.dynamic.readTabSleepFailed', '读取标签休眠设置失败：{reason}', { reason: err.message });
         hint.classList.add('is-warn');
       }
     }
@@ -3612,7 +3614,7 @@ function wireNetIdentity() {
       }
 
       if (!res || res.ok === false) {
-        if (statusEl) statusEl.textContent = `没有保存：${(res && res.error) || '未知原因'}`;
+        if (statusEl) statusEl.textContent = tr('settings.dynamic.notSavedReason', '没有保存：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
         await loadTabSleep();
         return;
       }
@@ -3634,7 +3636,7 @@ function wireNetIdentity() {
         const minutes = Number(raw);
         if (!raw || !Number.isFinite(minutes) || minutes < 1 || minutes > 240) {
           const statusEl = byId('tab-sleep-status');
-          if (statusEl) statusEl.textContent = '请输入 1–240 之间的分钟数（0 请用上面的「不自动休眠」）。';
+          if (statusEl) statusEl.textContent = tr('settings.dynamic.tabSleepMinutesHint', '请输入 1–240 之间的分钟数（0 请用上面的「不自动休眠」）。');
           return;
         }
         apply(minutes);
@@ -3746,7 +3748,7 @@ function wireNetIdentity() {
     if (!result || result.ok === false) {
       byId('home-newtab-badge').textContent = tr('settings.dynamic.unavailable', '不可用');
       byId('home-startup-badge').textContent = tr('settings.dynamic.unavailable', '不可用');
-      byId('home-hint').textContent = `读取失败：${(result && result.error) || '未知原因'}`;
+      byId('home-hint').textContent = tr('settings.dynamic.readFailedReason', '读取失败：{reason}', { reason: (result && result.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       return;
     }
 
@@ -3762,9 +3764,9 @@ function wireNetIdentity() {
     byId('home-startup-urls').value = urls.join('\n');
     byId('startup-urls-row').hidden = mode !== 'custom';
 
-    byId('home-newtab-badge').textContent = startupPrefs.newTabUrl ? '已自定义' : '空白页';
+    byId('home-newtab-badge').textContent = startupPrefs.newTabUrl ? tr('settings.dynamic.customized', '已自定义') : tr('settings.dynamic.blankPage', '空白页');
     byId('home-startup-badge').textContent =
-      mode === 'blank' ? '空白页' : mode === 'custom' ? `指定 ${urls.length} 条` : '新标签页';
+      mode === 'blank' ? tr('settings.dynamic.blankPage', '空白页') : mode === 'custom' ? tr('settings.dynamic.customUrlsCount', '指定 {count} 条', { count: urls.length }) : tr('settings.dynamic.newTabWord', '新标签页');
 
     renderKvGrid(byId('startup-grid'), [
       ['新标签页实际地址', effective.newTabUrl || 'about:blank'],
@@ -3772,7 +3774,7 @@ function wireNetIdentity() {
       ['启动时打开', (effective.startupTargets || []).join('  ｜  ') || '—'],
       [
         '地址来源',
-        startupPrefs.newTabUrl ? '设置中心' : effective.fromEnv === false ? '空白页' : '环境变量 / 空白页',
+        startupPrefs.newTabUrl ? '设置中心' : effective.fromEnv === false ? tr('settings.dynamic.blankPage', '空白页') : '环境变量 / 空白页',
       ],
       ['标签上限', `${(appInfo && appInfo.maxTabs) || '—'} 个`],
     ]);
@@ -3787,7 +3789,7 @@ function wireNetIdentity() {
 
   async function applyStartupPrefs() {
     if (!window.nyx.setStartupPrefs) {
-      byId('home-hint').textContent = '当前版本不支持该设置（主进程接口未就绪）。';
+      byId('home-hint').textContent = tr('settings.dynamic.settingUnsupportedHere', '当前版本不支持该设置（主进程接口未就绪）。');
       setStatus('启动与主页配置不可用', true);
       return;
     }
@@ -3806,7 +3808,7 @@ function wireNetIdentity() {
     });
 
     if (!res || !res.ok) {
-      byId('home-hint').textContent = `保存失败：${(res && res.error) || '未知原因'}`;
+      byId('home-hint').textContent = tr('settings.dynamic.saveFailedReason', '保存失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       setStatus('启动与主页配置保存失败');
       return;
     }
@@ -3814,8 +3816,8 @@ function wireNetIdentity() {
     renderStartup(res);
     byId('home-hint').textContent =
       mode === 'custom' && urls.length === 0
-        ? '已保存：指定网页为空，启动时改为打开新标签页。'
-        : '已保存：新标签页地址立即生效，启动方式与指定启动页在下次启动生效。';
+        ? tr('settings.dynamic.startupSavedEmpty', '已保存：指定网页为空，启动时改为打开新标签页。')
+        : tr('settings.dynamic.startupSavedHint', '已保存：新标签页地址立即生效，启动方式与指定启动页在下次启动生效。');
     setStatus('启动与主页配置已更新');
   }
 
@@ -3834,12 +3836,12 @@ function wireNetIdentity() {
 
     const res = await window.nyx.resetStartupPrefs();
     if (!res || !res.ok) {
-      byId('home-hint').textContent = `恢复默认失败：${(res && res.error) || '未知原因'}`;
+      byId('home-hint').textContent = tr('settings.dynamic.restoreDefaultsFailed', '恢复默认失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       setStatus('启动与主页恢复默认失败');
       return;
     }
     renderStartup(res);
-    byId('home-hint').textContent = '已恢复默认：新标签为空白页、启动打开新标签页。';
+    byId('home-hint').textContent = tr('settings.dynamic.startupDefaultsRestored', '已恢复默认：新标签为空白页、启动打开新标签页。');
     setStatus('启动与主页已恢复默认');
   });
 
@@ -3889,7 +3891,7 @@ function wireNetIdentity() {
     const btnInstall = byId('btn-install-update');
     if (!badge || !hint) return;
 
-    badge.textContent = `当前版本 ${state.currentVersion ? `v${state.currentVersion}` : '—'}`;
+    badge.textContent = tr('settings.dynamic.currentVersionLine', '当前版本 {version}', { version: state.currentVersion ? 'v' + state.currentVersion : '—' });
 
     const lines = [];
     if (state.latestVersion) lines.push(`最新版本：${state.latestVersion}`);
@@ -4023,8 +4025,8 @@ function wireNetIdentity() {
     if (!res || !res.ok) {
       const message = (res && res.error) || '未知原因';
       if (res && Array.isArray(res.items)) renderExtensions(res.items);
-      byId('ext-import-hint').textContent = `${label}失败：${message}`;
-      setStatus(`${label}失败：${message}`);
+      byId('ext-import-hint').textContent = tr('settings.dynamic.labelFailedReason', '{label}失败：{reason}', { label, reason: message });
+      setStatus(tr('settings.dynamic.labelFailedReason', '{label}失败：{reason}', { label, reason: message }));
       return null;
     }
     if (Array.isArray(res.items)) renderExtensions(res.items);
@@ -4038,7 +4040,7 @@ function wireNetIdentity() {
     if (!items.length) {
       const empty = document.createElement('p');
       empty.className = 'hint';
-      empty.textContent = '还没有导入任何扩展。点上方「导入已解压目录」或「导入 .crx / .zip 包」开始。';
+      empty.textContent = tr('settings.dynamic.noExtensionsYet', '还没有导入任何扩展。点上方「导入已解压目录」或「导入 .crx / .zip 包」开始。');
       listEl.appendChild(empty);
     } else {
       for (const item of items) listEl.appendChild(buildExtensionRow(item));
@@ -4092,7 +4094,7 @@ function wireNetIdentity() {
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'btn btn-mini';
-    toggle.textContent = item.enabled ? '停用' : '启用';
+    toggle.textContent = item.enabled ? tr('settings.dynamic.disabledShort', '停用') : tr('settings.dynamic.enabledShort', '启用');
     toggle.addEventListener('click', () => toggleExtension(item));
     actions.appendChild(toggle);
 
@@ -4115,13 +4117,18 @@ function wireNetIdentity() {
 
     const from = document.createElement('p');
     from.className = 'ext-meta';
-    from.textContent = `${item.source === 'crx' ? '安装包导入' : '目录导入'} · 作用范围：普通模式 · 仓库路径：${item.dir}`;
+    from.textContent = tr('settings.dynamic.extSourceLine', '{source} · 作用范围：普通模式 · 仓库路径：{dir}', {
+            source: item.source === 'crx'
+              ? tr('settings.dynamic.sourceCrx', '安装包导入')
+              : tr('settings.dynamic.sourceDir', '目录导入'),
+            dir: item.dir,
+          });
     row.appendChild(from);
 
     if (item.lastError) {
       const failed = document.createElement('p');
       failed.className = 'ext-error';
-      failed.textContent = `装载失败：${item.lastError}`;
+      failed.textContent = tr('settings.dynamic.loadFailedDetail', '装载失败：{reason}', { reason: item.lastError });
       row.appendChild(failed);
 
       // E1-3：原文照留，另给一句中文结论（用户看结论，作者看原文）
@@ -4141,7 +4148,7 @@ function wireNetIdentity() {
 
       const title = document.createElement('p');
       title.className = 'ext-perms-title';
-      title.textContent = `它要求 ${caps.permissionCount || 0} 项权限（按用途分组）：`;
+      title.textContent = tr('settings.dynamic.permissionCountLine', '它要求 {count} 项权限（按用途分组）：', { count: caps.permissionCount || 0 });
       box.appendChild(title);
 
       const list = document.createElement('ul');
@@ -4189,7 +4196,7 @@ function wireNetIdentity() {
       listEl.textContent = '';
       const failed = document.createElement('p');
       failed.className = 'hint';
-      failed.textContent = `扩展清单读取失败：${(res && res.error) || '未知原因'}`;
+      failed.textContent = tr('settings.dynamic.extListReadFailedDetail', '扩展清单读取失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       listEl.appendChild(failed);
       return;
     }
@@ -4197,7 +4204,7 @@ function wireNetIdentity() {
     extensionsReady = true;
     renderExtensions(res.items || []);
     if (res.storePath) {
-      byId('ext-store-path').textContent = `扩展仓库：${res.storePath}`;
+      byId('ext-store-path').textContent = tr('settings.dynamic.extStorePathLine', '扩展仓库：{path}', { path: res.storePath });
     }
     if (notice) setStatus(notice);
   }
@@ -4216,12 +4223,12 @@ function wireNetIdentity() {
     if (typeof window.nyx.extOnlineHistory !== 'function') {
       if (countEl) countEl.textContent = tr('settings.dynamic.unsupported', '不支持');
       box.textContent = '';
-      box.appendChild(hintLine('当前内核不支持读取扩展版本历史。'));
+      box.appendChild(hintLine(tr('settings.dynamic.unsupportedReadExtHistory', '当前内核不支持读取扩展版本历史。')));
       return;
     }
 
     box.textContent = '';
-    box.appendChild(hintLine('正在读取版本历史…'));
+    box.appendChild(hintLine(tr('settings.dynamic.readingVersionHistory', '正在读取版本历史…')));
 
     const res = await window.nyx.extOnlineHistory().catch(() => null);
     box.textContent = '';
@@ -4229,7 +4236,7 @@ function wireNetIdentity() {
     // 主进程会给出中文原因（更新源未配置 / 没有 extensions.json），原样透出即可
     if (!res || res.ok === false) {
       if (countEl) countEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
-      box.appendChild(hintLine(`读取版本历史失败：${(res && res.error) || '未知原因'}`));
+      box.appendChild(hintLine(tr('settings.dynamic.readVersionHistoryFailed', '读取版本历史失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') })));
       return;
     }
 
@@ -4246,7 +4253,7 @@ function wireNetIdentity() {
     }
 
     if (!items.length) {
-      box.appendChild(hintLine('更新源里没有扩展清单（extensions.json 未配置）。'));
+      box.appendChild(hintLine(tr('settings.dynamic.noExtManifest', '更新源里没有扩展清单（extensions.json 未配置）。')));
       return;
     }
     for (const entry of items) box.appendChild(buildHistoryItem(entry));
@@ -4261,17 +4268,17 @@ function wireNetIdentity() {
 
     const name = document.createElement('span');
     name.className = 'ext-name';
-    name.textContent = entry.name || entry.key || '扩展';
+    name.textContent = entry.name || entry.key || tr('settings.dynamic.extFallback', '扩展');
     head.appendChild(name);
 
     const state = document.createElement('span');
     state.className = entry.installedVersion ? 'ext-state on' : 'ext-state';
-    state.textContent = entry.installedVersion ? `已安装 v${entry.installedVersion}` : '未安装';
+    state.textContent = entry.installedVersion ? tr('settings.dynamic.installedVersionLine', '已安装 v{version}', { version: entry.installedVersion }) : tr('settings.dynamic.notInstalled', '未安装');
     head.appendChild(state);
 
     const current = document.createElement('span');
     current.className = 'ext-meta';
-    current.textContent = `更新源当前版本 v${entry.version || '—'}`;
+    current.textContent = tr('settings.dynamic.updateSourceVersion', '更新源当前版本 v{version}', { version: entry.version || '—' });
     head.appendChild(current);
     row.appendChild(head);
 
@@ -4279,7 +4286,7 @@ function wireNetIdentity() {
     versions.className = 'ext-history-versions';
     const history = Array.isArray(entry.history) ? entry.history : [];
     if (!history.length) {
-      versions.appendChild(hintLine('这个扩展在更新源里只有当前版本，没有可回滚的历史版本。'));
+      versions.appendChild(hintLine(tr('settings.dynamic.rollbackOnlyCurrent', '这个扩展在更新源里只有当前版本，没有可回滚的历史版本。')));
     } else {
       for (const version of history) versions.appendChild(buildHistoryVersionRow(entry, version));
     }
@@ -4314,15 +4321,15 @@ function wireNetIdentity() {
     btn.className = 'btn btn-mini';
     if (installed) {
       // 已安装的这一版不需要再回滚，但保留在列表里便于对照
-      btn.textContent = version.current ? '当前版本' : '已安装版本';
+      btn.textContent = version.current ? tr('settings.dynamic.currentVersion', '当前版本') : tr('settings.dynamic.installedVersion', '已安装版本');
       btn.disabled = true;
     } else if (version.current) {
       // 最新版没装（典型情况：刚回滚到旧版）：这一版不能走「回滚」，
       // 主进程会直接拒绝（回滚只认历史版本），要走在线安装那条路
-      btn.textContent = '更新到此版本';
+      btn.textContent = tr('settings.dynamic.updateToThis', '更新到此版本');
       btn.addEventListener('click', () => applyLatestVersion(entry, btn));
     } else {
-      btn.textContent = '回滚到此版本';
+      btn.textContent = tr('settings.dynamic.rollbackToThis', '回滚到此版本');
       btn.addEventListener('click', () => rollbackExtensionTo(entry, version.version, btn));
     }
     line.appendChild(btn);
@@ -4355,7 +4362,7 @@ function wireNetIdentity() {
       setStatus('当前内核不支持回滚扩展版本', true);
       return;
     }
-    const label = entry.name || entry.key || '扩展';
+    const label = entry.name || entry.key || tr('settings.dynamic.extFallback', '扩展');
     const confirmed = window.confirm(
       `确定把「${label}」回滚到 v${version}？\n当前已安装的版本会被覆盖，扩展自己的配置与存储保留。`,
     );
@@ -4517,7 +4524,7 @@ function wireNetIdentity() {
     box.textContent = '';
 
     if (!items.length) {
-      box.appendChild(hintLine('还没有置顶项。在地址栏建议里右键任意一条即可置顶。'));
+      box.appendChild(hintLine(tr('settings.dynamic.pinnedEmpty', '还没有置顶项。在地址栏建议里右键任意一条即可置顶。')));
       return;
     }
 
@@ -4572,8 +4579,8 @@ function wireNetIdentity() {
       const select = document.createElement('select');
       select.className = 'pinned-group-select';
       select.dataset.url = item.url;
-      select.title = '移动到其他分组';
-      select.setAttribute('aria-label', '移动到其他分组');
+      select.title = tr('settings.dynamic.moveToGroup', '移动到其他分组');
+      select.setAttribute('aria-label', tr('settings.dynamic.moveToGroup', '移动到其他分组'));
       for (const option of groups) {
         const opt = document.createElement('option');
         opt.value = option.key;
@@ -4640,7 +4647,7 @@ function wireNetIdentity() {
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'btn btn-mini';
-      remove.textContent = '取消置顶';
+      remove.textContent = tr('settings.dynamic.unpin', '取消置顶');
       remove.addEventListener('click', async () => {
         const result = await window.nyx.addressSuggestPin({ url: item.url, title: item.title }).catch(() => null);
         if (!result || result.ok === false) {
@@ -4711,7 +4718,7 @@ function wireNetIdentity() {
       body.className = 'pinned-group-body';
       if (!groupItems.length) {
         body.appendChild(
-          hintLine(`「${group.label}」还没有置顶项：在地址栏建议里右键，选「置顶到${group.label}」。`),
+          hintLine(tr('settings.dynamic.groupNoPinnedItems', '「{label}」还没有置顶项：在地址栏建议里右键，选「置顶到{label}」。', { label: group.label })),
         );
       } else {
         groupItems.forEach((item, index) => {
@@ -4740,20 +4747,20 @@ function wireNetIdentity() {
     if (typeof window.nyx.tbSlowMs !== 'function') {
       if (saveBtn) saveBtn.disabled = true;
       input.disabled = true;
-      if (hint) hint.textContent = '当前内核不支持读取阈值（缺少主进程接口）。';
+      if (hint) hint.textContent = tr('settings.dynamic.unsupportedReadThreshold', '当前内核不支持读取阈值（缺少主进程接口）。');
       return;
     }
 
     const res = await window.nyx.tbSlowMs().catch(() => null);
     if (!res || res.ok === false) {
-      if (hint) hint.textContent = `读取失败：${(res && res.error) || '未知原因'}`;
+      if (hint) hint.textContent = tr('settings.dynamic.readFailedReason', '读取失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       return;
     }
     input.min = String(res.min || 50);
     input.max = String(res.max || 10000);
     input.value = String(res.slowMs);
     if (badge) badge.textContent = `${res.slowMs} ms`;
-    if (hint) hint.textContent = notice || `当前阈值 ${res.slowMs} ms（默认 ${res.fallback} ms）`;
+    if (hint) hint.textContent = notice || tr('settings.dynamic.thresholdCurrentLine', '当前阈值 {slow} ms（默认 {fallback} ms）', { slow: res.slowMs, fallback: res.fallback });
   }
 
   const netSlowSave = byId('btn-net-slow-save');
@@ -4771,20 +4778,20 @@ function wireNetIdentity() {
         const ms = Number(raw);
         // 只接受整数：小数毫秒在界面上没有意义，也让主进程的上下限校验更直白
         if (!raw || !Number.isFinite(ms) || !Number.isInteger(ms) || ms < 50 || ms > 10000) {
-          if (hint) hint.textContent = '阈值需要是 50–10000 之间的整数毫秒数';
+          if (hint) hint.textContent = tr('settings.dynamic.thresholdRangeHint', '阈值需要是 50–10000 之间的整数毫秒数');
           return;
         }
         netSlowSave.disabled = true;
         try {
           const res = await window.nyx.tbSlowMsSet(ms).catch(() => null);
           if (!res || res.ok === false) {
-            if (hint) hint.textContent = `保存失败：${(res && res.error) || '未知原因'}`;
+            if (hint) hint.textContent = tr('settings.dynamic.saveFailedReason', '保存失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
             setStatus('慢请求阈值保存失败', true);
             return;
           }
           netSlowInput.value = String(res.slowMs);
           if (badge) badge.textContent = `${res.slowMs} ms`;
-          if (hint) hint.textContent = `已保存：耗时 ≥ ${res.slowMs} ms 记为慢请求`;
+          if (hint) hint.textContent = tr('settings.dynamic.slowThresholdSaved', '已保存：耗时 ≥ {ms} ms 记为慢请求', { ms: res.slowMs });
           setStatus(`慢请求阈值已保存为 ${res.slowMs} ms`);
         } finally {
           netSlowSave.disabled = false;
@@ -4816,13 +4823,13 @@ function wireNetIdentity() {
     if (typeof window.nyx.tbNavigateTimeout !== 'function') {
       if (saveBtn) saveBtn.disabled = true;
       input.disabled = true;
-      if (hint) hint.textContent = '当前内核不支持读取这个值（缺少主进程接口）。';
+      if (hint) hint.textContent = tr('settings.dynamic.unsupportedReadValue', '当前内核不支持读取这个值（缺少主进程接口）。');
       return;
     }
 
     const res = await window.nyx.tbNavigateTimeout().catch(() => null);
     if (!res || res.ok === false) {
-      if (hint) hint.textContent = `读取失败：${(res && res.error) || '未知原因'}`;
+      if (hint) hint.textContent = tr('settings.dynamic.readFailedReason', '读取失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       return;
     }
     const minSec = Math.round((res.min || 3000) / 1000);
@@ -4830,19 +4837,19 @@ function wireNetIdentity() {
     input.min = String(minSec);
     input.max = String(maxSec);
     input.value = String(Math.round((res.navigateTimeoutMs || 15000) / 1000));
-    if (badge) badge.textContent = `${Math.round((res.navigateTimeoutMs || 15000) / 1000)} 秒`;
+    if (badge) badge.textContent = tr('settings.dynamic.secondsCount', '{count} 秒', { count: Math.round((res.navigateTimeoutMs || 15000) / 1000) });
     const sitesBox = byId('nav-budget-sites');
     if (sitesBox) sitesBox.value = String(res.sitesText || '');
     const sitesHint = byId('nav-budget-sites-hint');
     if (sitesHint) {
       const count = Array.isArray(res.sites) ? res.sites.length : 0;
       sitesHint.textContent = count
-        ? `已经在用 ${count} 条站点规则（子域继承，最长匹配优先）；最多 50 条。`
-        : '还没有站点规则；最多 50 条，秒数要在 3–60 之间。';
+        ? tr('settings.dynamic.siteRulesInUse', '已经在用 {count} 条站点规则（子域继承，最长匹配优先）；最多 50 条。', { count })
+        : tr('settings.dynamic.siteRulesEmptyHint', '还没有站点规则；最多 50 条，秒数要在 3–60 之间。');
     }
     if (hint) {
       hint.textContent = notice
-        || `现在是 ${res.example || ''}（默认 ${Math.round((res.fallback || 15000) / 1000)} 秒，可设 ${minSec}–${maxSec} 秒）`;
+        || tr('settings.dynamic.navTimeoutNowLine', '现在是 {example}（默认 {fallback} 秒，可设 {min}–{max} 秒）', { example: res.example || '', fallback: Math.round((res.fallback || 15000) / 1000), min: minSec, max: maxSec });
     }
   }
 
@@ -4859,7 +4866,7 @@ function wireNetIdentity() {
         const raw = String(navBudgetInput.value || '').trim();
         const seconds = Number(raw);
         if (!raw || !Number.isFinite(seconds) || !Number.isInteger(seconds) || seconds < 3 || seconds > 60) {
-          if (hint) hint.textContent = '这个上限需要是 3–60 之间的整数秒数';
+          if (hint) hint.textContent = tr('settings.dynamic.siteRuleSecondsHint', '这个上限需要是 3–60 之间的整数秒数');
           return;
         }
         navBudgetSave.disabled = true;
@@ -4871,21 +4878,21 @@ function wireNetIdentity() {
             .tbNavigateTimeoutSet({ navigateTimeoutMs: seconds * 1000, sitesText: sitesBox ? sitesBox.value : undefined })
             .catch(() => null);
           if (!res || res.ok === false) {
-            if (hint) hint.textContent = `保存失败：${(res && res.error) || '未知原因'}`;
+            if (hint) hint.textContent = tr('settings.dynamic.saveFailedReason', '保存失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
             setStatus('agent 导航上限保存失败', true);
             return;
           }
           navBudgetInput.value = String(Math.round(res.navigateTimeoutMs / 1000));
-          if (badge) badge.textContent = `${Math.round(res.navigateTimeoutMs / 1000)} 秒`;
+          if (badge) badge.textContent = tr('settings.dynamic.secondsCount', '{count} 秒', { count: Math.round(res.navigateTimeoutMs / 1000) });
           if (sitesBox && typeof res.sitesText === 'string') sitesBox.value = res.sitesText;
           const sitesHint = byId('nav-budget-sites-hint');
           const siteCount = Array.isArray(res.sites) ? res.sites.length : 0;
           if (sitesHint) {
             sitesHint.textContent = siteCount
-              ? `已经在用 ${siteCount} 条站点规则${res.rewritten && res.rewritten.length ? `（${res.rewritten.join('、')} 写了多次，按最后一条算）` : ''}；最多 50 条。`
-              : '还没有站点规则；最多 50 条，秒数要在 3–60 之间。';
+              ? tr('settings.dynamic.siteRulesInUseDup', '已经在用 {count} 条站点规则{suffix}；最多 50 条。', { count: siteCount, suffix: res.rewritten && res.rewritten.length ? tr('settings.dynamic.rewrittenSuffix', '（{list} 写了多次，按最后一条算）', { list: res.rewritten.join('、') }) : '' })
+              : tr('settings.dynamic.siteRulesEmptyHint', '还没有站点规则；最多 50 条，秒数要在 3–60 之间。');
           }
-          if (hint) hint.textContent = `已保存：agent 打开网页最多等 ${res.example}`;
+          if (hint) hint.textContent = tr('settings.dynamic.navTimeoutSaved', '已保存：agent 打开网页最多等 {example}', { example: res.example });
           setStatus(`agent 导航上限已保存为 ${res.example}`);
         } finally {
           navBudgetSave.disabled = false;
@@ -4945,7 +4952,7 @@ async function loadSecurityBaseline() {
   if (typeof window.nyx.securityBaseline !== 'function') {
     if (badge) badge.textContent = tr('settings.dynamic.unsupported', '不支持');
     grid.textContent = '';
-    if (summary) summary.textContent = '当前内核不支持读取安全基线。';
+    if (summary) summary.textContent = tr('settings.dynamic.unsupportedReadSecurityBaseline', '当前内核不支持读取安全基线。');
     return;
   }
 
@@ -4961,7 +4968,7 @@ async function loadSecurityBaseline() {
     }
     grid.textContent = '';
     if (summary) {
-      summary.textContent = `读取安全基线失败：${(res && res.error) || '未知原因'}`;
+      summary.textContent = tr('settings.dynamic.readBaselineFailed', '读取安全基线失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       summary.className = 'hint is-warn';
     }
     return;
@@ -4977,11 +4984,11 @@ async function loadSecurityBaseline() {
   );
 
   if (badge) {
-    badge.textContent = res.ok ? '一致' : '有差异';
+    badge.textContent = res.ok ? tr('settings.dynamic.consistent', '一致') : tr('settings.dynamic.differs', '有差异');
     badge.className = res.ok ? 'badge ok' : 'badge bad';
   }
   if (summary) {
-    summary.textContent = res.summary || (res.ok ? '运行时与安全基线一致' : '运行时与安全基线不一致');
+    summary.textContent = res.summary || (res.ok ? tr('settings.dynamic.baselineMatch', '运行时与安全基线一致') : tr('settings.dynamic.baselineMismatch', '运行时与安全基线不一致'));
     summary.className = res.ok ? 'hint' : 'hint is-warn';
   }
 }
@@ -5011,7 +5018,7 @@ async function loadSigningStatus(force) {
   if (typeof window.nyx.signingStatus !== 'function') {
     if (badge) badge.textContent = tr('settings.dynamic.unsupported', '不支持');
     grid.textContent = '';
-    if (summary) summary.textContent = '当前内核不支持读取签名状态。';
+    if (summary) summary.textContent = tr('settings.dynamic.unsupportedReadSigning', '当前内核不支持读取签名状态。');
     return;
   }
 
@@ -5026,12 +5033,12 @@ async function loadSigningStatus(force) {
   const level = res && typeof res.level === 'string' ? res.level : '';
   if (!res || level === '' || level === 'unknown') {
     if (badge) {
-      badge.textContent = '读不出';
+      badge.textContent = tr('settings.dynamic.cannotRead', '读不出');
       badge.className = 'badge bad';
     }
     renderKvGrid(grid, [['结论', (res && res.label) || '读不出签名']]);
     if (summary) {
-      summary.textContent = (res && res.error) || '读不出这个可执行文件的签名。';
+      summary.textContent = (res && res.error) || tr('settings.dynamic.cannotReadSignature', '读不出这个可执行文件的签名。');
       summary.className = 'hint is-warn';
     }
     return;
@@ -5047,7 +5054,7 @@ async function loadSigningStatus(force) {
   if (badge) {
     const good = res.level === 'valid';
     const warn = res.level === 'expiring';
-    badge.textContent = res.label || '未知';
+    badge.textContent = res.label || tr('settings.dynamic.unknownWord', '未知');
     badge.className = `badge ${good ? 'ok' : warn ? 'warn' : 'bad'}`;
   }
   if (summary) {
@@ -5085,7 +5092,7 @@ async function loadNightlyStatus() {
     }
     grid.textContent = '';
     if (summary) {
-      summary.textContent = '当前内核不支持读取夜间 e2e 结果。';
+      summary.textContent = tr('settings.dynamic.unsupportedReadNightlyE2e', '当前内核不支持读取夜间 e2e 结果。');
       summary.className = 'hint';
     }
     return;
@@ -5094,7 +5101,7 @@ async function loadNightlyStatus() {
   const res = await window.nyx.nightlyStatus().catch((err) => ({
     ok: false,
     level: 'unknown',
-    label: '读不出',
+    label: tr('settings.dynamic.cannotRead', '读不出'),
     text: `读取失败：${err && err.message ? err.message : String(err)}`,
     rows: [],
   }));
@@ -5107,7 +5114,7 @@ async function loadNightlyStatus() {
     grid.textContent = '';
   }
   if (badge) {
-    badge.textContent = (res && res.label) || '未知';
+    badge.textContent = (res && res.label) || tr('settings.dynamic.unknownWord', '未知');
     badge.className = `badge ${level === 'pass' ? 'ok' : level === 'never' || level === 'stale' ? 'warn' : 'bad'}`;
   }
   if (summary) {
@@ -5125,7 +5132,7 @@ async function loadNightlyStatus() {
     }));
     renderNightlyTask(task);
   } else if (taskStatus) {
-    taskStatus.textContent = '当前内核不支持管理计划任务。';
+    taskStatus.textContent = tr('settings.dynamic.unsupportedScheduledTasks', '当前内核不支持管理计划任务。');
     taskStatus.className = 'hint';
   }
   wireNightlyTask();
@@ -5148,7 +5155,7 @@ function renderNightlyTask(task) {
   const parts = [];
   if (task && task.text) parts.push(task.text);
   if (!schedulable && task && task.schedulableError) parts.push(task.schedulableError);
-  statusLine.textContent = parts.join(' ') || '读不出计划任务的状态。';
+  statusLine.textContent = parts.join(' ') || tr('settings.dynamic.cannotReadSchedState', '读不出计划任务的状态。');
   statusLine.className = schedulable ? 'hint' : 'hint is-warn';
 }
 
@@ -5212,7 +5219,7 @@ async function loadFootprint() {
     if (typeof window.nyx.updateFootprint !== 'function') {
       if (badge) badge.textContent = tr('settings.dynamic.unsupported', '不支持');
       grid.textContent = '';
-      if (paths) paths.textContent = '当前内核不支持读取更新源占用。';
+      if (paths) paths.textContent = tr('settings.dynamic.unsupportedReadUpdatesUsage', '当前内核不支持读取更新源占用。');
       return;
     }
 
@@ -5220,7 +5227,7 @@ async function loadFootprint() {
     if (!res || res.ok === false) {
       if (badge) badge.textContent = tr('settings.dynamic.readFailed', '读取失败');
       grid.textContent = '';
-      if (paths) paths.textContent = `读取失败：${(res && res.error) || '未知原因'}`;
+      if (paths) paths.textContent = tr('settings.dynamic.readFailedReason', '读取失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       return;
     }
 
@@ -5235,7 +5242,7 @@ async function loadFootprint() {
     ]);
     if (badge) badge.textContent = formatBytes(res.total);
     if (paths) {
-      paths.textContent = `更新源：${updates.path || '—'}\n留档：${archive.path || '—'}`;
+      paths.textContent = tr('settings.dynamic.updatesSourceLine', '更新源：{path}', { path: updates.path || '—' }) + '\n' + tr('settings.dynamic.archiveLine', '留档：{path}', { path: archive.path || '—' });
     }
     renderDeltaReport(res.delta || null, res.deltaFreshness || null);
   }
@@ -5255,13 +5262,13 @@ async function loadFootprint() {
       text.className = 'hint';
       text.textContent =
         (fresh && fresh.text) ||
-        '差分命中率还没量过：点下面的「重新量一次」，用留档里的上一版和更新源里的当前版本量一遍。';
+        tr('settings.dynamic.diffRateNotMeasured', '差分命中率还没量过：点下面的「重新量一次」，用留档里的上一版和更新源里的当前版本量一遍。');
       return;
     }
     if (report.ok === false) {
       grid.textContent = '';
       text.className = 'hint is-warn';
-      text.textContent = (fresh && fresh.text) || `上次没量成：${report.error || '未知原因'}`;
+      text.textContent = (fresh && fresh.text) || tr('settings.dynamic.lastMeasureFailedDetail', '上次没量成：{reason}', { reason: report.error || tr('settings.dynamic.unknownReason', '未知原因') });
       return;
     }
     renderKvGrid(grid, [
@@ -5274,7 +5281,7 @@ async function loadFootprint() {
     text.className = stale ? 'hint is-warn' : report.level === 'diff' ? 'hint is-ok' : 'hint';
     text.textContent = report.text || '';
     if (report.at) {
-      text.textContent += `（${new Date(report.at).toLocaleString('zh-CN')} 实测）`;
+      text.textContent += tr('settings.dynamic.measuredAtSuffix', '（{time} 实测）', { time: new Date(report.at).toLocaleString('zh-CN') });
     }
     if (fresh && fresh.text) text.textContent += `\n${fresh.text}`;
   }
@@ -5284,18 +5291,18 @@ async function loadFootprint() {
     footprintOpen.addEventListener('click', async () => {
       const hint = byId('footprint-hint');
       if (typeof window.nyx.updateOpenSource !== 'function') {
-        if (hint) hint.textContent = '当前内核不支持打开更新源文件夹。';
+        if (hint) hint.textContent = tr('settings.dynamic.unsupportedOpenUpdatesFolder', '当前内核不支持打开更新源文件夹。');
         return;
       }
       footprintOpen.disabled = true;
       try {
         const res = await window.nyx.updateOpenSource().catch(() => null);
         if (!res || res.ok === false) {
-          if (hint) hint.textContent = `打开失败：${(res && res.error) || '未知原因'}`;
+          if (hint) hint.textContent = tr('settings.dynamic.openFailedDetail', '打开失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           setStatus('打开更新源文件夹失败', true);
           return;
         }
-        if (hint) hint.textContent = `已在文件管理器中打开：${res.path}`;
+        if (hint) hint.textContent = tr('settings.dynamic.openedInFileManager', '已在文件管理器中打开：{path}', { path: res.path });
         setStatus('已打开更新源文件夹');
       } finally {
         footprintOpen.disabled = false;
@@ -5308,25 +5315,25 @@ async function loadFootprint() {
     footprintCopy.addEventListener('click', async () => {
       const hint = byId('footprint-hint');
       if (typeof window.nyx.updateCopyCleanCommand !== 'function') {
-        if (hint) hint.textContent = '当前内核不支持复制清理命令。';
+        if (hint) hint.textContent = tr('settings.dynamic.unsupportedCopyCleanup', '当前内核不支持复制清理命令。');
         return;
       }
       footprintCopy.disabled = true;
       try {
         const res = await window.nyx.updateCopyCleanCommand().catch(() => null);
         if (!res) {
-          if (hint) hint.textContent = '复制失败：主进程没有响应';
+          if (hint) hint.textContent = tr('settings.dynamic.copyFailedNoResponse', '复制失败：主进程没有响应');
           return;
         }
         // 失败时主进程也会带回命令原文，照常显示出来，用户还能手动复制
         if (res.ok === false) {
           if (hint) {
-            hint.textContent = `复制失败：${res.error || '未知原因'}${res.command ? `\n${res.command}` : ''}`;
+            hint.textContent = tr('settings.dynamic.copyCleanupFailed', '复制失败：{reason}{command}', { reason: res.error || tr('settings.dynamic.unknownReason', '未知原因'), command: res.command ? '\n' + res.command : '' });
           }
           setStatus('复制清理命令失败', true);
           return;
         }
-        if (hint) hint.textContent = `已复制清理命令（在发版机项目根目录执行）：\n${res.command || ''}`;
+        if (hint) hint.textContent = tr('settings.dynamic.cleanupCopied', '已复制清理命令（在发版机项目根目录执行）：{command}', { command: res.command ? '\n' + res.command : '' });
         setStatus('清理命令已复制到剪贴板');
       } finally {
         footprintCopy.disabled = false;
@@ -5346,14 +5353,14 @@ async function loadFootprint() {
       deltaCheck.disabled = true;
       if (hint) {
         hint.className = 'hint';
-        hint.textContent = '正在量：要把两个安装包各切一遍块，可能要十几秒，别关窗口。';
+        hint.textContent = tr('settings.dynamic.measureIntro', '正在量：要把两个安装包各切一遍块，可能要十几秒，别关窗口。');
       }
       try {
         const res = await window.nyx.updateDeltaCheck({}).catch(() => null);
         if (!res) {
           if (hint) {
             hint.className = 'hint is-warn';
-            hint.textContent = '实测失败：主进程没有响应。';
+            hint.textContent = tr('settings.dynamic.measureFailedNoResponse', '实测失败：主进程没有响应。');
           }
           setStatus('实测差分命中率失败', true);
           return;
@@ -5374,11 +5381,11 @@ async function loadFootprint() {
     if (!res) return;
 
     if (res.loadError) {
-      byId('ext-import-hint').textContent = `「${item.name}」已启用，但装载失败：${res.loadError}`;
+      byId('ext-import-hint').textContent = tr('settings.dynamic.extEnabledLoadFailed', '「{name}」已启用，但装载失败：{error}', { name: item.name, error: res.loadError });
     } else {
       byId('ext-import-hint').textContent = next
-        ? `「${item.name}」已启用，刷新页面后在该页生效。`
-        : `「${item.name}」已停用，当前已打开的页面刷新后不再注入。`;
+        ? tr('settings.dynamic.extEnabledReloadNeeded', '「{name}」已启用，刷新页面后在该页生效。', { name: item.name })
+        : tr('settings.dynamic.extDisabledReloadNote', '「{name}」已停用，当前已打开的页面刷新后不再注入。', { name: item.name });
     }
     setStatus(`扩展已${next ? '启用' : '停用'}：${item.name}`);
   }
@@ -5386,7 +5393,7 @@ async function loadFootprint() {
   async function removeExtension(item) {
     const res = await runExtAction('删除扩展', () => window.nyx.removeExtension({ id: item.id }));
     if (!res) return;
-    byId('ext-import-hint').textContent = `「${item.name}」已从扩展仓库删除。`;
+    byId('ext-import-hint').textContent = tr('settings.dynamic.extRemovedFromStore', '「{name}」已从扩展仓库删除。', { name: item.name });
     setStatus(`扩展已删除：${item.name}`);
   }
 
@@ -5394,13 +5401,13 @@ async function loadFootprint() {
     const res = await runExtAction('导入扩展目录', () => window.nyx.addExtensionFromDir());
     if (!res) return;
 
-    const name = res.extension ? res.extension.name : '扩展';
+    const name = res.extension ? res.extension.name : tr('settings.dynamic.extFallback', '扩展');
     if (res.loadError) {
-      byId('ext-import-hint').textContent = `「${name}」已复制进扩展仓库，但装载失败：${res.loadError}`;
+      byId('ext-import-hint').textContent = tr('settings.dynamic.extCopiedLoadFailed', '「{name}」已复制进扩展仓库，但装载失败：{error}', { name, error: res.loadError });
     } else if (res.reloadHint) {
-      byId('ext-import-hint').textContent = `「${name}」已导入并启用，点「刷新全部标签」让它在当前页面生效。`;
+      byId('ext-import-hint').textContent = tr('settings.dynamic.extDirImportedEnabledReload', '「{name}」已导入并启用，点「刷新全部标签」让它在当前页面生效。', { name });
     } else {
-      byId('ext-import-hint').textContent = `「${name}」已导入并启用（该扩展不注入页面，无需刷新标签）。`;
+      byId('ext-import-hint').textContent = tr('settings.dynamic.extImportedNoInjection', '「{name}」已导入并启用（该扩展不注入页面，无需刷新标签）。', { name });
     }
     setStatus(`${res.updated ? '扩展已更新' : '扩展已导入'}：${name}`);
   });
@@ -5409,13 +5416,13 @@ async function loadFootprint() {
     const res = await runExtAction('导入扩展包', () => window.nyx.addExtensionFromCrx());
     if (!res) return;
 
-    const name = res.extension ? res.extension.name : '扩展';
+    const name = res.extension ? res.extension.name : tr('settings.dynamic.extFallback', '扩展');
     if (res.loadError) {
-      byId('ext-import-hint').textContent = `「${name}」已从安装包解出并入库，但装载失败：${res.loadError}`;
+      byId('ext-import-hint').textContent = tr('settings.dynamic.extUnpackedLoadFailed', '「{name}」已从安装包解出并入库，但装载失败：{error}', { name, error: res.loadError });
     } else if (res.reloadHint) {
-      byId('ext-import-hint').textContent = `「${name}」已从安装包导入并启用，点「刷新全部标签」让它在当前页面生效。`;
+      byId('ext-import-hint').textContent = tr('settings.dynamic.extImportedEnabledReload', '「{name}」已从安装包导入并启用，点「刷新全部标签」让它在当前页面生效。', { name });
     } else {
-      byId('ext-import-hint').textContent = `「${name}」已从安装包导入并启用。`;
+      byId('ext-import-hint').textContent = tr('settings.dynamic.extImportedEnabled', '「{name}」已从安装包导入并启用。', { name });
     }
     setStatus(`扩展已导入：${name}`);
   });
@@ -5423,18 +5430,18 @@ async function loadFootprint() {
   byId('btn-ext-reload').addEventListener('click', async () => {
     const res = await runExtAction('重新装载扩展', () => window.nyx.reloadExtensions());
     if (!res) return;
-    byId('ext-import-hint').textContent = `全部重新装载完成：成功 ${res.loaded}/${res.total} 个。`;
+    byId('ext-import-hint').textContent = tr('settings.dynamic.reloadAllDone', '全部重新装载完成：成功 {loaded}/{total} 个。', { loaded: res.loaded, total: res.total });
     setStatus(`扩展重新装载：${res.loaded}/${res.total}`);
   });
 
   byId('btn-ext-reload-tabs').addEventListener('click', async () => {
     const res = await window.nyx.reloadTabsForExtensions();
     if (!res || !res.ok) {
-      byId('ext-import-hint').textContent = `刷新标签失败：${(res && res.error) || '未知原因'}`;
+      byId('ext-import-hint').textContent = tr('settings.dynamic.refreshTabsFailed', '刷新标签失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       setStatus('刷新标签失败');
       return;
     }
-    byId('ext-import-hint').textContent = `已刷新 ${res.reloaded} 个标签，扩展内容脚本开始注入。`;
+    byId('ext-import-hint').textContent = tr('settings.dynamic.refreshedTabsHint', '已刷新 {count} 个标签，扩展内容脚本开始注入。', { count: res.reloaded });
     setStatus(`已刷新 ${res.reloaded} 个标签`);
   });
 
@@ -5456,13 +5463,13 @@ async function loadFootprint() {
     try {
       const res = await window.nyx.getHardwareStatus();
       if (!res || !res.ok) throw new Error((res && res.error) || '探测失败');
-      badge.textContent = '已探测';
+      badge.textContent = tr('settings.dynamic.probed', '已探测');
       body.textContent = '';
 
       // GPU 区块
       const gpuHead = document.createElement('div');
       gpuHead.className = 'set-row-title';
-      gpuHead.textContent = 'GPU 硬件加速';
+      gpuHead.textContent = tr('settings.dynamic.gpuHardwareAccel', 'GPU 硬件加速');
       body.appendChild(gpuHead);
 
       const gpuLine = document.createElement('p');
@@ -5472,16 +5479,20 @@ async function loadFootprint() {
           .filter(([, on]) => on)
           .map(([name]) => name);
         const featText = features.length ? features.join(' / ') : '合成未生效';
-        gpuLine.textContent = `${res.gpu.device}${res.gpu.driverVersion ? `（驱动 ${res.gpu.driverVersion}）` : ''} · ${featText}`;
+        gpuLine.textContent = tr('settings.dynamic.gpuDeviceLine', '{device}{driver} · {features}', {
+          device: res.gpu.device,
+          driver: res.gpu.driverVersion ? tr('settings.dynamic.driverSuffix', '（驱动 {version}）', { version: res.gpu.driverVersion }) : '',
+          features: featText,
+        });
         gpuLine.classList.add(res.gpu.accelerated ? 'hw-ok' : 'hw-bad');
       } else {
-        gpuLine.textContent = '未取到 GPU 信息。';
+        gpuLine.textContent = tr('settings.dynamic.noGpuInfo', '未取到 GPU 信息。');
         gpuLine.classList.add('hw-bad');
       }
       body.appendChild(gpuLine);
     } catch (err) {
-      badge.textContent = '探测失败';
-      body.textContent = `硬件探测失败：${err.message}`;
+      badge.textContent = tr('settings.dynamic.probeFailedBadge', '探测失败');
+      body.textContent = tr('settings.dynamic.hwProbeFailedDetail', '硬件探测失败：{reason}', { reason: err.message });
     }
   }
 
@@ -5507,7 +5518,7 @@ async function loadFootprint() {
         const res = await window.nyx.pickDownloadDir();
         if (!res || !res.ok) return;
         byId('download-dir').value = res.path;
-        byId('download-hint').textContent = `已选择：${res.path}，点「应用」后生效。`;
+        byId('download-hint').textContent = tr('settings.dynamic.pathSelectedApply', '已选择：{path}，点「应用」后生效。', { path: res.path });
       });
     }
 
@@ -5525,18 +5536,18 @@ async function loadFootprint() {
         const ask = byId('pref-download-ask').checked;
         const res = await window.nyx.setUiPref('downloadDir', dir);
         if (!res || !res.ok) {
-          byId('download-hint').textContent = `保存目录失败：${(res && res.error) || '未知原因'}`;
+          byId('download-hint').textContent = tr('settings.dynamic.saveDirFailed', '保存目录失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           setStatus('下载设置保存失败');
           return;
         }
         const res2 = await window.nyx.setUiPref('downloadAsk', ask);
         if (!res2 || !res2.ok) {
-          byId('download-hint').textContent = `询问开关保存失败：${(res2 && res2.error) || '未知原因'}`;
+          byId('download-hint').textContent = tr('settings.dynamic.askSaveFailed', '询问开关保存失败：{reason}', { reason: (res2 && res2.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           setStatus('下载设置保存失败');
           return;
         }
         uiPrefs = res2.ui;
-        byId('download-hint').textContent = `已应用：${dir ? `保存到 ${dir}` : '跟随系统下载目录'}，${ask ? '下载前询问位置' : '静默保存'}。`;
+        byId('download-hint').textContent = tr('settings.dynamic.downloadApplied', '已应用：{where}，{how}。', { where: dir ? tr('settings.dynamic.saveToDir', '保存到 {dir}', { dir }) : tr('settings.dynamic.followSystemDownloadDir', '跟随系统下载目录'), how: ask ? tr('settings.dynamic.askBeforeSave', '下载前询问位置') : tr('settings.dynamic.silentSave', '静默保存') });
         setStatus('下载设置已保存');
       });
     }
@@ -5546,7 +5557,7 @@ async function loadFootprint() {
       reset.addEventListener('click', async () => {
         const res = await window.nyx.setUiPref('downloadDir', '');
         if (!res || !res.ok) {
-          byId('download-hint').textContent = `恢复默认失败：${(res && res.error) || '未知原因'}`;
+          byId('download-hint').textContent = tr('settings.dynamic.restoreDefaultsFailed', '恢复默认失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           return;
         }
         const res2 = await window.nyx.setUiPref('downloadAsk', true);
@@ -5554,7 +5565,7 @@ async function loadFootprint() {
         uiPrefs = res2.ui;
         byId('download-dir').value = '';
         byId('pref-download-ask').checked = true;
-        byId('download-hint').textContent = '已恢复默认：跟随系统下载目录，下载前询问位置。';
+        byId('download-hint').textContent = tr('settings.dynamic.downloadDefaultsRestored', '已恢复默认：跟随系统下载目录，下载前询问位置。');
         setStatus('下载设置已恢复默认');
       });
     }
@@ -5693,7 +5704,9 @@ async function loadFootprint() {
     result.className = 'agent-result';
     const where = row.site ? `${row.site} · ` : '';
     const target = row.target ? ` → ${row.target}` : '';
-    result.textContent = row.ok === false ? `${where}${row.error || '失败'}${target}` : `${where}成功${target}`;
+    result.textContent = row.ok === false
+      ? where + tr('settings.dynamic.agentResultFailed', '{reason}', { reason: row.error || tr('settings.dynamic.failedWord', '失败') }) + target
+      : where + tr('settings.dynamic.agentResultOk', '成功') + target;
     result.title = result.textContent;
     el.appendChild(result);
 
@@ -5724,14 +5737,14 @@ async function loadFootprint() {
       const resumeBtn = byId('btn-agent-resume');
       const stopped = Boolean(status && status.stopped);
       if (badge) {
-        badge.textContent = stopped ? '已停止' : '运行中';
+        badge.textContent = stopped ? tr('settings.dynamic.stopped', '已停止') : tr('settings.dynamic.runningNow', '运行中');
         badge.className = `badge ${stopped ? 'bad' : 'ok'}`;
       }
       if (hint) {
         const shortcut = (status && status.stopShortcut) || '';
         hint.textContent = stopped
-          ? `已停止：${(status && status.stopReason) || '手动停止'}。恢复后动作会照常走权限判定与人工确认。`
-          : `当前没有停止。全局热键 ${shortcut}，也可以点上面的按钮。`;
+          ? tr('settings.dynamic.stoppedLine', '已停止：{reason}。恢复后动作会照常走权限判定与人工确认。', { reason: (status && status.stopReason) || tr('settings.dynamic.manualStop', '手动停止') })
+          : tr('settings.dynamic.notStoppedHint', '当前没有停止。全局热键 {shortcut}，也可以点上面的按钮。', { shortcut });
         hint.className = stopped ? 'hint is-warn' : 'hint';
       }
       if (stopBtn) stopBtn.disabled = stopped;
@@ -5739,7 +5752,7 @@ async function loadFootprint() {
     } catch (err) {
       const hint = byId('agent-stop-status');
       if (hint) {
-        hint.textContent = `读取急停状态失败：${err && err.message ? err.message : err}`;
+        hint.textContent = tr('settings.dynamic.readStopStateFailed', '读取急停状态失败：{reason}', { reason: err && err.message ? err.message : err });
         hint.className = 'hint is-warn';
       }
     }
@@ -5751,18 +5764,18 @@ async function loadFootprint() {
     const count = byId('agent-audit-count');
     const status = byId('agent-audit-status');
     if (!window.nyx.agentAudit) {
-      if (status) status.textContent = '当前内核不支持读取 agent 审计记录。';
+      if (status) status.textContent = tr('settings.dynamic.unsupportedReadAgentAudit', '当前内核不支持读取 agent 审计记录。');
       return;
     }
     if (status) {
-      status.textContent = '正在读取…';
+      status.textContent = tr('settings.dynamic.readingNow', '正在读取…');
       status.className = 'hint';
     }
     try {
       const res = await window.nyx.agentAudit(collectAgentFilters());
       if (!res || res.ok === false) {
         if (status) {
-          status.textContent = `读取失败：${(res && res.error) || '未知原因'}`;
+          status.textContent = tr('settings.dynamic.readFailedReason', '读取失败：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           status.className = 'hint is-warn';
         }
         return;
@@ -5775,21 +5788,21 @@ async function loadFootprint() {
       if (empty) empty.hidden = rows.length > 0;
       if (count) {
         const stats = res.stats || {};
-        count.textContent = `${rows.length} 条 / 共 ${stats.total || rows.length}`;
+        count.textContent = tr('settings.dynamic.agentCountBadge', '{shown} 条 / 共 {total}', { shown: rows.length, total: stats.total || rows.length });
         count.className = `badge${stats.failed ? ' bad' : ''}`;
       }
       if (status) {
         const stats = res.stats || {};
         status.textContent =
-          `内存里保留 ${stats.kept || rows.length} 条，累计 ${stats.total || rows.length} 条` +
-          `，敏感 ${stats.sensitive || 0} 条，失败 ${stats.failed || 0} 条` +
-          `${stats.diskFailures ? `；落盘失败 ${stats.diskFailures} 次` : ''}` +
-          `。文件：${stats.filePath || '—'}`;
+          tr('settings.dynamic.auditRetained', '内存里保留 {kept} 条，累计 {total} 条', { kept: stats.kept || rows.length, total: stats.total || rows.length }) +
+          tr('settings.dynamic.auditCounts', '，敏感 {sensitive} 条，失败 {failed} 条', { sensitive: stats.sensitive || 0, failed: stats.failed || 0 }) +
+          (stats.diskFailures ? tr('settings.dynamic.auditDiskFailures', '；落盘失败 {count} 次', { count: stats.diskFailures }) : '') +
+          tr('settings.dynamic.auditFileLine', '。文件：{path}', { path: stats.filePath || '—' });
         status.className = stats.diskFailures || stats.memoryFailures ? 'hint is-warn' : 'hint';
       }
     } catch (err) {
       if (status) {
-        status.textContent = `读取失败：${err && err.message ? err.message : err}`;
+        status.textContent = tr('settings.dynamic.readFailedReason', '读取失败：{reason}', { reason: err && err.message ? err.message : err });
         status.className = 'hint is-warn';
       }
     }
@@ -5802,18 +5815,18 @@ async function loadFootprint() {
       const res = await window.nyx.agentAuditExport({ format, filters: collectAgentFilters() });
       if (!res || res.ok === false) {
         if (status) {
-          status.textContent = `没有导出：${(res && res.error) || '未知原因'}`;
+          status.textContent = tr('settings.dynamic.exportNothingFailed', '没有导出：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           status.className = 'hint is-warn';
         }
         return;
       }
       if (status) {
-        status.textContent = `已导出 ${res.count} 条到 ${res.path}（${formatBytes(res.bytes)}）`;
+        status.textContent = tr('settings.dynamic.exportedRecords', '已导出 {count} 条到 {path}（{size}）', { count: res.count, path: res.path, size: formatBytes(res.bytes) });
         status.className = 'hint';
       }
     } catch (err) {
       if (status) {
-        status.textContent = `导出失败：${err && err.message ? err.message : err}`;
+        status.textContent = tr('settings.dynamic.exportFailedStatus', '导出失败：{reason}', { reason: err && err.message ? err.message : err });
         status.className = 'hint is-warn';
       }
     }
@@ -5835,7 +5848,7 @@ async function loadFootprint() {
         stopBtn.disabled = true;
         const res = await window.nyx.agentStop('设置页按钮紧急停止');
         if (res && res.ok === false && status) {
-          status.textContent = `没有停止：${res.error || '未知原因'}`;
+          status.textContent = tr('settings.dynamic.stopFailed', '没有停止：{reason}', { reason: res.error || tr('settings.dynamic.unknownReason', '未知原因') });
           status.className = 'hint is-warn';
         }
         await loadAgentStatus();
@@ -5861,8 +5874,8 @@ async function loadFootprint() {
         const res = await window.nyx.agentAuditClear();
         if (status) {
           status.textContent = res && res.ok === false
-            ? `没有清空：${res.error || '未知原因'}`
-            : `已清空内存里的 ${(res && res.cleared) || 0} 条记录（磁盘上的 jsonl 不动）`;
+            ? tr('settings.dynamic.clearFailed', '没有清空：{reason}', { reason: res.error || tr('settings.dynamic.unknownReason', '未知原因') })
+            : tr('settings.dynamic.clearedRecords', '已清空内存里的 {count} 条记录（磁盘上的 jsonl 不动）', { count: (res && res.cleared) || 0 });
           status.className = res && res.ok === false ? 'hint is-warn' : 'hint';
         }
         await loadAgentAudit();
@@ -5907,13 +5920,13 @@ async function loadFootprint() {
         // 前缀规则和域名规则长得像但管得窄，必须在行上标出来，否则用户会以为整站都放行了
         const tag = document.createElement('span');
         tag.className = 'site-mode';
-        tag.textContent = '前缀';
+        tag.textContent = tr('settings.dynamic.prefixWord', '前缀');
         li.appendChild(tag);
       }
       if (conflicts.includes(rule.target)) {
         const conflict = document.createElement('span');
         conflict.className = 'site-conflict';
-        conflict.textContent = '同时在两张名单里：屏蔽优先';
+        conflict.textContent = tr('settings.dynamic.inBothListsBlockWins', '同时在两张名单里：屏蔽优先');
         li.appendChild(conflict);
       }
       const remove = document.createElement('button');
@@ -5922,7 +5935,7 @@ async function loadFootprint() {
       remove.textContent = tr('settings.dynamic.delete', '删除');
       remove.dataset.target = rule.target;
       remove.dataset.mode = rule.mode || 'host';
-      remove.setAttribute('aria-label', `从这张名单里删除 ${rule.target}`);
+      remove.setAttribute('aria-label', tr('settings.dynamic.ruleDeleteAria', '从这张名单里删除 {target}', { target: rule.target }));
       li.appendChild(remove);
       list.appendChild(li);
     }
@@ -5939,7 +5952,7 @@ async function loadFootprint() {
       }
       const status = byId('agent-sites-status');
       if (status) {
-        status.textContent = (payload && payload.error) || '站点名单读取失败。';
+        status.textContent = (payload && payload.error) || tr('settings.dynamic.siteListReadFailed', '站点名单读取失败。');
         status.className = 'hint is-warn';
       }
       return;
@@ -5950,7 +5963,7 @@ async function loadFootprint() {
 
     const badge = byId('agent-sites-badge');
     if (badge) {
-      badge.textContent = policy.globalEnabled === false ? '已关闭' : '已开启';
+      badge.textContent = policy.globalEnabled === false ? tr('settings.dynamic.cacheOff', '已关闭') : tr('settings.dynamic.cacheOn', '已开启');
       badge.className = policy.globalEnabled === false ? 'badge warn' : 'badge ok';
     }
 
@@ -5962,16 +5975,16 @@ async function loadFootprint() {
     const trusted = Array.isArray(payload.sessionTrusted) ? payload.sessionTrusted : [];
     if (sessionCount) {
       sessionCount.textContent = trusted.length
-        ? `本次会话信任 ${trusted.length} 个站点：${trusted.join('、')}`
-        : '本次会话信任 0 个站点';
+        ? tr('settings.dynamic.trustedThisSession', '本次会话信任 {count} 个站点：{sites}', { count: trusted.length, sites: trusted.join('、') })
+        : tr('settings.dynamic.trustedSitesZero', '本次会话信任 0 个站点');
     }
 
     const current = byId('agent-sites-current');
     if (current && payload.current) {
       const map = { allow: '放行', deny: '拒绝', ask: '进站时问你一次' };
       current.textContent = payload.current.site
-        ? `当前站点 ${payload.current.site}：${map[payload.current.decision] || payload.current.decision}（${payload.current.layer}）`
-        : '当前标签没有可识别的站点（本地页不受名单限制，但也不会放行）。';
+        ? tr('settings.dynamic.currentSiteDecisionLine', '当前站点 {site}：{decision}（{layer}）', { site: payload.current.site, decision: map[payload.current.decision] || payload.current.decision, layer: payload.current.layer })
+        : tr('settings.dynamic.tabSiteUnknown', '当前标签没有可识别的站点（本地页不受名单限制，但也不会放行）。');
     }
   }
 
@@ -5993,20 +6006,20 @@ async function loadFootprint() {
       if (payload && payload.ok === false) {
         renderAgentSites({ ...(agentSitesState || {}), ok: true, ...payload, error: '' });
         if (status) {
-          status.textContent = `没改成：${payload.error || '未知原因'}`;
+          status.textContent = tr('settings.dynamic.modeChangeFailed', '没改成：{reason}', { reason: payload.error || tr('settings.dynamic.unknownReason', '未知原因') });
           status.className = 'hint is-warn';
         }
         return payload;
       }
       renderAgentSites(payload);
       if (status) {
-        status.textContent = okText || '已保存';
+        status.textContent = okText || tr('settings.dynamic.savedShort', '已保存');
         status.className = 'hint is-ok';
       }
       return payload;
     } catch (err) {
       if (status) {
-        status.textContent = `没保存成功：${err && err.message ? err.message : err}`;
+        status.textContent = tr('settings.dynamic.notSavedOk', '没保存成功：{reason}', { reason: err && err.message ? err.message : err });
         status.className = 'hint is-warn';
       }
       return { ok: false, error: err && err.message ? err.message : String(err) };
@@ -6041,16 +6054,16 @@ async function loadFootprint() {
           const res = await window.nyx.agentSitesExport();
           if (res && res.ok !== false && res.exported) {
             if (status) {
-              status.textContent = `已导出到 ${res.exported.path}（白名单 ${res.exported.allow} 条 / 屏蔽 ${res.exported.block} 条）`;
+              status.textContent = tr('settings.dynamic.exportedLists', '已导出到 {path}（白名单 {allow} 条 / 屏蔽 {block} 条）', { path: res.exported.path, allow: res.exported.allow, block: res.exported.block });
               status.className = 'hint is-ok';
             }
           } else if (status) {
-            status.textContent = (res && res.error) || '没能导出名单';
+            status.textContent = (res && res.error) || tr('settings.dynamic.exportListFailed', '没能导出名单');
             status.className = res && res.canceled ? 'hint' : 'hint is-warn';
           }
         } catch (err) {
           if (status) {
-            status.textContent = `没能导出名单：${err && err.message ? err.message : '未知原因'}`;
+            status.textContent = tr('settings.dynamic.exportListFailedReason', '没能导出名单：{reason}', { reason: err && err.message ? err.message : tr('settings.dynamic.unknownReason', '未知原因') });
             status.className = 'hint is-warn';
           }
         } finally {
@@ -6070,17 +6083,17 @@ async function loadFootprint() {
             renderAgentSites(res);
             if (status) {
               status.textContent = res.imported.rejectedCount
-                ? `${res.imported.summary} 跳过的条目：${res.imported.rejected.join('；')}`
+                ? tr('settings.dynamic.importSkippedEntries', '{summary} 跳过的条目：{items}', { summary: res.imported.summary, items: res.imported.rejected.join('；') })
                 : res.imported.summary;
               status.className = res.imported.rejectedCount ? 'hint is-warn' : 'hint is-ok';
             }
           } else if (status) {
-            status.textContent = (res && res.error) || '没能导入名单';
+            status.textContent = (res && res.error) || tr('settings.dynamic.importListFailed', '没能导入名单');
             status.className = res && res.canceled ? 'hint' : 'hint is-warn';
           }
         } catch (err) {
           if (status) {
-            status.textContent = `没能导入名单：${err && err.message ? err.message : '未知原因'}`;
+            status.textContent = tr('settings.dynamic.importListFailedReason', '没能导入名单：{reason}', { reason: err && err.message ? err.message : tr('settings.dynamic.unknownReason', '未知原因') });
             status.className = 'hint is-warn';
           }
         } finally {
@@ -6096,7 +6109,7 @@ async function loadFootprint() {
         if (!value) {
           const status = byId('agent-sites-status');
           if (status) {
-            status.textContent = mode === 'prefix' ? '先填一个 URL 前缀，例如 example.com/admin' : '先填一个域名，例如 example.com';
+            status.textContent = mode === 'prefix' ? tr('settings.dynamic.prefixExample', '先填一个 URL 前缀，例如 example.com/admin') : tr('settings.dynamic.domainExample', '先填一个域名，例如 example.com');
             status.className = 'hint is-warn';
           }
           return;
@@ -6118,7 +6131,7 @@ async function loadFootprint() {
         if (!value) {
           const status = byId('agent-sites-status');
           if (status) {
-            status.textContent = mode === 'prefix' ? '先填一个 URL 前缀，例如 example.com/admin' : '先填一个域名，例如 example.com';
+            status.textContent = mode === 'prefix' ? tr('settings.dynamic.prefixExample', '先填一个 URL 前缀，例如 example.com/admin') : tr('settings.dynamic.domainExample', '先填一个域名，例如 example.com');
             status.className = 'hint is-warn';
           }
           return;
@@ -6175,7 +6188,7 @@ async function loadFootprint() {
 
     if (badge) {
       const externalOn = info.mode === 'external';
-      badge.textContent = info.label || (externalOn ? '外部接入（CDP）' : '内置（推荐）');
+      badge.textContent = info.label || (externalOn ? tr('settings.dynamic.externalCdp', '外部接入（CDP）') : tr('settings.dynamic.builtinRecommended', '内置（推荐）'));
       badge.className = externalOn ? 'badge bad' : 'badge ok';
     }
     if (builtin) builtin.checked = info.mode !== 'external';
@@ -6217,13 +6230,13 @@ async function loadFootprint() {
     if (ack) ack.checked = false;
     if (cancel) cancel.hidden = !agentModePending;
     if (restart) restart.hidden = info.restartRequired !== true;
-    if (applyBtn) applyBtn.textContent = agentModePending ? '确认切换（第二步）' : '切换接入模式';
+    if (applyBtn) applyBtn.textContent = agentModePending ? tr('settings.dynamic.confirmSwitchStep2', '确认切换（第二步）') : tr('settings.dynamic.switchAgentMode', '切换接入模式');
   }
 
   async function loadAgentMode() {
     const status = byId('agent-mode-status');
     if (!window.nyx || typeof window.nyx.agentMode !== 'function') {
-      if (status) status.textContent = '当前内核不支持读取接入模式。';
+      if (status) status.textContent = tr('settings.dynamic.unsupportedReadAgentMode', '当前内核不支持读取接入模式。');
       return null;
     }
     try {
@@ -6232,7 +6245,7 @@ async function loadFootprint() {
       if (status) status.textContent = '';
       return res;
     } catch (err) {
-      if (status) status.textContent = `读取接入模式失败：${err && err.message ? err.message : err}`;
+      if (status) status.textContent = tr('settings.dynamic.readAgentModeFailed', '读取接入模式失败：{reason}', { reason: err && err.message ? err.message : err });
       return null;
     }
   }
@@ -6245,15 +6258,15 @@ async function loadFootprint() {
       // 第一步：只问一次，把目标模式记下来，等第二步确认
       agentModePending = pending;
       renderAgentMode(agentModeState || {});
-      if (status) status.textContent = '再点一次「确认切换」才会真正改，中间必须勾选上面的风险确认。';
+      if (status) status.textContent = tr('settings.dynamic.confirmSwitchHint', '再点一次「确认切换」才会真正改，中间必须勾选上面的风险确认。');
       return;
     }
     if (!ack || ack.checked !== true) {
-      if (status) status.textContent = '请先勾选「我已了解外部接入会让审计不完整」。';
+      if (status) status.textContent = tr('settings.dynamic.confirmExternalFirst', '请先勾选「我已了解外部接入会让审计不完整」。');
       return;
     }
     if (!window.nyx || typeof window.nyx.agentModeSet !== 'function') {
-      if (status) status.textContent = '当前内核不支持切换接入模式。';
+      if (status) status.textContent = tr('settings.dynamic.unsupportedSwitchAgentMode', '当前内核不支持切换接入模式。');
       return;
     }
     const btn = byId('btn-agent-mode-apply');
@@ -6264,12 +6277,12 @@ async function loadFootprint() {
       renderAgentMode(res);
       if (status) {
         status.textContent = res && res.ok === false
-          ? `没有改成：${(res && res.error) || '未知原因'}`
-          : `已记下「${(res && res.label) || ''}」，重启 Nyx 之后生效。`;
+          ? tr('settings.dynamic.noChangeMade', '没有改成：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') })
+          : tr('settings.dynamic.notedRestartNeeded', '已记下「{label}」，重启 Nyx 之后生效。', { label: (res && res.label) || '' });
         status.className = res && res.ok === false ? 'hint is-warn' : 'hint is-ok';
       }
     } catch (err) {
-      if (status) status.textContent = `切换失败：${err && err.message ? err.message : err}`;
+      if (status) status.textContent = tr('settings.dynamic.switchFailedDetail', '切换失败：{reason}', { reason: err && err.message ? err.message : err });
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -6286,7 +6299,7 @@ async function loadFootprint() {
         agentModePending = '';
         renderAgentMode(agentModeState || {});
         const status = byId('agent-mode-status');
-        if (status) status.textContent = '已取消，没有改任何设置。';
+        if (status) status.textContent = tr('settings.dynamic.cancelledNoChange', '已取消，没有改任何设置。');
       });
     }
     const restart = byId('btn-agent-mode-restart');
@@ -6307,14 +6320,14 @@ async function loadFootprint() {
     const status = byId('digest-setting-status');
     const enabled = Boolean(payload && payload.enabled);
     if (badge) {
-      badge.textContent = enabled ? '已开启' : '已关闭';
+      badge.textContent = enabled ? tr('settings.dynamic.cacheOn', '已开启') : tr('settings.dynamic.cacheOff', '已关闭');
       badge.className = `badge ${enabled ? 'ok' : 'warn'}`;
     }
     if (toggle) toggle.checked = enabled;
     if (status) {
       status.textContent = enabled
-        ? '当前允许读取页面。生成摘要时会在右侧栏展示，也可以一键复制。'
-        : '当前关闭：不会读取任何页面。需要时在这里或主界面右侧栏里打开。';
+        ? tr('settings.dynamic.digestOnHint', '当前允许读取页面。生成摘要时会在右侧栏展示，也可以一键复制。')
+        : tr('settings.dynamic.digestOffHint', '当前关闭：不会读取任何页面。需要时在这里或主界面右侧栏里打开。');
       status.className = 'hint';
     }
   }
@@ -6323,7 +6336,7 @@ async function loadFootprint() {
     const status = byId('digest-setting-status');
     if (!window.nyx.digestGet) {
       if (status) {
-        status.textContent = '当前内核不支持页面摘要。';
+        status.textContent = tr('settings.dynamic.unsupportedDigest', '当前内核不支持页面摘要。');
         status.className = 'hint is-warn';
       }
       return;
@@ -6333,7 +6346,7 @@ async function loadFootprint() {
       renderDigestSetting(res);
     } catch (err) {
       if (status) {
-        status.textContent = `读取摘要开关失败：${String(err && err.message ? err.message : err)}`;
+        status.textContent = tr('settings.dynamic.readDigestSwitchFailed', '读取摘要开关失败：{reason}', { reason: String(err && err.message ? err.message : err) });
         status.className = 'hint is-warn';
       }
     }
@@ -6352,7 +6365,7 @@ async function loadFootprint() {
         const res = await window.nyx.digestSet({ enabled });
         if (!res || res.ok !== true) {
           if (status) {
-            status.textContent = res && res.error ? res.error : '开关没能保存';
+            status.textContent = res && res.error ? res.error : tr('settings.dynamic.toggleNotSaved', '开关没能保存');
             status.className = 'hint is-warn';
           }
           toggle.checked = !enabled;
@@ -6362,7 +6375,7 @@ async function loadFootprint() {
       } catch (err) {
         toggle.checked = !enabled;
         if (status) {
-          status.textContent = `开关没能保存：${String(err && err.message ? err.message : err)}`;
+          status.textContent = tr('settings.dynamic.switchSaveFailed', '开关没能保存：{reason}', { reason: String(err && err.message ? err.message : err) });
           status.className = 'hint is-warn';
         }
       }
@@ -6397,10 +6410,10 @@ async function loadFootprint() {
     const size = byId('agent-doc-size');
     const ok = Boolean(res && res.ok);
     if (badge) {
-      badge.textContent = ok ? `${res.mode === 'external' ? '外部接入' : '内置'} · ${res.markdown.length} 字` : '读不到';
+      badge.textContent = ok ? tr('settings.dynamic.digestModeLine', '{mode} · {count} 字', { mode: res.mode === 'external' ? tr('settings.dynamic.externalModeShort', '外部接入') : tr('settings.dynamic.builtinModeShort', '内置'), count: res.markdown.length }) : tr('settings.dynamic.unreadable', '读不到');
       badge.className = `badge ${ok ? (res.auditComplete === false ? 'warn' : 'ok') : 'bad'}`;
     }
-    if (size) size.textContent = ok ? `共 ${res.markdown.split('\n').length} 行` : '—';
+    if (size) size.textContent = ok ? tr('settings.dynamic.markdownLineCount', '共 {count} 行', { count: res.markdown.split('\n').length }) : '—';
   }
 
   async function loadAgentDoc() {
@@ -6472,7 +6485,7 @@ async function loadFootprint() {
     const status = byId('agent-settings-status');
     if (!window.nyx.agentSettings) {
       if (status) {
-        status.textContent = '当前内核不支持由 agent 改设置。';
+        status.textContent = tr('settings.dynamic.unsupportedAgentSettings', '当前内核不支持由 agent 改设置。');
         status.className = 'hint is-warn';
       }
       return;
@@ -6481,7 +6494,7 @@ async function loadFootprint() {
       const payload = await window.nyx.agentSettings();
       if (!payload || payload.ok === false) {
         if (status) {
-          status.textContent = `读取可改设置失败：${(payload && payload.error) || '没有返回原因'}`;
+          status.textContent = tr('settings.dynamic.readEditableFailed', '读取可改设置失败：{reason}', { reason: (payload && payload.error) || tr('settings.dynamic.noReasonReturned', '没有返回原因') });
           status.className = 'hint is-warn';
         }
         return;
@@ -6489,7 +6502,7 @@ async function loadFootprint() {
       const keys = Array.isArray(payload.keys) ? payload.keys : [];
       const locked = Array.isArray(payload.locked) ? payload.locked : [];
       if (badge) {
-        badge.textContent = `${keys.length} 个键可改`;
+        badge.textContent = tr('settings.dynamic.keysEditableCount', '{count} 个键可改', { count: keys.length });
         badge.className = 'badge ok';
       }
       if (keysList) {
@@ -6500,7 +6513,7 @@ async function loadFootprint() {
           name.className = 'site-host';
           name.textContent = item.key;
           const desc = document.createElement('span');
-          desc.textContent = item.needsConfirm ? `　${item.label}（要确认）` : `　${item.label}`;
+          desc.textContent = item.needsConfirm ? tr('settings.dynamic.labelNeedsConfirm', '　{label}（要确认）', { label: item.label }) : `　${item.label}`;
           li.append(name, desc);
           keysList.append(li);
         }
@@ -6539,7 +6552,7 @@ async function loadFootprint() {
         }
         if (!presets.length) {
           const li = document.createElement('li');
-          li.textContent = '当前内核没有提供场景预设。';
+          li.textContent = tr('settings.dynamic.noScenePresets', '当前内核没有提供场景预设。');
           presetList.append(li);
         }
       }
@@ -6549,19 +6562,19 @@ async function loadFootprint() {
         const undoInfo = payload.undo && typeof payload.undo === 'object' ? payload.undo : {};
         const depth = Number(undoInfo.depth) || 0;
         undoLine.textContent = undoInfo.available
-          ? `撤销：可以撤销最近一次对「${undoInfo.key}」的修改（现在能连撤 ${depth} 步，一次最多 ${undoInfo.maxSteps || 5} 步）——${undoInfo.how || '让 agent 发一次带 undo:true 的设置动作'}。`
-          : `撤销：${undoInfo.how || '还没有哪个 agent 改过设置，暂时没有可撤销的'}。`;
+          ? tr('settings.dynamic.undoHintDetail', '撤销：可以撤销最近一次对「{key}」的修改（现在能连撤 {depth} 步，一次最多 {max} 步）——{how}。', { key: undoInfo.key, depth, max: undoInfo.maxSteps || 5, how: undoInfo.how || tr('settings.dynamic.undoHowFallback', '让 agent 发一次带 undo:true 的设置动作') })
+          : tr('settings.dynamic.undoHintShort', '撤销：{how}。', { how: undoInfo.how || tr('settings.dynamic.undoNothingYet', '还没有哪个 agent 改过设置，暂时没有可撤销的') });
         undoLine.className = 'hint';
       }
       if (status) {
-        status.textContent = `一分钟内最多改 ${(payload.rateLimit && payload.rateLimit.max) || 10} 次；改完会立刻生效。`;
+        status.textContent = tr('settings.dynamic.rateLimitHint', '一分钟内最多改 {count} 次；改完会立刻生效。', { count: (payload.rateLimit && payload.rateLimit.max) || 10 });
         status.className = 'hint';
       }
       await loadSettingAudit();
       return payload;
     } catch (err) {
       if (status) {
-        status.textContent = `读取可改设置失败：${err && err.message ? err.message : err}`;
+        status.textContent = tr('settings.dynamic.readEditableFailed', '读取可改设置失败：{reason}', { reason: err && err.message ? err.message : err });
         status.className = 'hint is-warn';
       }
     }
@@ -6578,7 +6591,7 @@ async function loadFootprint() {
     if (!table || !rows || !note) return;
     if (!window.nyx || typeof window.nyx.agentSettingsAudit !== 'function') {
       table.hidden = true;
-      note.textContent = '当前内核不支持查看 agent 改设置的记录。';
+      note.textContent = tr('settings.dynamic.unsupportedAgentChangeLog', '当前内核不支持查看 agent 改设置的记录。');
       note.className = 'hint is-warn';
       return;
     }
@@ -6590,13 +6603,13 @@ async function loadFootprint() {
       payload = await window.nyx.agentSettingsAudit({ limit: 20, days });
     } catch (err) {
       table.hidden = true;
-      note.textContent = `读不出改动记录：${err && err.message ? err.message : '未知原因'}`;
+      note.textContent = tr('settings.dynamic.agentChangesReadFailed', '读不出改动记录：{reason}', { reason: err && err.message ? err.message : tr('settings.dynamic.unknownReason', '未知原因') });
       note.className = 'hint is-warn';
       return;
     }
     if (!payload || payload.ok === false) {
       table.hidden = true;
-      note.textContent = `读不出改动记录：${(payload && payload.error) || '没有返回原因'}`;
+      note.textContent = tr('settings.dynamic.agentChangesReadFailed', '读不出改动记录：{reason}', { reason: (payload && payload.error) || tr('settings.dynamic.noReasonReturned', '没有返回原因') });
       note.className = 'hint is-warn';
       return;
     }
@@ -6604,7 +6617,7 @@ async function loadFootprint() {
     rows.textContent = '';
     if (!keys.length) {
       table.hidden = true;
-      note.textContent = payload.note || '还没有 agent 改过设置。';
+      note.textContent = payload.note || tr('settings.dynamic.noAgentChanges', '还没有 agent 改过设置。');
       note.className = 'hint';
       return;
     }
@@ -6643,7 +6656,7 @@ async function loadFootprint() {
     if (!table || !rows || !note) return;
     if (!actions || actions.ok === false) {
       table.hidden = true;
-      note.textContent = '读不出动作记录。';
+      note.textContent = tr('settings.dynamic.cannotReadActions', '读不出动作记录。');
       note.className = 'hint is-warn';
       if (sitesLine) sitesLine.textContent = '';
       return;
@@ -6675,7 +6688,7 @@ async function loadFootprint() {
     if (sitesLine) {
       const sites = Array.isArray(actions.sites) ? actions.sites : [];
       sitesLine.textContent = sites.length
-        ? `主要在哪些站点：${sites.slice(0, 6).map((item) => `${item.site}（${item.count} 次）`).join('、')}。`
+        ? tr('settings.dynamic.topSitesLine', '主要在哪些站点：{sites}。', { sites: sites.slice(0, 6).map((item) => tr('settings.dynamic.siteCountSuffix', '{site}（{count} 次）', { site: item.site, count: item.count })).join('、') })
         : '';
     }
   }
@@ -6714,7 +6727,7 @@ async function loadFootprint() {
       const note = byId(noteId);
       if (!window.nyx || typeof window.nyx.agentSettingsAuditExport !== 'function') {
         if (note) {
-          note.textContent = `当前内核不支持导出${what}。`;
+          note.textContent = tr('settings.dynamic.unsupportedExport', '当前内核不支持导出{what}。', { what });
           note.className = 'hint is-warn';
         }
         return;
@@ -6723,7 +6736,7 @@ async function loadFootprint() {
       const days = rangeSelect ? Number(rangeSelect.value) || 0 : 0;
       button.disabled = true;
       if (note) {
-        note.textContent = '正在导出…';
+        note.textContent = tr('settings.dynamic.exportingNow', '正在导出…');
         note.className = 'hint';
       }
       let res = null;
@@ -6735,16 +6748,16 @@ async function loadFootprint() {
       button.disabled = false;
       if (!note) return;
       if (res && res.ok) {
-        note.textContent = `已导出 ${res.rows} 行：${res.path}（${res.bytes} 字节）`;
+        note.textContent = tr('settings.dynamic.exportedRows', '已导出 {rows} 行：{path}（{bytes} 字节）', { rows: res.rows, path: res.path, bytes: res.bytes });
         note.className = 'hint is-ok';
         return;
       }
       if (res && res.canceled) {
-        note.textContent = '已取消导出。';
+        note.textContent = tr('settings.dynamic.exportCancelled', '已取消导出。');
         note.className = 'hint';
         return;
       }
-      note.textContent = `没能导出：${(res && res.error) || '未知原因'}`;
+      note.textContent = tr('settings.dynamic.exportFailedDetail', '没能导出：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
       note.className = 'hint is-warn';
     });
   }
@@ -6784,9 +6797,9 @@ async function loadFootprint() {
 
     const summary = (res && res.summary) || {};
     const worst = summary.worstLevel || 'unknown';
-    badge.textContent = PC_LEVEL_LABEL[worst] || '测不到';
+    badge.textContent = PC_LEVEL_LABEL[worst] || tr('settings.dynamic.cannotAssess', '测不到');
     badge.className = `badge ${worst === 'leak' ? 'bad' : worst === 'suspect' ? 'warn' : worst === 'unknown' ? '' : 'ok'}`.trim();
-    summaryEl.textContent = `${summary.headline || '自检完成'}（用时 ${res && res.elapsedMs !== undefined ? res.elapsedMs : '?'} 毫秒）`;
+    summaryEl.textContent = tr('settings.dynamic.selfCheckSummary', '{headline}（用时 {ms} 毫秒）', { headline: summary.headline || tr('settings.dynamic.selfCheckDone', '自检完成'), ms: res && res.elapsedMs !== undefined ? res.elapsedMs : '?' });
     summaryEl.className = 'hint';
     summaryEl.dataset.state = 'done';
 
@@ -6816,7 +6829,7 @@ async function loadFootprint() {
         const td = document.createElement('td');
         td.colSpan = 5;
         td.className = 'pc-reason';
-        td.textContent = '这一组这次没有可判的项。';
+        td.textContent = tr('settings.dynamic.groupNoVerdict', '这一组这次没有可判的项。');
         tr.appendChild(td);
         table.appendChild(tr);
       }
@@ -6838,7 +6851,7 @@ async function loadFootprint() {
     }
 
     const notes = (res && res.notes) || [];
-    notesEl.textContent = notes.length ? `补充说明：${notes.join('；')}` : '';
+    notesEl.textContent = notes.length ? tr('settings.dynamic.notesLine', '补充说明：{notes}', { notes: notes.join('；') }) : '';
     notesEl.className = notes.length ? 'hint is-warn' : 'hint';
 
     privacyCheckReport = (res && res.report) || '';
@@ -6857,13 +6870,13 @@ async function loadFootprint() {
     if (!headEl) return;
     if (!window.nyx || !window.nyx.privacyBaseline) {
       privacyBaselineState = 'error';
-      headEl.textContent = '对照基准：当前内核没有这个接口。';
+      headEl.textContent = tr('settings.dynamic.baselineUnsupported', '对照基准：当前内核没有这个接口。');
       headEl.className = 'hint is-warn';
       if (diffEl) diffEl.hidden = true;
       return;
     }
     privacyBaselineState = 'loading';
-    headEl.textContent = '对照基准：正在读…';
+    headEl.textContent = tr('settings.dynamic.baselineReading', '对照基准：正在读…');
     headEl.className = 'hint';
     if (diffEl) {
       diffEl.textContent = '';
@@ -6874,27 +6887,27 @@ async function loadFootprint() {
       res = await window.nyx.privacyBaseline({ rows: rows || null });
     } catch (err) {
       privacyBaselineState = 'error';
-      headEl.textContent = `对照基准：读不到（${err.message}）`;
+      headEl.textContent = tr('settings.dynamic.baselineUnreadableDetail', '对照基准：读不到（{detail}）', { detail: err.message });
       headEl.className = 'hint is-warn';
       return;
     }
     if (!res || res.ok === false) {
       privacyBaselineState = 'error';
-      headEl.textContent = `对照基准：${(res && res.error) || '读不到原因未知'}`;
+      headEl.textContent = tr('settings.dynamic.baselineCompareError', '对照基准：{reason}', { reason: (res && res.error) || tr('settings.dynamic.baselineUnreadable', '读不到原因未知') });
       headEl.className = 'hint is-warn';
       return;
     }
     if (!res.baseline) {
       privacyBaselineState = 'idle';
       headEl.dataset.state = 'idle';
-      headEl.textContent = `对照基准：${res.error || '还没有基准'}`;
+      headEl.textContent = tr('settings.dynamic.baselineCompareMissing', '对照基准：{reason}', { reason: res.error || tr('settings.dynamic.noBaselineYet', '还没有基准') });
       headEl.className = 'hint is-warn';
       return;
     }
     privacyBaselineState = 'ready';
     headEl.dataset.state = 'done';
     const head = `${res.baseline.headline || '已读到基准'}｜${res.baseline.fileName}${res.baseline.fromUserData ? '' : '（仓库副本）'}`;
-    headEl.textContent = `对照基准：${head}`;
+    headEl.textContent = tr('settings.dynamic.baselineCompareHead', '对照基准：{headline}', { headline: head });
     headEl.className = 'hint';
 
     // 没传 rows（比如只是打开设置页）就只显示基准本身，不编造"一致"
@@ -6904,7 +6917,7 @@ async function loadFootprint() {
     diffEl.textContent = '';
     if (!res.compare.comparable) {
       diffEl.hidden = true;
-      headEl.textContent = `对照基准：${res.compare.error || '这两份没法比'}`;
+      headEl.textContent = tr('settings.dynamic.baselineCompareIncomparable', '对照基准：{reason}', { reason: res.compare.error || tr('settings.dynamic.notComparable', '这两份没法比') });
       headEl.className = 'hint is-warn';
       return;
     }
@@ -6944,7 +6957,7 @@ async function loadFootprint() {
     const summaryEl = byId('privacy-check-summary');
     const btn = byId('btn-privacy-check');
     if (summaryEl) {
-      summaryEl.textContent = '正在跑（约一秒）…';
+      summaryEl.textContent = tr('settings.dynamic.runningProbe', '正在跑（约一秒）…');
       summaryEl.className = 'hint';
     }
     if (btn) btn.disabled = true;
@@ -6957,11 +6970,11 @@ async function loadFootprint() {
       if (!res || res.ok === false) {
         const badge = byId('privacy-check-badge');
         if (badge) {
-          badge.textContent = '没跑成';
+          badge.textContent = tr('settings.dynamic.runDidNotFinish', '没跑成');
           badge.className = 'badge bad';
         }
         if (summaryEl) {
-          summaryEl.textContent = `自检没跑成：${(res && res.error) || '未知原因'}`;
+          summaryEl.textContent = tr('settings.dynamic.selfCheckNotRun', '自检没跑成：{reason}', { reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
           summaryEl.className = 'hint is-warn';
         }
         return;
@@ -6971,7 +6984,7 @@ async function loadFootprint() {
       loadPrivacyBaseline((res && res.rows) || []).catch((err) => {
         const headEl = byId('privacy-baseline-head');
         if (headEl) {
-          headEl.textContent = `对照基准：读不到（${err.message}）`;
+          headEl.textContent = tr('settings.dynamic.baselineUnreadableDetail', '对照基准：读不到（{detail}）', { detail: err.message });
           headEl.className = 'hint is-warn';
         }
       });
