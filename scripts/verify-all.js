@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把七十三个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把七十四个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -77,6 +77,7 @@
  * 71. scripts/verify-env-knobs.js（调试旋钮门控：打包后 20 个 NYX_* 一个不认、NYX_VERIFY=1 才放行、敏感值脱敏、诊断页四件套与两个语言包接线，18 项；纯 Node）
  * 72. scripts/verify-ipc-capability.js（IPC 能力分级：网页标签只放页面上下文那 6 条、外壳与设置页全放行但排除页面通道、五个浮层各只放自己那一小块、引导/动画/自检页一律拒、认不出出处一律拒；再用每个 preload 里真实出现的通道做交叉校验，证明分级不会打断功能，21 项；纯 Node）
  * 73. scripts/verify-installer-gate.js（安装器 e2e 日常门禁：e2e 脚本支持 --cross/--from、四条链路齐、发版侧会跑、夜间链路与计划任务默认不提权、最近一次结论是通过且不超过 14 天、当前版本包与旧基线都在、能判定是否提权；`--run` 或 NYX_INSTALLER_E2E=1 才真跑，14 项；纯 Node）
+ * 74. scripts/verify-packaged-provenance.js（交付物断言：从 app.asar 里抽出 src/main.js 与 package.json，证明「包里跑的就是审计过的那份代码」——代码级 sandbox:false 必须为 0（注释单独列）、sandbox:true 处数与源码一致、版本号与工作区一致、main.js 长度差 <1%、已安装目录同样检查，11 项；纯 Node）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -573,6 +574,14 @@ const STEPS = [
     label: '安装器 e2e 日常门禁',
     script: 'verify-installer-gate.js',
     items: '14 项',
+    timeoutMs: 60000,
+  },
+  {
+    // 2026-11-28 审计整改：包能启动不等于包里是收口后的代码。
+    // 1.21.1 的包 sandbox 是关的，而冒烟 13/13 全绿——所以单开这一道。
+    label: '交付物断言（包内代码 = 审计对象）',
+    script: 'verify-packaged-provenance.js',
+    items: '11 项',
     timeoutMs: 60000,
   },
 ];
