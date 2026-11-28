@@ -9966,9 +9966,46 @@ function registerExtensionsIpc() {
     return runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : undefined;
   };
 
+  /**
+   * IPC 返回值必须是可结构化克隆的。
+   * 万一 list() 里混进了 live 对象，渲染层只会看到一句英文
+   * 「An object could not be cloned」，排查线索为零 —— 所以在这里先自检一次：
+   * 点到具体字段、落一条诊断，并且把那个字段转成字符串再回，界面不至于整页崩。
+   */
+  const findUncloneableField = (payload) => {
+    if (!payload || typeof payload !== 'object') return null;
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!item || typeof item !== 'object') continue;
+      for (const key of Object.keys(item)) {
+        try {
+          structuredClone(item[key]);
+        } catch (err) {
+          return { index, name: item.name || '', field: key, type: typeof item[key], error: err.message };
+        }
+      }
+    }
+    return null;
+  };
+
   ipcMain.handle('nyx:ext:list', () => {
     if (!runtime.extensions) return notReady;
-    return view();
+    const payload = view();
+    try {
+      structuredClone(payload);
+      return payload;
+    } catch (err) {
+      const bad = findUncloneableField(payload);
+      diagnostics.error('EXT_LIST_UNCLONEABLE', '扩展清单里有无法传给界面的字段', bad
+        ? { ...bad, message: err.message }
+        : { message: err.message });
+      if (!bad) return { ok: false, error: `扩展清单读不出来：${err.message}` };
+      const items = payload.items.map((item, index) =>
+        index === bad.index ? { ...item, [bad.field]: String(item[bad.field]) } : item,
+      );
+      return { ...payload, items };
+    }
   });
 
 
@@ -9990,7 +10027,21 @@ function registerExtensionsIpc() {
       if (!check.ok) return { ok: false, error: check.error };
       const entry = (check.items || []).find((item) => item.key === key || item.file === (payload && payload.file));
       if (!entry) return { ok: false, error: '更新源里没有该扩展' };
-      return await installExtensionFromUpdateSource(entry);
+      const result = await installExtensionFromUpdateSource(entry);
+      // 只回可序列化的白名单字段：installCrx 的结果里带着运行时对象，
+      // 直接返回会让 ipcRenderer.invoke 在结构化克隆时抛
+      // 「An object could not be cloned」，界面只看到一句英文报错。
+      if (!result || !result.ok) {
+        return { ok: false, error: (result && result.error) || '扩展安装没有给出原因' };
+      }
+      const installed = result.extension || null;
+      return {
+        ok: true,
+        id: (installed && installed.id) || '',
+        name: (installed && installed.name) || entry.name || '',
+        version: (installed && installed.version) || entry.version || '',
+        loadError: result.loadError || null,
+      };
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : String(err) };
     }
