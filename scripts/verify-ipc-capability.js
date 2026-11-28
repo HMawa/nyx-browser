@@ -186,9 +186,10 @@ check('切换动画 / 自检页本来没有 IPC 面，一律拒', () => {
   }
 });
 
-check('首装引导只放它自己那几条（虽然它挂的是主 preload）', () => {
-  // onboard 窗口的 preload 是 `src/preload.js`（241 条），但页面脚本只调这几条：
+check('首装引导只放它自己那几条（P1-1 之后它有自己的窄 preload）', () => {
+  // 审计 P1-1 之前 onboard 窗口挂的是主 preload（241 条），页面脚本却只调这几条；
   // 漏掉 onboardFinish/onboardState 会让"点全部默认"永远关不掉窗口（真机 e2e 抓到过一次）。
+  // P1-1 之后它换成 src/renderer/onboard-preload.js（4 条），允许面保持不变。
   assert.ok(allowed('nyx:onboard:finish', 'onboard'));
   assert.ok(allowed('nyx:onboard:state', 'onboard'));
   assert.ok(allowed('nyx:get-state', 'onboard'));
@@ -197,6 +198,12 @@ check('首装引导只放它自己那几条（虽然它挂的是主 preload）',
   assert.strictEqual(blocked.code, 'CAP_NOT_ALLOWED');
   denial('nyx:agent:status', 'onboard');
   denial('nyx:tb:console-eval', 'onboard');
+  // 引导窗口必须真的用那个窄 preload——否则沙箱开了也会因为 require 失败而白屏。
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  const block = main.slice(main.indexOf('function openOnboardingWindow()'));
+  const head = block.slice(0, block.indexOf('registerSecurityWindow'));
+  assert.ok(/'onboard-preload\.js'/.test(head), '引导窗口的 preload 应指向 onboard-preload.js');
+  assert.ok(/sandbox:\s*true/.test(head), '引导窗口应声明 sandbox: true');
 });
 
 /* --------------------------- 兜底 --------------------------- */
@@ -231,6 +238,7 @@ const PRELOAD_MAP = [
   { file: 'src/renderer/bm-menu-preload.js', roles: ['bm-menu'] },
   { file: 'src/renderer/bm-manage-preload.js', roles: ['bm-manage'] },
   { file: 'src/renderer/more-menu-preload.js', roles: ['more-menu'] },
+  { file: 'src/renderer/onboard-preload.js', roles: ['onboard'], exact: 3 },
 ];
 
 check('每个 preload 里真实用到的通道，按它的角色判定必须全部放行', () => {

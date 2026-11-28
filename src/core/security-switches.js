@@ -126,11 +126,12 @@ const WINDOW_ROLES = [
   {
     role: 'onboarding',
     label: '首次安装引导窗口',
-    preload: 'src/preload.js',
-    expect: { contextIsolation: true, nodeIntegration: false, sandbox: false },
+    preload: 'src/renderer/onboard-preload.js',
+    expect: { contextIsolation: true, nodeIntegration: false, sandbox: true },
     why:
-      '复用外壳 preload（它要 require 项目内模块，沙箱下拿不到），所以沙箱只能关；' +
-      '代价由三道限制兜住：页面只从 file:// 本地加载、CSP 为 default-src none、禁止开新窗口与非 file:// 导航。',
+      '审计 P1-1 之后改为自己的窄 preload（只四个接口，只 require electron），因此沙箱开；' +
+      '原来复用的是外壳 preload（241 条通道、要 require 项目内模块），只能整窗关沙箱，' +
+      '现在通道面从 241 条收窄到 4 条，另外还有三道限制：只从 file:// 本地加载、CSP 为 default-src none、禁止开新窗口与非 file:// 导航。',
   },
 ];
 

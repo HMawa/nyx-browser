@@ -5701,11 +5701,14 @@ function openOnboardingWindow() {
     runtime.onboardWindow.focus();
     return runtime.onboardWindow;
   }
+  // 审计 P1-1：引导页有自己的窄 preload（只四个接口），因此沙箱可以开。
+  // 以前复用 src/preload.js，那个文件 require 了项目内模块，沙箱下拿不到，
+  // 只能整窗关沙箱——等于白白给它 241 条通道。
   const prefs = {
-    preload: path.join(__dirname, 'preload.js'),
+    preload: path.join(__dirname, 'renderer', 'onboard-preload.js'),
     contextIsolation: true,
     nodeIntegration: false,
-    sandbox: false,
+    sandbox: true,
     spellcheck: false,
   };
   registerSecurityWindow('onboarding', prefs);

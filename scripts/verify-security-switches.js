@@ -77,8 +77,8 @@ check('1. 窗口角色表完整：每个角色都有名字、preload 与期望�
   return { ok: unique && complete, detail: { count: roles.length, 角色: roles, 唯一: unique, 完整: complete } };
 });
 
-check('2. 允许关沙箱的角色只能是白名单里那四个（外壳 / 应用页 / 注入演示 / 首次引导）', () => {
-  const expect = ['app-page', 'onboarding', 'probe', 'shell'].sort();
+check('2. 允许关沙箱的角色只剩三个（外壳 / 应用页 / 注入演示）', () => {
+  const expect = ['app-page', 'probe', 'shell'].sort();
   const actual = [...SANDBOX_OFF_ALLOWED].sort();
   return {
     ok: expect.length === actual.length && expect.every((role, i) => role === actual[i]),
@@ -305,17 +305,23 @@ check('17. 静态守卫：窗口创建处必须登记角色，且关沙箱只出
     settingsCard: html.includes('id="security-switches-roles"') && html.includes('id="btn-security-probe"'),
     settingsLogic: settingsJs.includes('loadSecuritySwitches') && settingsJs.includes('runSecurityProbe'),
   };
-  // 关沙箱的地方必须正好是"外壳 + 注入演示 + 首次引导"（main.js 三处）与"应用页"（tabs.js 一处）
+  // 关沙箱的地方必须正好是"外壳 + 注入演示"（main.js 两处）与"应用页"（tabs.js 一处）；
+  // 首装引导在审计 P1-1 之后换了自己的窄 preload，已改成 sandbox: true。
+  const onboardBlock = main.slice(main.indexOf('function openOnboardingWindow()'));
+  const onboardHead = onboardBlock.slice(0, onboardBlock.indexOf('registerSecurityWindow'));
+  const onboardUsesOwnPreload =
+    /'onboard-preload\.js'/.test(onboardHead) && /sandbox:\s*true/.test(onboardHead);
   const ok =
     registerCalls >= 7 &&
-    sandboxOffInMain === 3 &&
+    sandboxOffInMain === 2 &&
     sandboxOffInTabs === 1 &&
+    onboardUsesOwnPreload &&
     detail.tabsRegister &&
     detail.ipcHandlers &&
     detail.preloadSurface &&
     detail.settingsCard &&
     detail.settingsLogic;
-  return { ok, detail };
+  return { ok, detail: { ...detail, onboardUsesOwnPreload } };
 });
 
 check('18. 每个本地页面都写了 CSP（新增页面漏写会在这里被抓住）', () => {
