@@ -281,7 +281,7 @@
     "在资源管理器里定位到这个文件": "Reveal this file in Explorer",
     "没能清空：": "Could not clear: ",
     "没能清空": "Could not clear",
-    "这是多段清单，只解析了第一段": "Multi-period manifest; only the first period was parsed",
+    "这是多段清单，已按顺序拼成一个文件": "Multi-period manifest; periods are stitched in order into one file",
     "已清掉 {n} 条记录（文件还在原来的位置）": "Cleared {n} entries (the files are still where they were)",
     "码率": "Bitrate",
     "AES-128 加密，下载时解密（密钥只在内存里用一次）": "AES-128 encrypted; decrypted during download (the key is used in memory once)",

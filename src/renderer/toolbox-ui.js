@@ -835,7 +835,7 @@ const TB = (key, vars) =>
       const bits = [];
       if (res.summary) bits.push(res.summary);
       if (res.segments) bits.push(`${res.segments}${TB(' 段')}`);
-      if (res.multiPeriod) bits.push(TB('这是多段清单，只解析了第一段'));
+      if (res.multiPeriod) bits.push(TB('这是多段清单，已按顺序拼成一个文件'));
       // 加密与"单文件"都要写在摘要里：用户点"开始下载"之前就该知道
       // 拿到的到底是解密后的文件、还是整个文件一次取完。
       if (res.encrypted) bits.push(TB('AES-128 加密，下载时解密（密钥只在内存里用一次）'));

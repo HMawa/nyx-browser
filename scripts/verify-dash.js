@@ -681,10 +681,105 @@ test('29 落盘扩展名：DASH 用 .mp4，HLS 仍用 .ts', () => {
   return '.mp4 / .ts 分开';
 });
 
-test('30 界面会说明「多段清单只解析了第一段」，且这条已进语言表', () => {
+test('30 界面会说明「多段清单已按顺序拼接」，且这条已进语言表', () => {
   assert.match(UI, /res\.multiPeriod/);
-  assert.match(UI, /TB\('这是多段清单，只解析了第一段'\)/);
+  assert.match(UI, /TB\('这是多段清单，已按顺序拼成一个文件'\)/);
   return '有提示且走 TB()';
+});
+
+test('32 多段清单（两个 Period）：各段分片按顺序接起来，只拼一次初始化段', () => {
+  const twoPeriod = `<?xml version="1.0"?>
+<MPD type="static" mediaPresentationDuration="PT20S">
+  <Period id="p1" duration="PT10S">
+    <AdaptationSet mimeType="video/mp4" codecs="avc1.4d401f">
+      <Representation id="v1" bandwidth="1000000">
+        <SegmentTemplate timescale="1" duration="5" startNumber="1"
+          initialization="p1/init.mp4" media="p1/seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="p2" duration="PT10S">
+    <AdaptationSet mimeType="video/mp4" codecs="avc1.4d401f">
+      <Representation id="v9" bandwidth="900000">
+        <SegmentTemplate timescale="1" duration="5" startNumber="1"
+          initialization="p2/init.mp4" media="p2/seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+  const parsed = dash.parseMpd(twoPeriod, 'https://cdn.example.com/v/x.mpd');
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.multiPeriod, true, '两个 Period 必须标记成多段');
+  assert.equal(parsed.periods.length, 2, '每段都要留下列表，不能只留第一段');
+  const plan = dash.planDashPeriods(parsed, { prefer: 'highest' });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.totalSegments, 5, '第 1 段 2 片 + 第 2 段 2 片 + 初始化段 1 片');
+  assert.equal(plan.initIncluded, true);
+  const urls = plan.segments.map((item) => item.url);
+  assert.equal(urls[0], 'https://cdn.example.com/v/p1/init.mp4', '初始化段必须排在最前');
+  assert.equal(urls[urls.length - 1], 'https://cdn.example.com/v/p2/seg-2.m4s', '最后一段取最后一片');
+  assert.equal(
+    urls.filter((item) => item.includes('init.mp4')).length,
+    1,
+    '后续段的初始化段不能重复拼（多一份 moov 播放器会停住）',
+  );
+  assert.match(plan.notice || '', /多段清单/);
+  return `${urls.length} 片，init 一次`;
+});
+
+test('33 多段清单里某段编码不一样：明确拒绝，不拼出放不出来的文件', () => {
+  const mixed = `<?xml version="1.0"?>
+<MPD type="static" mediaPresentationDuration="PT20S">
+  <Period id="p1" duration="PT10S">
+    <AdaptationSet mimeType="video/mp4" codecs="avc1.4d401f">
+      <Representation id="v1" bandwidth="1000000">
+        <SegmentTemplate timescale="1" duration="5" startNumber="1"
+          initialization="p1/init.mp4" media="p1/seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="p2" duration="PT10S">
+    <AdaptationSet mimeType="video/mp4" codecs="hvc1.1.6.L93.B0">
+      <Representation id="v9" bandwidth="900000">
+        <SegmentTemplate timescale="1" duration="5" startNumber="1"
+          initialization="p2/init.mp4" media="p2/seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+  const parsed = dash.parseMpd(mixed, 'https://cdn.example.com/v/x.mpd');
+  const plan = dash.planDashPeriods(parsed, { prefer: 'highest' });
+  assert.equal(plan.ok, false, '编码不同必须拒');
+  assert.match(plan.reason, /同编码/, '理由要说清是编码对不上');
+  return '明确拒绝';
+});
+
+test('34 多段清单里某段没有码率：解析阶段就拒，并指出是第几段', () => {
+  const holey = `<?xml version="1.0"?>
+<MPD type="static" mediaPresentationDuration="PT20S">
+  <Period id="p1" duration="PT10S">
+    <AdaptationSet mimeType="video/mp4" codecs="avc1.4d401f">
+      <Representation id="v1" bandwidth="1000000">
+        <SegmentTemplate timescale="1" duration="5" startNumber="1"
+          initialization="p1/init.mp4" media="p1/seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="p2" duration="PT10S"></Period>
+</MPD>`;
+  const parsed = dash.parseMpd(holey, 'https://cdn.example.com/v/x.mpd');
+  assert.equal(parsed.ok, false);
+  assert.match(parsed.reason, /第 2 段/);
+  return '指出第 2 段';
+});
+
+test('35 主进程多段清单走 planDashPeriods，单段仍走原路（不能互相顶掉）', () => {
+  const body = MAIN.slice(MAIN.indexOf('async function planDashDownloadThroughTab'), MAIN.indexOf('async function startMediaDownload'));
+  assert.match(body, /parsed\.multiPeriod === true/, '必须判多段');
+  assert.match(body, /dash\.planDashPeriods\(/, '多段走新函数');
+  assert.match(body, /dash\.planDashDownload\(\{/, '单段仍走原函数');
+  assert.match(body, /多段清单：\$\{segmentCount\} 段已按顺序拼接/, '摘要要说清是拼起来的');
+  return '多段/单段分开';
 });
 
 test('31 verify-all 挂了本脚本（没挂等于没门禁）', () => {

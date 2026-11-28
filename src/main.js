@@ -3173,13 +3173,17 @@ async function planDashDownloadThroughTab(parsed, url, ctx) {
   const rep = dash.pickRepresentation(parsed, { prefer: 'highest' });
   if (!rep) return { ok: false, error: '这份清单里没有可用的码率' };
 
-  // drm / live 在 parse 结果上，不在单档里：先合进去再判，否则 DRM 会被漏过
-  const plan = dash.planDashDownload({
-    ...rep,
-    drm: parsed.drm === true,
-    live: parsed.live === true,
-    drmReason: parsed.drmReason,
-  });
+  // 多段清单（多个 Period）：每段都是独立的一档码率，按顺序把各段接起来。
+  // 单段清单仍走下面那条路，行为不变。
+  const multi = parsed.multiPeriod === true;
+  const plan = multi
+    ? dash.planDashPeriods(parsed, { prefer: 'highest' })
+    : dash.planDashDownload({
+      ...rep,
+      drm: parsed.drm === true,
+      live: parsed.live === true,
+      drmReason: parsed.drmReason,
+    });
 
   let pieces = [];
   let segmentCount = plan.ok && Array.isArray(plan.segments) ? plan.segments.length : 0;
@@ -3231,6 +3235,20 @@ async function planDashDownloadThroughTab(parsed, url, ctx) {
     }
     segmentCount = parsedIndex.segments.length;
     summary = `${summary}（索引里 ${segmentCount} 段，按字节区间取）`;
+  } else if (plan.ok && multi) {
+    // 多段清单：planDashPeriods 已经把各段的分片（含第 1 段的初始化段）按顺序摊平，
+    // 这里只换成下载层认的字段名，不再做一次「补初始化段」的拼装。
+    pieces = plan.segments.map((seg, i) => ({
+      url: seg.url,
+      uri: seg.url,
+      duration: seg.duration || 0,
+      role: seg.role || 'media',
+      sequence: i,
+    }));
+    segmentCount = plan.segments.length;
+    initIncluded = plan.initIncluded === true;
+    if (plan.notice) notice = String(plan.notice);
+    summary = `${summary}（多段清单：${segmentCount} 段已按顺序拼接）`;
   } else if (plan.ok) {
     // 与 HLS 同样的对齐：dash.js 用 url/index，下载层统一读 url 与 sequence。
     // fMP4 还多一个初始化段（moov）：不带上它，拼出来的文件播放器认不出，
@@ -4480,7 +4498,7 @@ async function runSecurityProbe() {
     contextIsolation: true,
     nodeIntegration: false,
     // 与外壳保持一致：演示的结论必须适用于真实外壳，不是适用于"更严格的一次性配置"
-    sandbox: false,
+    sandbox: true,
     spellcheck: false,
   };
   registerSecurityWindow('probe', prefs);
@@ -4613,7 +4631,9 @@ function createMainWindow() {
     preload: path.join(__dirname, 'preload.js'),
     contextIsolation: true,
     nodeIntegration: false,
-    sandbox: false,
+    // 审计 P1-1 第三步：preload 只剩 electron（三个纯函数模块已挪到主进程走 nyx:core:call），
+    // 剪贴板与保存对话框本来就在主进程，外壳也可以开沙箱了。
+    sandbox: true,
     spellcheck: false,
   };
   // 登记到外壳防护现值表（清单 C3）

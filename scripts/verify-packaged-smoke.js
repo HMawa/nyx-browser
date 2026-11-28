@@ -231,7 +231,15 @@ async function main() {
         if (!first) return { available: true, count: 0 };
         const install = await window.nyx.extOnlineInstall({ key: first.key, file: first.file });
         await wait(2000);
-        const after = await window.nyx.listExtensions();
+        // 审 P2：曾经出现过 An object could not be cloned.（返回值里有无法结构化克隆的字段）。
+        // 这里把它变成端到端断言：清单必须能真的交到界面，而不是靠"没报错"猜。
+        let after = null;
+        let listError = '';
+        try {
+          after = await window.nyx.listExtensions();
+        } catch (err) {
+          listError = (err && err.message) || String(err);
+        }
         return {
           available: true,
           count: items.length,
@@ -240,6 +248,8 @@ async function main() {
           installOk: !!(install && install.ok),
           installError: (install && install.error) || '',
           installed: ((after && after.items) || []).map((item) => item.name),
+          listOk: !!(after && after.ok),
+          listError,
         };
       })()`,
     );
@@ -252,6 +262,16 @@ async function main() {
         ? true
         : !!(onlineValue.installOk && (onlineValue.installed || []).some((name) => String(name).includes('Nyx'))),
       JSON.stringify(onlineValue),
+    );
+    // 装完之后扩展清单必须能被结构化克隆（曾经在这里报 `An object could not be cloned.`）
+    check(
+      onlineValue.available === false || onlineValue.count === 0
+        ? '扩展清单可传给界面（本次没有可装的扩展，跳过）'
+        : `扩展清单可传给界面（${onlineValue.listError ? onlineValue.listError : '无克隆错误'}）`,
+      onlineValue.available === false || onlineValue.count === 0
+        ? true
+        : onlineValue.listOk === true && !onlineValue.listError,
+      JSON.stringify({ listOk: onlineValue.listOk, listError: onlineValue.listError }),
     );
     check('外壳页面无未捕获脚本异常', probe.exceptions.length === 0, probe.exceptions.slice(0, 2).map((e) => JSON.stringify(e.params && e.params.exceptionDetails).slice(0, 120)).join(' | '));
 

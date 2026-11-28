@@ -675,30 +675,51 @@ function parseMpd(text, baseUrl) {
 
   const periodNodes = children(root, 'Period');
   const multiPeriod = periodNodes.length > 1;
-  // 契约：只看第一个 Period（多 Period 标记出来，但不报错）
-  const period = periodNodes.length ? periodNodes[0] : root;
-  const hasPeriod = periodNodes.length > 0;
-  const periodBase = hasPeriod ? joinBaseUrl(mpdBase, textOf(firstChild(period, 'BaseURL'))) : mpdBase;
-  const periodStart = hasPeriod ? parseIsoDuration(attr(period, 'start', '')) : 0;
-  const ownDuration = hasPeriod ? parseIsoDuration(attr(period, 'duration', '')) : 0;
-  let periodDuration = ownDuration;
-  if (!(periodDuration > 0) && mpdDuration > 0) {
-    // 单 Period 的常见写法：Period 不写 duration，用 MPD 的总时长
-    periodDuration = Math.max(0, mpdDuration - periodStart);
-  }
 
-  const representations = [];
-  const adaptationSets = children(period, 'AdaptationSet');
-  if (adaptationSets.length) {
-    for (const asNode of adaptationSets) {
-      const asBase = joinBaseUrl(periodBase, textOf(firstChild(asNode, 'BaseURL')));
-      for (const repNode of children(asNode, 'Representation')) {
-        representations.push(
+  /**
+   * 建一个 Period 的码率列表。
+   *
+   * 多 Period 的清单（常见于插播广告、分段拼接的片子）每个 Period 有自己的 BaseURL 与时长，
+   * 码率编号也可能不一样；所以这里按 Period 分别解析，交给 planDashPeriods 去配档。
+   */
+  const buildPeriod = (node, index) => {
+    const hasOwn = Boolean(node);
+    const pBase = hasOwn ? joinBaseUrl(mpdBase, textOf(firstChild(node, 'BaseURL'))) : mpdBase;
+    const start = hasOwn ? parseIsoDuration(attr(node, 'start', '')) : 0;
+    const ownDuration = hasOwn ? parseIsoDuration(attr(node, 'duration', '')) : 0;
+    let duration = ownDuration;
+    if (!(duration > 0) && mpdDuration > 0) {
+      // 单 Period 的常见写法：Period 不写 duration，用 MPD 的总时长减掉起点
+      duration = Math.max(0, mpdDuration - start);
+    }
+    const reps = [];
+    const adaptationSets = hasOwn ? children(node, 'AdaptationSet') : [];
+    if (adaptationSets.length) {
+      for (const asNode of adaptationSets) {
+        const asBase = joinBaseUrl(pBase, textOf(firstChild(asNode, 'BaseURL')));
+        for (const repNode of children(asNode, 'Representation')) {
+          reps.push(
+            buildRepresentation({
+              representation: repNode,
+              adaptationSet: asNode,
+              baseUrl: asBase,
+              periodDuration: duration,
+              drm: drmInfo.drm,
+              drmReason: drmInfo.drmReason,
+              live,
+            }),
+          );
+        }
+      }
+    } else {
+      // 容错：极简清单可能把 Representation 直接挂在 Period 下
+      for (const repNode of children(node || root, 'Representation')) {
+        reps.push(
           buildRepresentation({
             representation: repNode,
-            adaptationSet: asNode,
-            baseUrl: asBase,
-            periodDuration,
+            adaptationSet: null,
+            baseUrl: pBase,
+            periodDuration: duration,
             drm: drmInfo.drm,
             drmReason: drmInfo.drmReason,
             live,
@@ -706,25 +727,25 @@ function parseMpd(text, baseUrl) {
         );
       }
     }
-  } else {
-    // 容错：极简清单可能把 Representation 直接挂在 Period 下
-    for (const repNode of children(period, 'Representation')) {
-      representations.push(
-        buildRepresentation({
-          representation: repNode,
-          adaptationSet: null,
-          baseUrl: periodBase,
-          periodDuration,
-          drm: drmInfo.drm,
-          drmReason: drmInfo.drmReason,
-          live,
-        }),
-      );
-    }
-  }
+    return { index, start, duration, baseUrl: pBase, representations: reps };
+  };
+
+  const periods = (periodNodes.length ? periodNodes : [null]).map((node, index) =>
+    buildPeriod(node, index),
+  );
+  const representations = periods[0].representations;
 
   if (!representations.length) {
     return { ok: false, isDash: true, reason: '这份 DASH 清单里没有找到任何码率（Representation），没法选档。' };
+  }
+  const emptyPeriod = periods.findIndex((item) => !item.representations.length);
+  if (multiPeriod && emptyPeriod >= 0) {
+    return {
+      ok: false,
+      isDash: true,
+      reason: `第 ${emptyPeriod + 1} 段（Period）里没有码率，这种清单缺一段就拼不完整，先不下。`,
+      multiPeriod: true,
+    };
   }
 
   return {
@@ -735,7 +756,8 @@ function parseMpd(text, baseUrl) {
     drm: drmInfo.drm,
     drmReason: drmInfo.drmReason,
     representations,
-    duration: mpdDuration > 0 ? mpdDuration : periodDuration,
+    periods,
+    duration: mpdDuration > 0 ? mpdDuration : periods[0].duration,
     minBufferTime,
     baseUrl: mpdBase,
     multiPeriod,
@@ -808,6 +830,118 @@ function planDashDownload(rep) {
   }
   const totalDuration = roundSeconds(segments.reduce((sum, item) => sum + (item.duration || 0), 0));
   return { ok: true, segments, totalDuration };
+}
+
+/**
+ * 在一段的码率列表里找"和第一段同一档"的那个。
+ *
+ * 多段清单里同一档的 `id` 大多是同一个（`video-1`），但换 CDN 时会变；
+ * 所以先按 id 认，再按 `mimeType` + `codecs` 完全相同且带宽最接近来认。
+ * 编码不同不能拼：拼出来播放器只认第一段的编码参数，后面会花屏或直接失败。
+ */
+function matchRepresentation(list, reference) {
+  const items = Array.isArray(list) ? list : [];
+  if (!items.length || !reference) return null;
+  const byId = items.find((item) => item.id && reference.id && item.id === reference.id);
+  if (byId && byId.codecs === reference.codecs) return byId;
+  const sameCodec = items.filter(
+    (item) => item.mimeType === reference.mimeType && item.codecs === reference.codecs,
+  );
+  // 编码对不上就不许凑：拼出来的文件播放器只认第一段的编码参数，
+  // 后面那段会花屏甚至直接打不开。清单里没写 codecs 时才退回"按带宽最接近"。
+  if (reference.codecs && !sameCodec.length) return null;
+  const pool = sameCodec.length ? sameCodec : items;
+  const target = Number(reference.bandwidth) || 0;
+  return pool.reduce((best, item) => {
+    if (!best) return item;
+    const gap = Math.abs((Number(item.bandwidth) || 0) - target);
+    const bestGap = Math.abs((Number(best.bandwidth) || 0) - target);
+    return gap < bestGap ? item : best;
+  }, null);
+}
+
+/**
+ * 多段清单（多个 `<Period>`）的下载计划：按顺序把各段的分片接起来。
+ *
+ * 为什么单独一个函数：`planDashDownload` 吃的是"一档码率"，多段清单里每一段都是独立的一档，
+ * 直接在它里面展开会把「初始化段」「段数上限」「SegmentBase」这些判断混在一起。
+ *
+ * 拼法：第 1 段的初始化段 + 各段的媒体分片。后续段的初始化段**不重复拼**——
+ * 同一份文件的 moov 只需要一份，多拼一遍反而会让播放器读到第二个 moov 而停住。
+ *
+ * @param {object} parsed parseMpd 的返回值
+ * @param {object} [options] 透传给 pickRepresentation（`{prefer, index}`）
+ */
+function planDashPeriods(parsed, options) {
+  const info = parsed || {};
+  if (info.ok === false) return { ok: false, reason: info.reason || '这份 DASH 清单现在看不了。' };
+  if (info.live) {
+    return { ok: false, reason: '这是直播流（type="dynamic"），直播要边下边等，1.21 不做。' };
+  }
+  if (info.drm) {
+    return { ok: false, reason: info.drmReason || '这份内容受 DRM 保护，本工具不处理。' };
+  }
+  const periods = Array.isArray(info.periods) ? info.periods : [];
+  if (periods.length < 2) {
+    return { ok: false, reason: '这不是多段清单（只有一个 Period）。' };
+  }
+  const first = pickRepresentation(info, options || {});
+  if (!first) {
+    return { ok: false, reason: '这份清单里没有可用的码率，选不出要下的那一档。' };
+  }
+  const picked = [];
+  for (const period of periods) {
+    const target = matchRepresentation(period.representations, first);
+    if (!target) {
+      return {
+        ok: false,
+        reason: `第 ${period.index + 1} 段里没有和第一段同编码（${first.codecs || '未知编码'}）的码率，拼起来放不出来。`,
+      };
+    }
+    if (target.segmentBase) {
+      return {
+        ok: false,
+        reason: `第 ${period.index + 1} 段用的是单文件索引（SegmentBase），这种段不能和别的段拼成一个文件。`,
+      };
+    }
+    if (!target.segments.length) {
+      return { ok: false, reason: target.reason || `第 ${period.index + 1} 段没有分片地址，下不了。` };
+    }
+    picked.push(target);
+  }
+
+  const segments = [];
+  const firstInit = first.init && first.init.url ? first.init : null;
+  if (firstInit) {
+    segments.push({ url: firstInit.url, index: 0, duration: 0, byteRange: null, role: 'init' });
+  }
+  for (const rep of picked) {
+    for (const seg of rep.segments) {
+      segments.push({
+        url: seg.url,
+        index: segments.length,
+        duration: seg.duration || 0,
+        byteRange: seg.byteRange || null,
+        role: 'media',
+      });
+    }
+  }
+  if (segments.length > MAX_SEGMENTS) {
+    return {
+      ok: false,
+      reason: `分段太多（${segments.length} 段，上限 ${MAX_SEGMENTS} 段），为了不让一次下载失控，这条先不下。`,
+    };
+  }
+  const totalDuration = roundSeconds(picked.reduce((sum, rep) => sum + (rep.totalDuration || 0), 0));
+  return {
+    ok: true,
+    multiPeriod: true,
+    segments,
+    totalSegments: segments.length,
+    initIncluded: Boolean(firstInit),
+    totalDuration,
+    notice: `多段清单：共 ${periods.length} 段（Period），按顺序拼成一个文件；后续段的初始化段不重复拼。`,
+  };
 }
 
 /** 码率转人话：5200000 → `5.2 Mbps`；太小就写 Kbps */
@@ -886,6 +1020,8 @@ module.exports = {
   resolveTemplate,
   parseIsoDuration,
   planDashDownload,
+  planDashPeriods,
+  matchRepresentation,
   describePlan,
   pickRepresentation,
 };

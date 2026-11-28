@@ -77,12 +77,17 @@ check('1. 窗口角色表完整：每个角色都有名字、preload 与期望�
   return { ok: unique && complete, detail: { count: roles.length, 角色: roles, 唯一: unique, 完整: complete } };
 });
 
-check('2. 允许关沙箱的角色只剩两个（外壳 / 注入演示）', () => {
-  const expect = ['probe', 'shell'].sort();
+check('2. 已经没有窗口允许关沙箱（四个沙箱位全部打开，P1-1 第三步收口）', () => {
+  const expect = [];
   const actual = [...SANDBOX_OFF_ALLOWED].sort();
+  const roles = WINDOW_ROLES.map((item) => `${item.role}:${item.expect.sandbox}`).sort();
   return {
-    ok: expect.length === actual.length && expect.every((role, i) => role === actual[i]),
-    detail: { 允许关沙箱: actual },
+    // 只判"白名单为空"是不够的：还要每个角色的期望值都真的是 true，
+    // 否则把 expect.sandbox 写错成 false 又不进白名单，会出现"看起来全开、其实关着"的假象。
+    ok:
+      expect.length === actual.length &&
+      roles.every((line) => line.endsWith(':true')),
+    detail: { 允许关沙箱: actual, 各角色: roles },
   };
 });
 
@@ -110,7 +115,8 @@ check('5. 网页标签少写 sandbox → 按 Electron 默认（关）判定为�
 });
 
 check('6. 外壳少写 contextIsolation → 靠默认值成立，但标注"建议显式声明"', () => {
-  const audit = auditPreferences('shell', { nodeIntegration: false, sandbox: false });
+  // 外壳现在期望 sandbox: true（P1-1 第三步），所以反例里显式写 true 才只留 contextIsolation 一处缺失。
+  const audit = auditPreferences('shell', { nodeIntegration: false, sandbox: true });
   const row = audit.rows.find((item) => item.key === 'contextIsolation');
   return {
     ok: audit.ok === true && row && row.match === true && row.declared === false && /显式声明/.test(row.note),
@@ -282,7 +288,7 @@ check('16. 判读：全都挡住才算通过；有一条没挡住就要点名', 
   };
 });
 
-check('17. 静态守卫：窗口创建处必须登记角色，且关沙箱只出现在白名单位置', () => {
+check('17. 静态守卫：窗口创建处必须登记角色，且四处沙箱都真的开着（P1-1 收口）', () => {
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
   const tabs = fs.readFileSync(path.join(ROOT, 'src', 'core', 'tabs.js'), 'utf8');
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload.js'), 'utf8');
@@ -305,8 +311,12 @@ check('17. 静态守卫：窗口创建处必须登记角色，且关沙箱只出
     settingsCard: html.includes('id="security-switches-roles"') && html.includes('id="btn-security-probe"'),
     settingsLogic: settingsJs.includes('loadSecuritySwitches') && settingsJs.includes('runSecurityProbe'),
   };
-  // 关沙箱的地方必须正好是"外壳 + 注入演示"（main.js 两处）；
-  // 首装引导（P1-1 第一步）与应用页（P1-1 第二步）都已改开沙箱。
+  // 关沙箱的地方必须一处都不剩（P1-1 三步走完：引导页 / 应用页 / 外壳 / 注入演示全开）。
+  const shellBlock = main.slice(main.indexOf('const shellPrefs = {'));
+  const shellSandboxOn = /sandbox:\s*true/.test(shellBlock.slice(0, shellBlock.indexOf('};')));
+  const probeBlock = main.slice(main.indexOf('function runSecurityProbe()'));
+  const probeHead = probeBlock.slice(0, probeBlock.indexOf('registerSecurityWindow'));
+  const probeSandboxOn = /sandbox:\s*true/.test(probeHead);
   const onboardBlock = main.slice(main.indexOf('function openOnboardingWindow()'));
   const onboardHead = onboardBlock.slice(0, onboardBlock.indexOf('registerSecurityWindow'));
   const onboardUsesOwnPreload =
@@ -317,8 +327,10 @@ check('17. 静态守卫：窗口创建处必须登记角色，且关沙箱只出
   const preloadSandboxSafe = !/require\('\.\//.test(preload) && preload.includes("sendSync('nyx:core:call'");
   const ok =
     registerCalls >= 7 &&
-    sandboxOffInMain === 2 &&
+    sandboxOffInMain === 0 &&
     sandboxOffInTabs === 0 &&
+    shellSandboxOn &&
+    probeSandboxOn &&
     onboardUsesOwnPreload &&
     appPageSandboxOn &&
     preloadSandboxSafe &&
@@ -329,7 +341,14 @@ check('17. 静态守卫：窗口创建处必须登记角色，且关沙箱只出
     detail.settingsLogic;
   return {
     ok,
-    detail: { ...detail, onboardUsesOwnPreload, appPageSandboxOn, preloadSandboxSafe },
+    detail: {
+      ...detail,
+      shellSandboxOn,
+      probeSandboxOn,
+      onboardUsesOwnPreload,
+      appPageSandboxOn,
+      preloadSandboxSafe,
+    },
   };
 });
 

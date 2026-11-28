@@ -42,9 +42,10 @@ const WINDOW_ROLES = [
     role: 'shell',
     label: '主窗口外壳',
     preload: 'src/preload.js',
-    expect: { contextIsolation: true, nodeIntegration: false, sandbox: false },
+    expect: { contextIsolation: true, nodeIntegration: false, sandbox: true },
     why:
-      '外壳 preload 用了 Node 侧能力（偏好读写、剪贴板、保存对话框），sandbox 必须关；' +
+      '审计 P1-1 第三步之后开沙箱：preload 里原先 require 的 motion / font-scale / net-terms ' +
+      '三个纯函数模块已挪到主进程（`nyx:core:call` 同步桥），剪贴板与保存对话框本来就走 IPC；' +
       '这个窗口只加载本地 index.html，不加载任何远端内容。',
   },
   {
@@ -114,8 +115,8 @@ const WINDOW_ROLES = [
     role: 'probe',
     label: '注入演示临时窗口',
     preload: 'src/preload.js',
-    expect: { contextIsolation: true, nodeIntegration: false, sandbox: false },
-    why: '为了和被测外壳同构（sandbox:false），否则演示的结论不适用于真实外壳；用完立刻销毁。',
+    expect: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    why: '为了和被测外壳同构（外壳也已开沙箱），否则演示的结论不适用于真实外壳；用完立刻销毁。',
   },
   {
     role: 'transition',
