@@ -14,6 +14,8 @@
     <link rel="stylesheet" href="theme-glass.css" />
   </head>
   <body>
+    <!-- 读屏软件需要一条标题层级：外壳本身没有可见标题，这条只给读屏用、视觉上不占位 -->
+    <h1 class="sr-only" id="shell-a11y-title">Nyx 浏览器</h1>
     <!-- UI 外壳：仅占窗口顶部 124px（含 1.2.4 新增书签栏），其余区域由标签 WebContentsView 叠加显示 -->
     <header class="shell" id="shell">
       <!-- 标签列表 -->

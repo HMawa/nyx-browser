@@ -58,7 +58,7 @@ function wrapMpd(body, options) {
   attrs.push('minBufferTime="PT2S"');
   const lines = ['<?xml version="1.0" encoding="UTF-8"?>', `<MPD ${attrs.join(' ')}>`];
   if (opts.baseUrl) lines.push(`<BaseURL>${opts.baseUrl}</BaseURL>`);
-  lines.push('<Period id="p0">');
+  lines.push(`<Period id="p0"${opts.periodAttrs ? ` ${opts.periodAttrs}` : ''}>`);
   if (opts.periodBaseUrl) lines.push(`<BaseURL>${opts.periodBaseUrl}</BaseURL>`);
   lines.push(`<AdaptationSet ${opts.adaptationSetAttrs || 'mimeType="video/mp4"'}>`);
   if (opts.adaptationSetBaseUrl) lines.push(`<BaseURL>${opts.adaptationSetBaseUrl}</BaseURL>`);
@@ -271,6 +271,74 @@ const AS_TEMPLATE_MPD = [
   '</Period>',
   '</MPD>',
 ].join('\n');
+
+/* -------- 四个缺口的夹具：SegmentList 补齐 / $$ 转义 / presentationTimeOffset -------- */
+
+// 36：SegmentList 的 media 可缺省（这一段就在 BaseURL 指的那个文件里）+ mediaRange 区间
+const LIST_RANGE_MPD = wrapMpd(
+  repBlock(
+    'id="ranged" bandwidth="800000"',
+    '<BaseURL>ranged/all.mp4</BaseURL>'
+      + '<SegmentList timescale="1000" duration="2000">'
+      + '<Initialization range="0-999"/>'
+      + '<SegmentURL mediaRange="1000-1999"/>'
+      + '<SegmentURL media="part2.m4s" mediaRange="0-499"/>'
+      + '<SegmentURL mediaRange="2000-4999"/>'
+      + '</SegmentList>',
+  ),
+  { duration: 'PT6S' },
+);
+
+// 37：SegmentList 同时给了 duration 与 SegmentTimeline —— 段长必须按 Timeline 走
+const LIST_TIMELINE_MPD = wrapMpd(
+  repBlock(
+    'id="listtl" bandwidth="700000"',
+    '<SegmentList timescale="1000" duration="9000">'
+      + '<Initialization sourceURL="i.mp4"/>'
+      + '<SegmentTimeline><S t="0" d="2000" r="1"/><S t="4000" d="1000"/></SegmentTimeline>'
+      + '<SegmentURL media="a.m4s"/><SegmentURL media="b.m4s"/><SegmentURL media="c.m4s"/>'
+      + '</SegmentList>',
+  ),
+  {},
+);
+
+// 38：media / initialization 里带 $$ 转义（$$ → 字面 $，不能当成占位符起点）
+const DOLLAR_MPD = wrapMpd(
+  repBlock(
+    'id="dollar" bandwidth="600000"',
+    '<SegmentTemplate timescale="1" duration="4" media="d/seg-$$-$Number$.m4s" initialization="d/init-$$.mp4"/>',
+  ),
+  { duration: 'PT8S' },
+);
+
+// 39/40：同一份 $Time$ 时间轴，分别不写 pto、只写 SegmentTemplate@pto、两级都写
+function ptoMpd(options) {
+  const opts = options || {};
+  return wrapMpd(
+    repBlock(
+      'id="pto" bandwidth="3000000"',
+      `<SegmentTemplate timescale="1000"${opts.templatePto ? ` presentationTimeOffset="${opts.templatePto}"` : ''} media="t/$Time$.m4s">`
+        + '<SegmentTimeline><S t="12000" d="4000" r="1"/><S t="20000" d="2000"/></SegmentTimeline>'
+        + '</SegmentTemplate>',
+    ),
+    {
+      duration: 'PT10S',
+      periodAttrs: opts.periodPto ? `presentationTimeOffset="${opts.periodPto}"` : '',
+    },
+  );
+}
+const PTO_NONE_MPD = ptoMpd({});
+const PTO_MPD = ptoMpd({ templatePto: 12000 });
+const PTO_BOTH_MPD = ptoMpd({ templatePto: 8000, periodPto: 4000 });
+
+// 41：时长型（无 SegmentTimeline）也带 pto —— 段起点从 Period 起点数，不该再减一次
+const PTO_DURATION_MPD = wrapMpd(
+  repBlock(
+    'id="ptod" bandwidth="1000000"',
+    '<SegmentTemplate timescale="1000" duration="4000" presentationTimeOffset="12000" media="d/$Time$.m4s"/>',
+  ),
+  { duration: 'PT8S' },
+);
 
 console.log('\nDASH 清单解析');
 
@@ -629,6 +697,111 @@ test('26 AdaptationSet 级 SegmentTemplate：逐档展开，音频按自己的 t
   assert.strictEqual(audio[0].mimeType, 'audio/mp4');
   assert.strictEqual(dash.planDashDownload(video[0]).ok, true);
   return '视频 36+36 段 / 音频 9 段';
+});
+
+/* -------- 四个缺口：SegmentList 产分片 / $$ 转义 / presentationTimeOffset -------- */
+
+test('36 SegmentList 的 media 可缺省（指回 BaseURL）+ mediaRange 转 {start,end} + Initialization range', () => {
+  const parsed = dash.parseMpd(LIST_RANGE_MPD, BASE);
+  const first = parsed.representations[0];
+  const file = 'https://cdn.example.com/vod/movie/ranged/all.mp4';
+  // Initialization 没写 sourceURL：初始化段就在 BaseURL 那个文件里，靠 range 定位
+  assert.strictEqual(first.init.url, file);
+  assert.deepStrictEqual(first.init.range, { start: 0, end: 999 });
+  assert.strictEqual(first.segmentCount, 3);
+  // 第 1、3 段没写 media → 指回同一个文件；第 2 段有自己的 media
+  assert.deepStrictEqual(first.segments.map((segment) => segment.url), [
+    file,
+    'https://cdn.example.com/vod/movie/ranged/part2.m4s',
+    file,
+  ]);
+  // mediaRange 是 {start,end}（和 SegmentBase 的 indexRange / init.range 同一套写法），不再是原始字符串
+  assert.deepStrictEqual(first.segments.map((segment) => segment.byteRange), [
+    { start: 1000, end: 1999 },
+    { start: 0, end: 499 },
+    { start: 2000, end: 4999 },
+  ]);
+  // 段长按 SegmentList@duration：2 秒 × 3 段
+  assert.deepStrictEqual(first.segments.map((segment) => segment.duration), [2, 2, 2]);
+  assert.strictEqual(first.totalDuration, 6);
+  const plan = dash.planDashDownload(first);
+  assert.strictEqual(plan.ok, true);
+  assert.deepStrictEqual(plan.segments[2].byteRange, { start: 2000, end: 4999 });
+  return `3 段 ${first.segments.map((item) => `${item.byteRange.start}-${item.byteRange.end}`).join(' / ')} → ${first.segments[0].url}`;
+});
+
+test('37 SegmentList 同时有 duration 与 SegmentTimeline：段长按 Timeline（Timeline 优先）', () => {
+  const parsed = dash.parseMpd(LIST_TIMELINE_MPD, BASE);
+  const first = parsed.representations[0];
+  assert.strictEqual(first.init.url, 'https://cdn.example.com/vod/movie/i.mp4');
+  assert.deepStrictEqual(first.segments.map((segment) => segment.duration), [2, 2, 1]);
+  // 若错按 @duration=9000 算，总时长会是 9×3 = 27 秒
+  assert.strictEqual(first.totalDuration, 5);
+  return '段长 2/2/1 秒，总 5 秒（@duration=9 秒/段 没被误用，否则会是 27 秒）';
+});
+
+test('38 $$ 转义成字面 $：先转义再替换，顺序反了会把 $$Number$ 解成「$ + 段号」', () => {
+  // 直接喂 resolveTemplate：这几条能一眼看出顺序错没错
+  assert.strictEqual(dash.resolveTemplate('a$$Number$b', { Number: 3 }), 'a$Number$b');
+  assert.strictEqual(dash.resolveTemplate('$$$Number$', { Number: 3 }), '$3');
+  assert.strictEqual(dash.resolveTemplate('seg-$$-$Number$.m4s', { Number: 7 }), 'seg-$-7.m4s');
+  assert.strictEqual(dash.resolveTemplate('$$', {}), '$');
+  // 再走真实清单：地址里必须出现字面 $，且 $Number$ 仍然展开
+  const parsed = dash.parseMpd(DOLLAR_MPD, BASE);
+  const first = parsed.representations[0];
+  assert.strictEqual(first.init.url, 'https://cdn.example.com/vod/movie/d/init-$.mp4');
+  assert.deepStrictEqual(first.segments.map((segment) => segment.url), [
+    'https://cdn.example.com/vod/movie/d/seg-$-1.m4s',
+    'https://cdn.example.com/vod/movie/d/seg-$-2.m4s',
+  ]);
+  assert.deepStrictEqual(first.segments.map((segment) => segment.duration), [4, 4]);
+  return `a$$Number$b → ${dash.resolveTemplate('a$$Number$b', { Number: 3 })}；段地址 ${first.segments[0].url}`;
+});
+
+test('39 $Time$ 减去 presentationTimeOffset：含 pto 与不含 pto 算出的地址必须不同且都对', () => {
+  const plain = dash.parseMpd(PTO_NONE_MPD, BASE).representations[0];
+  const shifted = dash.parseMpd(PTO_MPD, BASE).representations[0];
+  const timesOf = (rep) => rep.segments.map((segment) => Number(/\/(\d+)\.m4s$/.exec(segment.url)[1]));
+  // 不含 pto：$Time$ 就是 S@t 原值
+  assert.deepStrictEqual(timesOf(plain), [12000, 16000, 20000]);
+  // 含 pto=12000：$Time$ = S@t - pto
+  assert.deepStrictEqual(timesOf(shifted), [0, 4000, 8000]);
+  assert.notDeepStrictEqual(timesOf(plain), timesOf(shifted));
+  assert.strictEqual(shifted.presentationTimeOffset, 12000);
+  // 地址本身真的变了（不是只多了一个字段）
+  assert.strictEqual(plain.segments[0].url, 'https://cdn.example.com/vod/movie/t/12000.m4s');
+  assert.strictEqual(shifted.segments[0].url, 'https://cdn.example.com/vod/movie/t/0.m4s');
+  // 段长 / 总时长不受 pto 影响（pto 只挪时间轴原点）
+  assert.deepStrictEqual(shifted.segments.map((segment) => segment.duration), [4, 4, 2]);
+  assert.strictEqual(shifted.totalDuration, 10);
+  return `$Time$ ${timesOf(plain).join('/')}（无 pto）→ ${timesOf(shifted).join('/')}（pto=12000）`;
+});
+
+test('40 Period@ 与 SegmentTemplate@ 的 presentationTimeOffset 叠加（不是后者覆盖前者）', () => {
+  const parsed = dash.parseMpd(PTO_BOTH_MPD, BASE);
+  const both = parsed.representations[0];
+  assert.strictEqual(both.presentationTimeOffset, 12000);
+  // 8000（Template）+ 4000（Period）= 12000 → 首条 S@t=12000 归零；只认其中一个都算不出 0
+  assert.deepStrictEqual(both.segments.map((segment) => segment.url), [
+    'https://cdn.example.com/vod/movie/t/0.m4s',
+    'https://cdn.example.com/vod/movie/t/4000.m4s',
+    'https://cdn.example.com/vod/movie/t/8000.m4s',
+  ]);
+  assert.strictEqual(parsed.periods[0].presentationTimeOffset, 4000);
+  return 'Period 4000 + Template 8000 = 12000 → $Time$ 0/4000/8000';
+});
+
+test('41 时长型（无 SegmentTimeline）的 $Time$ 不受 pto 影响：段起点从 Period 起点按序号数', () => {
+  const parsed = dash.parseMpd(PTO_DURATION_MPD, BASE);
+  const first = parsed.representations[0];
+  // 若把 pto 也在这条路上减一次，第一段会变成 -12000，地址直接废掉
+  assert.deepStrictEqual(first.segments.map((segment) => segment.url), [
+    'https://cdn.example.com/vod/movie/d/0.m4s',
+    'https://cdn.example.com/vod/movie/d/4000.m4s',
+  ]);
+  assert.deepStrictEqual(first.segments.map((segment) => segment.duration), [4, 4]);
+  assert.strictEqual(first.presentationTimeOffset, 12000);
+  return 'pto=12000 但 $Time$ 仍是 0/4000（时长型没有媒体时间轴原点，再减会出负数）';
 });
 
 /* ---------------- 接线守卫：解析对不代表主进程接上了（P0 第五步补 DASH） ---------------- */

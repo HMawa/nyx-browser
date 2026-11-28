@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把七十四个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把七十五个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -72,12 +72,13 @@
  * 66. scripts/verify-media-crypto.js（媒体解密层：密钥长度判据、IV 三来源、node:crypto 已知向量加解密、坏密钥的中文原因、只依赖 node:crypto，21 项；纯 Node）
  * 67. scripts/verify-media-e2e.js（媒体下载真机 e2e：本机源起 Electron，HLS 六段逐字节、进度单调、取消无残留、DASH 带初始化段、AES-128 解密成明文、BYTERANGE 三段同文件、码率可选、单文件索引按区间取、字幕拼成一份 vtt、防盗链放行与 403 中文原因，23 项；起 Electron，可用 --exe 跑已发布产物）
  * 68. scripts/verify-media-history.js（下载历史：字段整理、同路径去重、上限 50、隐私模式不写、两条 IPC 与界面接线，18 项；纯 Node）
- * 69. scripts/verify-dash.js（DASH 清单解析：SegmentTemplate/SegmentTimeline/SegmentList/SegmentBase、四层 BaseURL、直播与 DRM 拒绝、单文件索引与 indexRange、多段清单按顺序拼接与编码不一致必拒、主进程接线守卫，37 项；纯 Node）
- * 70. scripts/verify-sidx.js（fMP4 分片索引：手工拼 sidx 盒的 v0/v1、first_offset、baseOffset 只加一次、分层索引拒绝、截断与零引用、>5000 段、toByteRanges 形状，18 项；纯 Node）
+ * 69. scripts/verify-dash.js（DASH 清单解析：SegmentTemplate/SegmentTimeline/SegmentList/SegmentBase、四层 BaseURL、直播与 DRM 拒绝、单文件索引与 indexRange、多段清单按顺序拼接与编码不一致必拒、SegmentList 产分片与 mediaRange、$$ 转义、presentationTimeOffset、主进程接线守卫，43 项；纯 Node）
+ * 70. scripts/verify-sidx.js（fMP4 分片索引：手工拼 sidx 盒的 v0/v1、first_offset、baseOffset 只加一次、分层索引递归展开与混排拒绝、截断与零引用、>5000 段、toByteRanges 形状，26 项；纯 Node）
  * 71. scripts/verify-env-knobs.js（调试旋钮门控：打包后 20 个 NYX_* 一个不认、NYX_VERIFY=1 才放行、敏感值脱敏、诊断页四件套与两个语言包接线，18 项；纯 Node）
  * 72. scripts/verify-ipc-capability.js（IPC 能力分级：网页标签只放页面上下文那 6 条、外壳与设置页全放行但排除页面通道、五个浮层各只放自己那一小块、引导/动画/自检页一律拒、认不出出处一律拒；再用每个 preload 里真实出现的通道做交叉校验，证明分级不会打断功能，21 项；纯 Node）
  * 73. scripts/verify-installer-gate.js（安装器 e2e 日常门禁：e2e 脚本支持 --cross/--from、四条链路齐、发版侧会跑、夜间链路与计划任务默认不提权、最近一次结论是通过且不超过 14 天、当前版本包与旧基线都在、能判定是否提权；`--run` 或 NYX_INSTALLER_E2E=1 才真跑，14 项；纯 Node）
  * 74. scripts/verify-packaged-provenance.js（交付物断言：从 app.asar 里抽出 src/main.js 与 package.json，证明「包里跑的就是审计过的那份代码」——代码级 sandbox:false 必须为 0（注释单独列）、sandbox:true 处数与源码一致、版本号与工作区一致、main.js 长度差 <1%、已安装目录同样检查，11 项；纯 Node）
+ * 75. scripts/verify-accessibility.js（无障碍实测：真起 Electron 打开外壳与设置页，用 CDP 取可访问性树——可交互控件必须念得出名字、没有「无角色却可聚焦」、标题层级 1–6、连按 5 次 Tab 焦点落在新的可朗读元素上，14 项；必须由 Electron 运行）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -428,7 +429,7 @@ const STEPS = [
   {
     label: '扩展装载与启停回归',
     script: 'verify-extensions.js',
-    items: '30 项',
+    items: '31 项',
     timeoutMs: 120000,
   },
   {
@@ -549,13 +550,13 @@ const STEPS = [
   {
     label: '媒体 DASH 解析',
     script: 'verify-dash.js',
-    items: '37 项',
+    items: '43 项',
     timeoutMs: 60000,
   },
   {
     label: 'fMP4 分片索引',
     script: 'verify-sidx.js',
-    items: '18 项',
+    items: '26 项',
     timeoutMs: 60000,
   },
   {
@@ -583,6 +584,17 @@ const STEPS = [
     script: 'verify-packaged-provenance.js',
     items: '11 项',
     timeoutMs: 60000,
+  },
+  {
+    // 2026-11-28 收口：无障碍此前只做过"可算的部分"，这一项是真的起 Electron、
+    // 打开外壳与设置页、用 CDP 取可访问性树，再按 Tab 走一遍焦点顺序。
+    label: '无障碍实测（可访问性树与焦点顺序）',
+    script: 'verify-accessibility.js',
+    items: '14 项',
+    // 注意：这里**不能**写 runner: 'electron'。这个脚本自己就 spawn 一个
+    // node_modules/electron/dist/electron.exe 再走 CDP，用 Electron 去跑它等于
+    // 套两层 Electron，全量里会卡住直到超时（单跑 69 秒、全量里 300s / 600s 都被撞过）。
+    timeoutMs: 600000,
   },
 ];
 

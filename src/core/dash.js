@@ -292,17 +292,26 @@ function parseIsoDuration(text) {
 
 /* ------------------------------ 模板与时间线 ------------------------------ */
 
+/** `$$` 的占位哨兵：NUL 不可能出现在清单里，替换完再还原成字面 `$` */
+const DOLLAR_ESCAPE = '\u0000';
+
 /**
  * 替换 SegmentTemplate 里的占位符：
  * `$RepresentationID$`、`$Number$`、`$Bandwidth$`、`$Time$`，
  * 也认 `$Number%05d$` 这种 printf 写法（按宽度补零）。未知占位符原样保留。
+ *
+ * `$$` 是 DASH 规定的转义（MPEG-DASH §5.3.9.4.4，替换成字面 `$`）。
+ * 顺序必须是「先把 `$$` 换成哨兵 → 再替换 `$Xxx$` → 最后还原哨兵」：
+ * 如果直接按 `$…$` 正则一遍扫过，`$$Number$` 会让第一个 `$` 跟后面的 `$` 配对失败，
+ * 从第二个 `$` 起又被当成 `$Number$`，结果错解成「$ + 段号」；先换成非 `$` 的哨兵
+ * 就切断了这种跨转义符配对，`$$Number$` 才会老老实实变成字面 `$Number$`。
  */
 function resolveTemplate(template, vars) {
   const source = String(template || '');
   if (!source) return '';
   const table = vars || {};
-  return source.replace(/\$(\$|[A-Za-z][A-Za-z0-9]*)(?:%0?(\d*)d)?\$/g, (match, name, width) => {
-    if (name === '$') return '$';
+  const guarded = source.split('$$').join(DOLLAR_ESCAPE);
+  const replaced = guarded.replace(/\$([A-Za-z][A-Za-z0-9]*)(?:%0?(\d*)d)?\$/g, (match, name, width) => {
     if (!Object.prototype.hasOwnProperty.call(table, name)) return match;
     const value = table[name];
     if (value === undefined || value === null) return match;
@@ -313,6 +322,7 @@ function resolveTemplate(template, vars) {
     }
     return text;
   });
+  return replaced.split(DOLLAR_ESCAPE).join('$');
 }
 
 /**
@@ -383,6 +393,13 @@ function buildTemplateSegments(options) {
   const result = { init: null, segments: [], reason: '' };
   const timescale = Math.max(1, toNumber(attr(template, 'timescale', '1'), 1));
   const startNumber = toNumber(attr(template, 'startNumber', '1'), 1);
+  // §5.3.9.2.2：@presentationTimeOffset 是「这份 Representation 首帧在媒体时间轴上的位置」
+  // （除以 @timescale 后就是相对 Period 起点的秒数）。SegmentTimeline 的 S@t 记在媒体时间轴上
+  // （所以真实清单里首条 S@t 通常正好等于 pto），而 $Time$ 要的是 MPD 起点时间，
+  // 因此必须按 (t - presentationTimeOffset) 算——不减就会把整条时间轴顶到 pto 那么远。
+  const presentationTimeOffset = Number.isFinite(options.presentationTimeOffset)
+    ? Number(options.presentationTimeOffset)
+    : 0;
   const initTemplate = String(attr(template, 'initialization', '') || '').trim();
 
   if (initTemplate) {
@@ -395,6 +412,8 @@ function buildTemplateSegments(options) {
     result.init = { url: resolveUrl(url, base) };
   }
 
+  // startTicks 是**MPD 起点时间**（相对 Period 起点的 tick），不是媒体时间轴上的 t：
+  // SegmentTimeline 那条路要先减掉 presentationTimeOffset 再进来。
   const makeSegment = (position, startTicks, durationTicks) => ({
     url: resolveUrl(
       resolveTemplate(media, {
@@ -414,7 +433,8 @@ function buildTemplateSegments(options) {
     const entries = expandTimeline(timelineNode, {
       periodEndTicks: options.periodDuration > 0 ? options.periodDuration * timescale : null,
     });
-    result.segments = entries.map((entry, position) => makeSegment(position, entry.t, entry.d));
+    // S@t 记在媒体时间轴上（首条 S@t 通常等于 pto），减掉 pto 才是 MPD 起点时间
+    result.segments = entries.map((entry, position) => makeSegment(position, entry.t - presentationTimeOffset, entry.d));
     if (!result.segments.length) {
       result.reason = '这份码率的 SegmentTimeline 里没有可用的 <S> 分段条目。';
     }
@@ -433,6 +453,8 @@ function buildTemplateSegments(options) {
   const total = Math.ceil((options.periodDuration * timescale) / segmentTicks - 1e-9);
   const count = Math.max(0, Math.min(EXPAND_LIMIT, total));
   for (let position = 0; position < count; position += 1) {
+    // 时长型（无 SegmentTimeline）没有媒体时间轴原点，段起点直接从 Period 起点按序号数；
+    // 这里的 pto 不该再减一次——真减了第一段就变成负时间，地址直接废掉。
     result.segments.push(makeSegment(position, position * segmentTicks, segmentTicks));
   }
   return result;
@@ -446,8 +468,17 @@ function buildListSegments(options) {
   const timescale = Math.max(1, toNumber(attr(list, 'timescale', '1'), 1));
   const defaultTicks = toNumber(attr(list, 'duration', ''), 0);
   const initNode = firstChild(list, 'Initialization');
-  const sourceUrl = initNode ? String(attr(initNode, 'sourceURL', '') || '').trim() : '';
-  if (sourceUrl) result.init = { url: resolveUrl(sourceUrl, base) };
+  if (initNode) {
+    const initUrl = String(attr(initNode, 'sourceURL', '') || '').trim();
+    const initRange = parseRange(attr(initNode, 'range', ''));
+    // 初始化段也可以不写 sourceURL：那时它就躺在 BaseURL 指的那个文件里，靠 @range 定位
+    // （单文件多段的清单就是这么写的）。所以兜底是 base 本身，不是空串。
+    const resolved = initUrl ? resolveUrl(initUrl, base) : base;
+    if (resolved) {
+      result.init = { url: resolved };
+      if (initRange) result.init.range = initRange;
+    }
+  }
 
   const timelineNode = firstChild(list, 'SegmentTimeline');
   const entries = timelineNode
@@ -456,8 +487,12 @@ function buildListSegments(options) {
       })
     : [];
 
+  // SegmentList@duration 是"每段多长"的默认值，SegmentTimeline 在时逐段按 S@d 覆盖（Timeline 优先）
   for (const node of children(list, 'SegmentURL')) {
-    const url = resolveUrl(String(attr(node, 'media', '') || '').trim(), base);
+    const media = String(attr(node, 'media', '') || '').trim();
+    // MPEG-DASH §5.3.9.3.1：SegmentURL@media 是可选属性。缺省时这一段就在 BaseURL
+    // 指向的那个文件里，具体位置由 @mediaRange 给出——这正是"只识别不产分片"的那个缺口。
+    const url = media ? resolveUrl(media, base) : base;
     if (!url) continue;
     const position = result.segments.length;
     const durationTicks = entries[position] ? entries[position].d : defaultTicks;
@@ -466,7 +501,8 @@ function buildListSegments(options) {
       index: position,
       duration: roundSeconds(durationTicks / timescale),
     };
-    const mediaRange = String(attr(node, 'mediaRange', '') || '').trim();
+    // 统一成和 SegmentBase/indexRange 一样的 {start,end}，别把原始字符串漏给上层
+    const mediaRange = parseRange(attr(node, 'mediaRange', ''));
     if (mediaRange) segment.byteRange = mediaRange;
     result.segments.push(segment);
   }
@@ -526,6 +562,12 @@ function buildRepresentation(input) {
   const template = mergeSegmentTemplate(firstChild(asNode, 'SegmentTemplate'), firstChild(repNode, 'SegmentTemplate'));
   const templateMedia = template ? String(attr(template, 'media', '') || '').trim() : '';
 
+  // SegmentTemplate@presentationTimeOffset 与 Period@presentationTimeOffset 叠加：
+  // 规范把 pto 定义在 SegmentBase 系成员上（§5.3.9.2.2，Period 上那份是表示整段时间轴起点的同义属性），
+  // 真实清单里两个都写的情况（多 Period 拼接 / 插广告）很常见，按"一起叠加"算总偏移才不会算回旧地址。
+  const templatePto = template ? toNumber(attr(template, 'presentationTimeOffset', ''), 0) : 0;
+  const presentationTimeOffset = templatePto + toNumber(input.periodPresentationTimeOffset, 0);
+
   if (template && templateMedia) {
     const built = buildTemplateSegments({
       template,
@@ -534,6 +576,7 @@ function buildRepresentation(input) {
       bandwidth,
       base: repBase,
       periodDuration: input.periodDuration,
+      presentationTimeOffset,
     });
     init = built.init;
     segments = built.segments;
@@ -593,6 +636,9 @@ function buildRepresentation(input) {
     baseUrl: repBase,
     // indexRange="起步-结束"：有它就能先取索引、再按 Range 分段；没有就只能整文件取
     indexRange,
+    // 生效的 presentationTimeOffset（tick，Period@ 与 SegmentTemplate@ 之和）：
+    // $Time$ 已经按它减过，露出来是为了让上层能解释"同一份清单为什么拼出的地址变了"
+    presentationTimeOffset,
     // 清单级信息挂在每一档上：planDashDownload(rep) 只接一档也能说清为什么不能下
     drm: Boolean(input.drm),
     drmReason: input.drmReason || '',
@@ -693,6 +739,8 @@ function parseMpd(text, baseUrl) {
       duration = Math.max(0, mpdDuration - start);
     }
     const reps = [];
+    // Period 级的 presentationTimeOffset（与 SegmentTemplate 上那份叠加，见 buildRepresentation）
+    const periodPto = hasOwn ? toNumber(attr(node, 'presentationTimeOffset', ''), 0) : 0;
     const adaptationSets = hasOwn ? children(node, 'AdaptationSet') : [];
     if (adaptationSets.length) {
       for (const asNode of adaptationSets) {
@@ -704,6 +752,7 @@ function parseMpd(text, baseUrl) {
               adaptationSet: asNode,
               baseUrl: asBase,
               periodDuration: duration,
+              periodPresentationTimeOffset: periodPto,
               drm: drmInfo.drm,
               drmReason: drmInfo.drmReason,
               live,
@@ -720,6 +769,7 @@ function parseMpd(text, baseUrl) {
             adaptationSet: null,
             baseUrl: pBase,
             periodDuration: duration,
+            periodPresentationTimeOffset: periodPto,
             drm: drmInfo.drm,
             drmReason: drmInfo.drmReason,
             live,
@@ -727,7 +777,7 @@ function parseMpd(text, baseUrl) {
         );
       }
     }
-    return { index, start, duration, baseUrl: pBase, representations: reps };
+    return { index, start, duration, baseUrl: pBase, presentationTimeOffset: periodPto, representations: reps };
   };
 
   const periods = (periodNodes.length ? periodNodes : [null]).map((node, index) =>

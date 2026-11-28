@@ -11,6 +11,7 @@ const zlib = require('node:zlib');
 
 const {
   ExtensionManager,
+  jsonSafe,
   crxZipOffset,
   unzipBuffer,
   readManifest,
@@ -495,6 +496,63 @@ function createFakeSession() {
     const row = manager4.list()[0];
     assert.strictEqual(row.lastError, 'Manifest file is invalid.', '原文必须原样保留（给扩展作者）');
     assert.ok(row.lastErrorHint.includes('清单文件'), '同时要有给用户看的中文结论');
+  });
+
+  check('list() 的返回值一定能过结构化克隆：内部条目被塞进 Buffer / Error / Map / 循环引用也不许漏出去', () => {
+    const root5 = path.join(root, 'clone-safe');
+    fs.mkdirSync(root5, { recursive: true });
+    fs.writeFileSync(
+      path.join(root5, 'extensions.json'),
+      JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: 'junk',
+            name: '脏条目',
+            version: '1.0',
+            description: '',
+            manifestVersion: 3,
+            source: 'dir',
+            dir: path.join(root5, 'store', 'junk'),
+            enabled: true,
+            capabilities: {},
+            addedAt: Date.now(),
+            updatedAt: Date.now(),
+            lastError: null,
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const manager5 = new ExtensionManager({ stateDir: root5, getSession: () => null, log: () => {} });
+    manager5.init();
+    const live = manager5.items[0];
+    assert.ok(live, '要先读回条目的内部对象');
+    // 模拟运行期被污染的样子：这些都是 JSON 存不下、但运行期可能出现在对象里的值
+    live.capabilities = {
+      level: 'high',
+      warnings: ['依赖网络拦截类能力'],
+      raw: Buffer.from('icon-bytes'),
+      when: new Date('2026-11-28T00:00:00.000Z'),
+      boom: new Error('bad manifest'),
+      fn: () => 'nope',
+      table: new Map([['a', 1]]),
+      deep: { level1: { level2: { level3: { level4: { level5: { level6: 'too deep' } } } } } },
+    };
+    live.capabilities.self = live.capabilities;
+    live.cycle = live;
+    const row5 = manager5.list()[0];
+    // IPC 发出去时的真实动作就是这个
+    assert.doesNotThrow(() => structuredClone(manager5.list()), 'list() 的返回值必须可克隆');
+    assert.strictEqual(row5.capabilities.raw, '<Buffer 10 字节>', 'Buffer 要变成一段说明');
+    assert.strictEqual(row5.capabilities.when, '2026-11-28T00:00:00.000Z', 'Date 要变 ISO 串');
+    assert.strictEqual(row5.capabilities.boom, 'bad manifest', 'Error 取 message');
+    assert.strictEqual(row5.capabilities.fn, null, '函数要变 null');
+    assert.deepStrictEqual(row5.capabilities.table, [['a', 1]], 'Map 要变数组');
+    assert.strictEqual(row5.capabilities.self, null, '循环引用要截成 null');
+    assert.strictEqual(row5.capabilities.deep.level1.level2.level3.level4.level5, null, '超过 6 层要截成 null');
+    assert.deepStrictEqual(jsonSafe({ a: undefined, b: 1 }), { a: null, b: 1 }, 'undefined 字段变 null，其余保留');
+    assert.strictEqual(jsonSafe(123n), '123', 'bigint 要变字符串');
   });
 
   console.log(`\n结果：${passed} 项通过，${failures.length} 项失败`);

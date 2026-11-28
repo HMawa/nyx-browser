@@ -1,0 +1,86 @@
+# Nyx 1.21.3 发版记录（2026-11-28）
+
+> 这一版只有一个目标：把 1.21.2 收尾时列的四条边界**全部关掉**，不留残余任务。
+> 四条原文是：扩展清单克隆「有防线、无根因」、无障碍没实测、DASH 的 `SegmentList` 与
+> `presentationTimeOffset` 没做、安装器 e2e 仍靠 11-15 的旧记录。另外顺手清理两笔工程账。
+
+---
+
+## 1. 这一版改了什么
+
+| # | 改了什么 | 落点 |
+| --- | --- | --- |
+| 1 | 扩展清单不可克隆的**根因**：`ExtensionManager.list()` 不再把 `capabilities` / `action` 原样透出，出口统一走 `jsonSafe()` 显式投影 | `src/core/extensions.js` |
+| 2 | **无障碍第一次实测**：外壳与设置页各取一次可访问性树 + 连按 5 次 Tab；修掉「外壳没有一级标题」「设置页 3 个下拉没有可访问名」 | `scripts/verify-accessibility.js`、`src/renderer/index.html`、`src/renderer/settings.html` |
+| 3 | **DASH 四件事**：`SegmentList` 产分片（含 `mediaRange`、`Initialization@range`）、`$$` 转义、`presentationTimeOffset` 参与 `$Time$`、分层 sidx 递归展开（≤2 层） | `src/core/dash.js`、`src/core/sidx.js`、`src/main.js` |
+| 4 | 主进程两处转换，否则上面的能力到不了用户手里：`dashByteRange()`（`{start,end}` → `{length,offset}`）、`expandByteRangeIndex()`（分层索引取回来再解析） | `src/main.js` |
+| 5 | **安装器 e2e 不再读旧记录**：真跑一次跨版本链路（1.16.0 → 1.21.2，57 项：56 通过 / 0 失败 / 1 跳过 / 504.4 秒） | `scripts/nightly-e2e.js`、`docs/安装器e2e夜间记录.md` |
+| 6 | **归档零丢失收口**：27 个旧包逐个解成独立存档目录（24 新建 / 3 已存在，3.05 GB），核对 SHA 后才删 tar.gz；`dist` 4.95 GB → 1.66 GB | `dist\archive\`、`C:\MY\01_Nyx项目\Nyx-版本存档\` |
+| 7 | **文档索引**：`docs/README.md` 作为唯一索引（124 份 md / 约 1.39 MB），写明「一件事只有一个事实源」 | `docs/README.md` |
+
+---
+
+## 2. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| 全量回归（75 步 / 1700 项） | **75 通过 / 0 失败 / 0 跳过，712 秒**（日志结论行；`temp\v-1213-all3.log`） |
+| 完整性清单 | **9/9**（清单 1.21.3，`2026-11-28T13:28:03.549Z`） |
+| 打包冒烟 | **13/13** |
+| 交付物断言 | **11/11**（包内代码级 `sandbox:false` = 0、`sandbox:true` 11 处与源码一致、已安装目录同样检查） |
+| 安装器 e2e（发版时） | 已运行并通过（升级基线 1.21.2 → 覆盖装实测 1.21.3），安装保留验证 **11/11** |
+| 跨版本夜间链路 | 57 项：**56 通过 / 0 失败 / 1 跳过**（跳过项是 1.16.0 没有安装报告，属预期） |
+| 差分 | `1.21.2 → 1.21.3`：244 块 / 命中 0 / **0.00%** |
+| 真机安装 | `%LOCALAPPDATA%\Programs\Nyx\Nyx.exe` FileVersion **1.21.3**，装后交付物断言仍 11/11 |
+
+单脚本：`verify-extensions` **31/31**、`verify-dash` **43/43**、`verify-sidx` **26/26**、
+`verify-accessibility` **14/14**、`verify-packaged-provenance` **11/11**。
+
+---
+
+## 3. 踩的坑
+
+1. **无障碍脚本挂进全量时套了两层 Electron**：我一开始给这一步写了 `runner: 'electron'`，
+   而脚本自己就 spawn `node_modules/electron/dist/electron.exe` 再走 CDP → 全量里 300s、
+   600s 连续两次超时，单跑却只有 69 秒。去掉 `runner` 后一次通过（712 秒那次）。
+2. **`{start,end}` 与 `{length,offset}` 两套区间并存**：`dash.js` 的 `SegmentList` 给前者，
+   下载层只认后者；不转**不会报错**，而是静默退化成「不带 Range 的整文件请求」，每段都写成整份。
+   已加静态守卫（`verify-dash` 第 35 项一类）。
+3. **分层索引会被静默当成 0 段**：`parseSidx` 改成返回 `hierarchical: true` 之后，
+   主进程若不展开这一层就是 0 个媒体段——下出来是空文件。已接 `expandByteRangeIndex()`。
+4. **PS 5.1 不吃含中文的无 BOM `.ps1`**：批量补档脚本第一次报 `Unexpected token`，
+   改成纯 ASCII 才能跑；写记录用 `[System.IO.File]::WriteAllText(..., UTF8Encoding($false))` 避免 BOM。
+5. **tar.gz 里的一切都可能带 `./` 前缀**：首次匹配 `exes=0`，正则加 `^(\./)?` 才认。
+
+---
+
+## 4. 诚实边界
+
+1. **不做 DRM 破解**：SAMPLE-AES / Widevine / PlayReady 一律拒绝。
+2. **无障碍只到可访问性树**：没有真的开 NVDA / 讲述人；`#btn-reload` 的可访问名是字形「⟳」，
+   读屏会念符号；对比度、`aria-expanded` 状态、Enter/Space 激活性都没测；网页标签内容不在范围内。
+3. **DASH 仍不支持的形态**：`SegmentURL@indexRange`（片内子分段）、`mediaRange` 开区间 `"2048-"`、
+   同一 sidx 内 `reference_type` 混排（显式拒绝）、超过 2 层的分层索引、`$SubNumber$` / `RemoteURL` / `EventStream`。
+   pto 只作用于 `SegmentTimeline` 那条 `$Time$`，时长型不减（减了会出负时间）。
+4. **真实站点覆盖薄**：只跑过一次未加密 HLS（Apple bipbop，181 段 / 338,711,892 字节），
+   其余全是本机自建源。
+5. **单签名私钥仍在构建机**：已加「无口令签名」告警，不上硬件令牌。
+6. **旧安装包只在一处**：`C:\MY\01_Nyx项目\Nyx-版本存档` 是 1.17.x–1.19.2 的唯一副本，不在任何备份范围内。
+
+---
+
+## 5. 产物
+
+- 安装包：`dist\Nyx-Setup-1.21.3.exe` **127,498,024 字节（121.6 MB）**
+- sha256：**`7e50f69516ecb991c34ea99c3323ab057175e2f9312e0d7592ee6a193d7bd68c`**
+- 签名：`CN=Nyx Self-Signed, O=Nyx contributors, OU=local build`（自签名、非公信）
+- 更新源：`%APPDATA%\Nyx\updates\`（`latest.json` + 安装包 + `.blocks.json`），notes 1042 字中文
+- 留档：`%APPDATA%\Nyx\updates-archive\` 保留 **1.21.3 / 1.21.2 / 1.21.1**（删 1.21.0，释放 121.6 MB）
+
+---
+
+## 6. 升级与回退
+
+- 升级：Nyx 里点「检查更新」，或直接跑安装包（`/S` 静默）。用户数据在 `%APPDATA%\Nyx`，升级不动它。
+- 回退：从 `%APPDATA%\Nyx\updates-archive\1.21.2\` 取上一版安装包重装即可；
+  更旧的版本从 `C:\MY\01_Nyx项目\Nyx-版本存档\<版本>\` 取。

@@ -506,6 +506,39 @@ function describeAction(manifest, messages, fallbackTitle) {
 }
 
 /** 汇总该扩展在本内核下的能力口径 */
+/**
+ * 把任意值投影成「一定能过结构化克隆」的普通值（审计遗留问题的边界处置）。
+ *
+ * 只保留标量、数组、Map/Set（转数组）与普通对象；函数 / symbol / undefined
+ * 变成 null，bigint 变字符串，Buffer 变一段说明，Date 变 ISO 串，Error 取 message，
+ * 深度超过 6 层与循环引用一律截成 null——宁可界面上少一个字段，也不许整页崩掉。
+ */
+function jsonSafe(value, depth = 0, seen = new WeakSet()) {
+  if (value === null || value === undefined) return null;
+  const type = typeof value;
+  if (type === 'string' || type === 'boolean') return value;
+  if (type === 'number') return Number.isFinite(value) ? value : 0;
+  if (type === 'bigint') return value.toString();
+  if (type === 'function' || type === 'symbol') return null;
+  if (depth >= 6) return null;
+  if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) return `<Buffer ${value.length} 字节>`;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (value instanceof Error) return value.message;
+  if (seen.has(value)) return null;
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((item) => jsonSafe(item, depth + 1, seen));
+  if (value instanceof Map) {
+    return Array.from(value.entries()).map((pair) => [
+      jsonSafe(pair[0], depth + 1, seen),
+      jsonSafe(pair[1], depth + 1, seen),
+    ]);
+  }
+  if (value instanceof Set) return Array.from(value.values()).map((item) => jsonSafe(item, depth + 1, seen));
+  const out = {};
+  for (const key of Object.keys(value)) out[String(key)] = jsonSafe(value[key], depth + 1, seen);
+  return out;
+}
+
 function collectCapabilities(manifest, manifestVersion) {
   const permissions = []
     .concat(Array.isArray(manifest.permissions) ? manifest.permissions : [])
@@ -690,27 +723,35 @@ class ExtensionManager {
     }
   }
 
-  /** 界面用清单（不含任何凭据；附带当前装载状态） */
+  /**
+   * 界面用清单（不含任何凭据；附带当前装载状态）
+   *
+   * 审计遗留「扩展清单偶尔跑不过结构化克隆」的根因不在某一个字段，而在这一层：
+   * 以前把内部条目的 `capabilities` / `action` 整个透出去。条目对象是可变的，
+   * 运行期往里面塞一个 Buffer、Error、函数或循环引用，抛错点就跑到 ipcRenderer
+   * 那一侧，界面上只剩一句英文「An object could not be cloned」，日志里也查不到。
+   * 现在在这里统一投影一次（标量强转 + 嵌套 `jsonSafe`），把这类值挡在边界内。
+   */
   list() {
     return this.items.map((item) => ({
-      id: item.id,
-      name: item.name,
-      version: item.version,
-      description: item.description,
-      manifestVersion: item.manifestVersion,
-      source: item.source,
-      dir: item.dir,
+      id: String(item.id || ''),
+      name: String(item.name || ''),
+      version: String(item.version || ''),
+      description: String(item.description || ''),
+      manifestVersion: Number(item.manifestVersion) || 0,
+      source: String(item.source || ''),
+      dir: String(item.dir || ''),
       // Chromium 运行时扩展 id（v1.10.0）：打开扩展选项页要用 chrome-extension://<id>/...
-      runtimeId: item.runtimeId || '',
-      enabled: item.enabled,
-      loaded: item.loaded,
-      capabilities: item.capabilities,
-      action: item.action || null,
-      addedAt: item.addedAt,
-      updatedAt: item.updatedAt,
-      lastError: item.lastError,
+      runtimeId: String(item.runtimeId || ''),
+      enabled: item.enabled !== false,
+      loaded: item.loaded === true,
+      capabilities: jsonSafe(item.capabilities),
+      action: jsonSafe(item.action),
+      addedAt: typeof item.addedAt === 'number' ? item.addedAt : 0,
+      updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : 0,
+      lastError: item.lastError ? String(item.lastError) : null,
       // E1-3：原文照留，另给一句中文结论（界面上两行都显示）
-      lastErrorHint: item.lastError ? explainLoadError(item.lastError) : '',
+      lastErrorHint: item.lastError ? String(explainLoadError(item.lastError)) : '',
       mode: 'normal',
     }));
   }
@@ -1013,4 +1054,5 @@ module.exports = {
   pickIconPath,
   describePermissions,
   explainLoadError,
+  jsonSafe,
 };

@@ -3131,6 +3131,25 @@ async function planMediaDownload(payload) {
 }
 
 /**
+ * 把 dash.js 那边的字节区间统一成下载层认的形状。
+ *
+ * 两套写法并存是历史原因：`SegmentBase` 的 `indexRange` / `init.range` 一开始就是
+ * 闭区间 `{start, end}`（`end === -1` 表示到文件末尾），而 `mediaFetch.normalizeByteRange`
+ * 与 `buildRequestInit` 只认 `{length, offset}`。区间形状对不上不会报错——它会被判成
+ * `null`，然后悄悄换成"不带 Range 的整文件请求"，每一段都写成整份，拼出来是坏文件。
+ * 所以这里显式转换，`end === -1` 时退回 null（表达不了"到末尾"，宁可不带 Range）。
+ */
+function dashByteRange(range) {
+  if (!range) return null;
+  if (Number.isFinite(range.length) && Number.isFinite(range.offset)) return range;
+  const start = Number(range.start);
+  const end = Number(range.end);
+  if (!Number.isFinite(start)) return null;
+  if (!Number.isFinite(end) || end < start) return null;
+  return { length: end - start + 1, offset: start };
+}
+
+/**
  * 把 DASH 的一档摊成"按顺序拼"的字节清单。
  *
  * fMP4 与 TS 的差别就在这一步：TS 每段自带解码信息，fMP4 的 moov 只在初始化段里，
@@ -3149,12 +3168,54 @@ function buildDashPieces(rep, segments, options) {
       url: seg.url,
       uri: seg.url,
       duration: seg.duration,
-      byteRange: seg.byteRange,
+      // dash.js 的 SegmentList 分支给的是闭区间 {start, end}（end === -1 表示到末尾），
+      // 而下载层 media-fetch.normalizeByteRange 只认 {length, offset} 或字符串：
+      // 不转就会静默退化成"不带 Range 的整文件请求"，而本地切段又只看 range，
+      // 结果是每一段都写成整份文件、拼出来是坏的。
+      byteRange: dashByteRange(seg.byteRange),
       sequence: Number.isFinite(seg.index) ? seg.index : undefined,
       role: 'media',
     });
   }
   return pieces;
+}
+
+/**
+ * 把一份（可能是分层的）sidx 展开成"要取哪些字节区间"。
+ *
+ * 分层索引里层与层之间没有媒体段：上层 `reference_type === 1` 的那几条指向的是下一层的
+ * 索引字节。所以必须按区间把它们取回来再解析，直到拿到 type=0 的媒体段为止
+ * （`sidx.DEFAULT_MAX_DEPTH = 2`，更深的直接报中文原因，不硬闯）。
+ * 返回值里的 `items` 已经带好绝对偏移与各自的 timescale，调用方只负责换算时长。
+ */
+async function expandByteRangeIndex(rootIndex, indexUrl, ctx) {
+  if (!ctx) return { ok: false, error: '当前没有可用标签，取不到这份索引的子索引' };
+  const collected = [];
+  const queue = [{ node: rootIndex, depth: 0 }];
+  let visited = 0;
+  while (queue.length) {
+    visited += 1;
+    if (visited > 200) return { ok: false, error: '索引里的子索引超过 200 个，先不下。' };
+    const { node, depth } = queue.shift();
+    if (node.hierarchical === true) {
+      const next = sidx.planHierarchicalIndex(node, { depth });
+      if (!next.ok) return { ok: false, error: `索引展开失败：${next.reason}` };
+      for (const range of next.ranges) {
+        const fetched = await fetchBytesThroughTab(ctx, indexUrl, {
+          range: { start: range.offset, end: range.offset + range.size - 1 },
+          maxBytes: Math.max(mediaFetch.MANIFEST_MAX_BYTES, 65536),
+        });
+        if (!fetched.ok) return { ok: false, error: `取子索引失败：${fetched.error}` };
+        const parsed = sidx.parseSidx(fetched.bytes, { baseOffset: range.offset, depth: range.depth });
+        if (!parsed.ok) return { ok: false, error: `子索引解析失败：${parsed.reason}` };
+        queue.push({ node: parsed, depth: range.depth });
+      }
+      continue;
+    }
+    for (const item of node.segments) collected.push({ item, timescale: node.timescale });
+  }
+  if (!collected.length) return { ok: false, error: '这份索引里没有可下载的媒体段。' };
+  return { ok: true, items: collected };
 }
 
 /**
@@ -3203,6 +3264,11 @@ async function planDashDownloadThroughTab(parsed, url, ctx) {
     const parsedIndex = sidx.parseSidx(fetched.bytes, { baseOffset: plan.indexRange.start });
     if (!parsedIndex.ok) return { ok: false, error: `索引解析失败：${parsedIndex.reason}` };
 
+    // 分层索引（reference_type=1）：这一层没有媒体段，得先把它指的那几段索引取回来，
+    // 再展开到媒体段。不打这一层就会被当成"0 段"悄悄下出空文件。
+    const expanded = await expandByteRangeIndex(parsedIndex, plan.indexUrl, ctx);
+    if (!expanded.ok) return { ok: false, error: expanded.error };
+
     // 初始化段（moov）通常单独给一段区间；给了就必须带上，否则拼出来的文件播不了。
     if (plan.init && plan.init.url && plan.init.range) {
       pieces.push({
@@ -3222,18 +3288,18 @@ async function planDashDownloadThroughTab(parsed, url, ctx) {
       notice = '初始化段没有给出字节区间，这一版取不到它；拼出来的文件可能放不出来。';
     }
 
-    for (let i = 0; i < parsedIndex.segments.length; i += 1) {
-      const item = parsedIndex.segments[i];
+    for (let i = 0; i < expanded.items.length; i += 1) {
+      const { item, timescale } = expanded.items[i];
       pieces.push({
         url: plan.indexUrl,
         uri: plan.indexUrl,
-        duration: Math.round((item.duration / parsedIndex.timescale) * 1000) / 1000,
+        duration: timescale > 0 ? Math.round((item.duration / timescale) * 1000) / 1000 : 0,
         role: 'media',
         sequence: i,
         byteRange: { length: item.size, offset: item.offset },
       });
     }
-    segmentCount = parsedIndex.segments.length;
+    segmentCount = expanded.items.length;
     summary = `${summary}（索引里 ${segmentCount} 段，按字节区间取）`;
   } else if (plan.ok && multi) {
     // 多段清单：planDashPeriods 已经把各段的分片（含第 1 段的初始化段）按顺序摊平，
