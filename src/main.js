@@ -101,6 +101,12 @@ const {
 } = require('./core/privacy-surface');
 // IPC 发送方校验（安全审计 P1-5）：只认 Nyx 自己 renderer/ 下的本地页面
 const { decideIpcSender } = require('./core/ipc-guard');
+// IPC 能力分级（安全审计 P1-2）：同样是自己人，外壳、网页标签、浮层各能调哪些通道不一样
+const {
+  decideIpcCapability,
+  describeCapability: describeIpcCapability,
+  roleFromUrl: ipcRoleFromUrl,
+} = require('./core/ipc-capability');
 // 站点设备授权白名单：纯逻辑模块，文件读写留在主进程
 const {
   normalizeOrigin: normalizePermissionOrigin,
@@ -5749,6 +5755,9 @@ const PAGE_CONTEXT_CHANNELS = new Set([
   'nyx:tab:config',
   'nyx:vault:has',
   'nyx:vault:fill',
+  // 保存密码提示：网页里的 preload 发现密码框后上报。
+  // 审计 P1-2 的断言发现它一直漏在这份清单外——等于"存密码"这条路从前就没走通。
+  'nyx:vault:offer-save',
   'nyx:forms:save',
   'nyx:forms:load',
 ]);
@@ -5757,16 +5766,35 @@ function checkIpcSender(event, channel) {
   const frame = event && event.senderFrame ? event.senderFrame : null;
   const url = frame && typeof frame.url === 'string' ? frame.url : '';
   const isMainFrame = !frame || frame.parent == null;
-  if (PAGE_CONTEXT_CHANNELS.has(channel)) {
-    if (!isMainFrame) {
+
+  // 第一层：能力分级（审计 P1-2）。先看"谁在调"——网页标签只能调页面上下文那几个通道，
+  // 浮层只能调各自 preload 里出现过的通道，认不出出处的页面一律拒。
+  const role = ipcRoleFromUrl(url);
+  const capability = decideIpcCapability({ channel, role });
+  if (!capability.ok) return capability;
+
+  if (!isMainFrame) {
+    return {
+      ok: false,
+      code: 'SENDER_NOT_MAIN_FRAME',
+      error: '这个请求来自嵌入的子框架，已拒绝（Nyx 只接受最外层页面的请求）。',
+    };
+  }
+
+  if (role === 'tab') {
+    // 能力表已经限死成那 5 个通道；这里再对一次，防止两边清单哪天走散。
+    if (!PAGE_CONTEXT_CHANNELS.has(channel)) {
       return {
         ok: false,
-        code: 'SENDER_NOT_MAIN_FRAME',
-        error: '这个请求来自嵌入的子框架，已拒绝（Nyx 只接受最外层页面的请求）。',
+        code: 'CAP_NOT_ALLOWED',
+        error: '网页标签只能调用标签自己那几条通道，已拒绝。',
       };
     }
     return { ok: true };
   }
+
+  // 第二层：发送方校验（审计 P1-5）。本地页面必须真的是 renderer/ 下那个 html，
+  // 不只"以 renderer/ 开头"（防用软链或奇怪路径混进来）。
   const verdict = decideIpcSender({ url, isMainFrame, allowedPrefix: RENDERER_FILE_PREFIX });
   if (!verdict.ok) return verdict;
   return { ok: true };
@@ -5779,17 +5807,31 @@ function checkIpcSender(event, channel) {
 function installIpcSenderGuard() {
   if (runtime.ipcGuardInstalled) return;
   runtime.ipcGuardInstalled = true;
+  try {
+    const summary = describeIpcCapability();
+    diagnostics.info('IPC_CAPABILITY_READY', `IPC 能力分级已启用：${summary.roles.length} 个出处类别`, {
+      roles: summary.roles.length,
+      pageChannels: summary.pageChannels.length,
+    });
+  } catch {
+    /* 诊断没准备好不影响闸门 */
+  }
   const rawHandle = ipcMain.handle.bind(ipcMain);
   const rawOn = ipcMain.on.bind(ipcMain);
   const rawOnce = ipcMain.once.bind(ipcMain);
 
   const deny = (channel, verdict) => {
+    const capabilityBlocked = typeof verdict.code === 'string' && verdict.code.startsWith('CAP_');
     console.warn(`[Nyx] IPC 请求被拦下（${channel}，${verdict.code}）`);
     try {
-      diagnostics.warn('IPC_SENDER_BLOCKED', verdict.error || '发送方不可信，已拒绝', {
-        channel,
-        code: verdict.code,
-      });
+      diagnostics.warn(
+        capabilityBlocked ? 'IPC_CAPABILITY_BLOCKED' : 'IPC_SENDER_BLOCKED',
+        verdict.error || '发送方不可信，已拒绝',
+        {
+          channel,
+          code: verdict.code,
+        },
+      );
     } catch {
       /* 诊断没准备好也不影响拦截 */
     }

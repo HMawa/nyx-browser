@@ -75,6 +75,7 @@
  * 69. scripts/verify-dash.js（DASH 清单解析：SegmentTemplate/SegmentTimeline/SegmentList/SegmentBase、四层 BaseURL、直播与 DRM 拒绝、单文件索引与 indexRange、主进程接线守卫，33 项；纯 Node）
  * 70. scripts/verify-sidx.js（fMP4 分片索引：手工拼 sidx 盒的 v0/v1、first_offset、baseOffset 只加一次、分层索引拒绝、截断与零引用、>5000 段、toByteRanges 形状，18 项；纯 Node）
  * 71. scripts/verify-env-knobs.js（调试旋钮门控：打包后 20 个 NYX_* 一个不认、NYX_VERIFY=1 才放行、敏感值脱敏、诊断页四件套与两个语言包接线，18 项；纯 Node）
+ * 72. scripts/verify-ipc-capability.js（IPC 能力分级：网页标签只放页面上下文那 6 条、外壳与设置页全放行但排除页面通道、五个浮层各只放自己那一小块、引导/动画/自检页一律拒、认不出出处一律拒；再用每个 preload 里真实出现的通道做交叉校验，证明分级不会打断功能，19 项；纯 Node）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -559,6 +560,12 @@ const STEPS = [
     label: '调试旋钮门控',
     script: 'verify-env-knobs.js',
     items: '18 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: 'IPC 能力分级',
+    script: 'verify-ipc-capability.js',
+    items: '20 项',
     timeoutMs: 60000,
   },
 ];
