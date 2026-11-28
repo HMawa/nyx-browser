@@ -117,12 +117,19 @@ check(
 );
 
 const preload = read('src/preload.js');
+const mainJs = read('src/main.js');
+// 审计 P1-1 第二步之后，应用页开了沙箱：preload 不能再 require 项目内模块，
+// 三条 API 改走 `nyx:core:call` 同步桥。判据因此变成"preload 只经桥取，主进程用 font-scale 模块"，
+// 依然锁死"倍率源头只有一份"这件事。
 check(
-  'preload 暴露三条同步 API，倍率源头只有 font-scale 模块',
-  /require\('\.\/core\/font-scale'\)/.test(preload) &&
-    /fontScaleFactor:\s*\(key\)\s*=>\s*fontScaleCore\.fontScaleFactor\(key\)/.test(preload) &&
-    /fontScaleLabel:\s*\(key\)\s*=>\s*fontScaleCore\.describeFontScale\(key\)/.test(preload) &&
-    /fontScaleOptions:\s*\(\)\s*=>\s*fontScaleCore\.fontScaleOptions\(\)/.test(preload),
+  'preload 经同步桥暴露三条 API，倍率源头只有 font-scale 模块',
+  /require\('\.\/core\/font-scale'\)/.test(preload) === false &&
+    /fontScaleFactor:\s*\(key\)\s*=>\s*coreCall\('fontScaleFactor'/.test(preload) &&
+    /fontScaleLabel:\s*\(key\)\s*=>\s*coreCall\('fontScaleLabel'/.test(preload) &&
+    /fontScaleOptions:\s*\(\)\s*=>\s*coreCall\('fontScaleOptions'/.test(preload) &&
+    /fontScaleFactor: \(key\) => fontScaleCore\.fontScaleFactor\(key\)/.test(mainJs) &&
+    /fontScaleLabel: \(key\) => fontScaleCore\.describeFontScale\(key\)/.test(mainJs) &&
+    /fontScaleOptions: \(\) => fontScaleCore\.fontScaleOptions\(\)/.test(mainJs),
   'preload.js'
 );
 

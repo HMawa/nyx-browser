@@ -311,6 +311,36 @@ check('拦截时按 CAP_ 前缀区分诊断码，能力拦截不与发送方拦�
   assert.strictEqual(/process\.env/.test(source), false, 'ipc-capability 不许读环境变量');
 });
 
+check('沙箱化的应用页：preload 只 require electron，七项纯函数改走同步桥（P1-1 第二步）', () => {
+  const preload = readSource('src/preload.js');
+  assert.strictEqual(
+    /require\('\.\//.test(preload),
+    false,
+    'src/preload.js 又 require 了项目内模块 —— 沙箱里会直接失败，应用页就白屏了',
+  );
+  assert.ok(
+    preload.includes("sendSync('nyx:core:call'"),
+    'preload 里没有 nyx:core:call 同步桥',
+  );
+  // 应用页窗口偏好必须开沙箱（这是第二步的成果，被改回去要立刻报出来）
+  const tabs = readSource('src/core/tabs.js');
+  const appBlock = tabs.slice(tabs.indexOf('const appPreferences = {'));
+  assert.ok(/sandbox:\s*true/.test(appBlock.slice(0, appBlock.indexOf('});'))), '应用页没有开沙箱');
+  // 主进程那一端：白名单 + 未知函数名拒绝
+  const main = readSource('src/main.js');
+  assert.ok(/ipcMain\.on\('nyx:core:call'/.test(main), '主进程没有接 nyx:core:call');
+  assert.ok(/const CORE_CALLS = \{/.test(main), '主进程没有函数白名单');
+  assert.ok(/没有这个核心计算/.test(main), '未知函数名必须回中文原因，不能静默');
+  // 能力分级：同步桥只给外壳与应用页，网页标签调不到
+  assert.ok(cap.decideIpcCapability({ channel: 'nyx:core:call', role: 'shell' }).ok, '外壳应当能用同步桥');
+  assert.ok(cap.decideIpcCapability({ channel: 'nyx:core:call', role: 'app' }).ok, '应用页应当能用同步桥');
+  assert.strictEqual(
+    cap.decideIpcCapability({ channel: 'nyx:core:call', role: 'tab' }).ok,
+    false,
+    '网页标签不该能调同步桥',
+  );
+});
+
 const total = passed + failures.length;
 console.log('');
 console.log(`IPC 能力分级回归：共 ${total} 项：通过 ${passed}，失败 ${failures.length}`);

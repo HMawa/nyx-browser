@@ -111,7 +111,16 @@ check('7. 不做外发光：按钮规则里不许出现带模糊的光晕', () =
 
 check('8. 设置页与外壳都吃同一套（同源解析、偏好可切、减少动效时自动降）', () => {
   assert.ok(/motionLevel: \['calm', 'lively'\]/.test(uiStoreJs), 'ui-store 枚举白名单缺 motionLevel');
-  assert.ok(/motionResolve: \(payload\) => motionCore\.resolveMotion/.test(preloadJs), 'preload 应同步暴露 motionResolve');
+  assert.ok(
+  // 审计 P1-1 第二步之后，preload 不能再 require 项目内模块（应用页开了沙箱），
+  // 改为走 `nyx:core:call` 同步桥；这里判的是"仍由主进程的 motion 模块解析"，
+  // 而不是页面自己抄一份数字。
+  /motionResolve: \(payload\) =>\s*coreCall\('motionResolve'/.test(preloadJs) &&
+    /motionResolve: \(payload\) => motionCore\.resolveMotion/.test(
+      read('src/main.js'),
+    ),
+  'preload 应经同步桥暴露 motionResolve，且主进程必须用 motionCore.resolveMotion',
+);
   assert.ok(/id="pref-motion-level"/.test(settingsHtml), '设置页缺动效档位选择');
   assert.ok(/saveUiPref\('motionLevel'/.test(settingsJs), '设置页没有保存动效档位');
   assert.ok(/function applySettingsMotion/.test(settingsJs) && /function applyMotionPrefs/.test(rendererJs), '两侧都要有应用函数');

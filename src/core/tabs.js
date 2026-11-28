@@ -585,8 +585,9 @@ class TabManager {
       preload: APP_PRELOAD,
       contextIsolation: true,
       nodeIntegration: false,
-      // 与外壳 preload 的要求一致：preload.js 里用到 Node 侧能力，sandbox 必须关
-      sandbox: false,
+      // 审计 P1-1 第二步：preload 里那三个纯函数模块已挪到主进程（`nyx:core:call` 同步桥），
+      // 沙箱可以开了。外壳（index.html）还关着，因为它的渲染层另有 Node 侧依赖，排在 1.23。
+      sandbox: true,
       spellcheck: false,
       // 清单 A3：应用页（设置等）也带上身份参数，任务管理器里能一眼分辨
       additionalArguments: buildTabProcessArgs({
@@ -595,7 +596,7 @@ class TabManager {
         url: '',
       }),
     };
-    // 登记到外壳防护现值表（清单 C3）：应用页与外壳同一取舍（sandbox 关），导航只放行 file://
+    // 登记到外壳防护现值表（清单 C3）：应用页从 1.21.1 起开沙箱，导航仍只放行 file://
     this.onSecurityWindow('app-page', appPreferences);
 
     const view = new WebContentsView({ webPreferences: appPreferences });

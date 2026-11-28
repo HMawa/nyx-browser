@@ -117,6 +117,10 @@ const { Vault } = require('./core/vault');
 const { ProxyService } = require('./core/proxy-service');
 // 接入外壳文案唯一真源（VPN 接入外壳清单）：三档身份的字都从这份表取，主进程只做存取
 const netTerms = require('./core/net-terms');
+// 审计 P1-1 第二步：应用页要开沙箱，preload 不能再 require 项目内模块，
+// 这三个纯函数模块改由主进程持有、通过 `nyx:core:call` 同步桥供界面取用
+const motionCore = require('./core/motion');
+const fontScaleCore = require('./core/font-scale');
 const { TabManager, normalizeInput } = require('./core/tabs');
 const { createActionRunner, setNavigateBudgetProvider } = require('./core/actions');
 // 统一动作通道（清单 C）：所有 agent 动作唯一入口，权限/确认/留痕/急停都从这里过
@@ -5967,6 +5971,43 @@ function registerScriptPolicyIpc() {
 
 function registerIpc() {
   installIpcSenderGuard();
+
+  /**
+   * 沙箱化 preload 的同步计算桥（审计 P1-1 第二步）。
+   *
+   * 背景：`src/preload.js` 原先直接 require 了 motion / font-scale / net-terms 三个
+   * 项目内模块，而沙箱里只允许 require('electron') —— 这就是应用页一直关着沙箱的原因。
+   * 那三个都是纯函数（不读磁盘、不联网、不依赖 Electron），把它们留在主进程、
+   * 由 preload 用 sendSync 取结果，就能让应用页开沙箱。
+   *
+   * 只放行这张白名单里的七个函数；未知函数名一律拒绝并回中文原因，
+   * 免得这条同步通道变成"任意模块调用"的后门。调用方（preload）自带兜底值，
+   * 桥异常时页面仍能渲染，不会白屏。
+   */
+  const CORE_CALLS = {
+    motionResolve: (payload) => motionCore.resolveMotion(payload || {}),
+    fontScaleFactor: (key) => fontScaleCore.fontScaleFactor(key),
+    fontScaleLabel: (key) => fontScaleCore.describeFontScale(key),
+    fontScaleOptions: () => fontScaleCore.fontScaleOptions(),
+    netTermsFor: (identity, locale) => netTerms.termsFor(identity, locale),
+    netIdentityOptions: (locale) => netTerms.describeIdentities(locale),
+    netShellizeText: (text, identity, locale) => netTerms.shellize(text, identity, locale),
+  };
+  ipcMain.on('nyx:core:call', (event, payload) => {
+    const fn = payload && typeof payload.fn === 'string' ? payload.fn : '';
+    const args = payload && Array.isArray(payload.args) ? payload.args : [];
+    const handler = Object.prototype.hasOwnProperty.call(CORE_CALLS, fn) ? CORE_CALLS[fn] : null;
+    if (!handler) {
+      event.returnValue = { ok: false, error: `没有这个核心计算：${fn || '(空)'}` };
+      return;
+    }
+    try {
+      event.returnValue = { ok: true, value: handler(...args) };
+    } catch (err) {
+      event.returnValue = { ok: false, error: (err && err.message) || '核心计算出错' };
+    }
+  });
+
   registerScriptPolicyIpc();
   /* ---------------- 首次安装引导（清单 D2） ---------------- */  ipcMain.handle('nyx:onboard:state', () => ({
     ok: true,

@@ -565,7 +565,7 @@ const STEPS = [
   {
     label: 'IPC 能力分级',
     script: 'verify-ipc-capability.js',
-    items: '20 项',
+    items: '21 项',
     timeoutMs: 60000,
   },
 ];

@@ -58,8 +58,11 @@ const WINDOW_ROLES = [
     role: 'app-page',
     label: '应用页（起始页 / 设置）',
     preload: 'src/preload.js',
-    expect: { contextIsolation: true, nodeIntegration: false, sandbox: false },
-    why: '与外层同一个 preload，取舍与 shell 相同；但导航被限制为只放行 file://。',
+    expect: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    why:
+      '审计 P1-1 第二步之后开沙箱：preload 里原先 require 的 motion / font-scale / ' +
+      'net-terms 三个纯函数模块已挪到主进程，界面改用 `nyx:core:call` 同步桥取结果；' +
+      '导航被限制为只放行 file://，且只认主框架。',
   },
   {
     role: 'bm-menu',

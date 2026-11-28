@@ -77,8 +77,8 @@ check('1. 窗口角色表完整：每个角色都有名字、preload 与期望�
   return { ok: unique && complete, detail: { count: roles.length, 角色: roles, 唯一: unique, 完整: complete } };
 });
 
-check('2. 允许关沙箱的角色只剩三个（外壳 / 应用页 / 注入演示）', () => {
-  const expect = ['app-page', 'probe', 'shell'].sort();
+check('2. 允许关沙箱的角色只剩两个（外壳 / 注入演示）', () => {
+  const expect = ['probe', 'shell'].sort();
   const actual = [...SANDBOX_OFF_ALLOWED].sort();
   return {
     ok: expect.length === actual.length && expect.every((role, i) => role === actual[i]),
@@ -305,23 +305,32 @@ check('17. 静态守卫：窗口创建处必须登记角色，且关沙箱只出
     settingsCard: html.includes('id="security-switches-roles"') && html.includes('id="btn-security-probe"'),
     settingsLogic: settingsJs.includes('loadSecuritySwitches') && settingsJs.includes('runSecurityProbe'),
   };
-  // 关沙箱的地方必须正好是"外壳 + 注入演示"（main.js 两处）与"应用页"（tabs.js 一处）；
-  // 首装引导在审计 P1-1 之后换了自己的窄 preload，已改成 sandbox: true。
+  // 关沙箱的地方必须正好是"外壳 + 注入演示"（main.js 两处）；
+  // 首装引导（P1-1 第一步）与应用页（P1-1 第二步）都已改开沙箱。
   const onboardBlock = main.slice(main.indexOf('function openOnboardingWindow()'));
   const onboardHead = onboardBlock.slice(0, onboardBlock.indexOf('registerSecurityWindow'));
   const onboardUsesOwnPreload =
     /'onboard-preload\.js'/.test(onboardHead) && /sandbox:\s*true/.test(onboardHead);
+  const appBlock = tabs.slice(tabs.indexOf('const appPreferences = {'));
+  const appPageSandboxOn = /sandbox:\s*true/.test(appBlock.slice(0, appBlock.indexOf('});')));
+  // 应用页开沙箱的前提：preload 里不能再 require 项目内模块（沙箱只允许 electron）
+  const preloadSandboxSafe = !/require\('\.\//.test(preload) && preload.includes("sendSync('nyx:core:call'");
   const ok =
     registerCalls >= 7 &&
     sandboxOffInMain === 2 &&
-    sandboxOffInTabs === 1 &&
+    sandboxOffInTabs === 0 &&
     onboardUsesOwnPreload &&
+    appPageSandboxOn &&
+    preloadSandboxSafe &&
     detail.tabsRegister &&
     detail.ipcHandlers &&
     detail.preloadSurface &&
     detail.settingsCard &&
     detail.settingsLogic;
-  return { ok, detail: { ...detail, onboardUsesOwnPreload } };
+  return {
+    ok,
+    detail: { ...detail, onboardUsesOwnPreload, appPageSandboxOn, preloadSandboxSafe },
+  };
 });
 
 check('18. 每个本地页面都写了 CSP（新增页面漏写会在这里被抓住）', () => {

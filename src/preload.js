@@ -8,11 +8,26 @@
  */
 
 const { contextBridge, ipcRenderer } = require('electron');
-// 动效档位的时长与缓动只有一份（src/core/motion.js）；界面侧同步取用，避免两处各写一套数字
-const motionCore = require('./core/motion');
-const fontScaleCore = require('./core/font-scale');
-// 接入外壳词表（VPN 接入外壳清单 B1）：界面只许从这里取字，词表本身是纯字符串模块
-const netTermsCore = require('./core/net-terms');
+
+/**
+ * 同步问主进程算一个纯函数（审计 P1-1 第二步）。
+ *
+ * 这个 preload 同时供外壳与应用页（设置页/起始页）使用，而应用页从 1.21.1 起开沙箱——
+ * 沙箱里只允许 `require('electron')`，原先直接 require 的 `./core/motion`、
+ * `./core/font-scale`、`./core/net-terms` 三个项目内模块因此挪到了主进程
+ * （`nyx:core:call` 同步桥）。它们全是纯函数，一次同步往返不到 1ms，
+ * 只在页面初始化、切档位、切语言时调用，不涉及磁盘与网络。
+ */
+function coreCall(fn, args, fallback) {
+  try {
+    const reply = ipcRenderer.sendSync('nyx:core:call', { fn, args: args || [] });
+    if (reply && reply.ok) return reply.value;
+    console.warn('[Nyx] 主进程核心计算失败：', fn, reply && reply.error);
+  } catch (err) {
+    console.error('[Nyx] 主进程核心计算异常：', fn, err);
+  }
+  return fallback;
+}
 
 /**
  * 主题启动前置：渲染层要等 getState() 回调才知道主题，
@@ -67,16 +82,29 @@ contextBridge.exposeInMainWorld('nyx', {
     return () => ipcRenderer.removeListener('nyx:i18n:changed', listener);
   },
 
-  /** 动效档位解析（清单 B2）：同步返回时长/缓动/按压，系统减少动效时自动降级 */
-  motionResolve: (payload) => motionCore.resolveMotion(payload || {}),
+  /**
+   * 动效档位解析（清单 B2）：同步返回时长/缓动/按压，系统减少动效时自动降级。
+   * 兜底值照 src/core/motion.js 的「克制」档写，只在主进程桥异常时用（正常路径永不触发）。
+   */
+  motionResolve: (payload) =>
+    coreCall('motionResolve', [payload || {}], {
+      level: 'calm',
+      label: '克制',
+      durationMs: 150,
+      easing: 'cubic-bezier(0.2, 0, 0.2, 1)',
+      press: 'translateY(1px) scale(0.97)',
+      spring: false,
+      reduced: false,
+      reason: '兜底值：主进程没有应答',
+    }),
 
   /**
    * 界面字号档位（清单 D3 遗留项）：倍率与中文名的唯一来源是 src/core/font-scale.js，
    * 界面侧只读结果，不另写一份数字。
    */
-  fontScaleFactor: (key) => fontScaleCore.fontScaleFactor(key),
-  fontScaleLabel: (key) => fontScaleCore.describeFontScale(key),
-  fontScaleOptions: () => fontScaleCore.fontScaleOptions(),
+  fontScaleFactor: (key) => coreCall('fontScaleFactor', [key], 1),
+  fontScaleLabel: (key) => coreCall('fontScaleLabel', [key], '标准'),
+  fontScaleOptions: () => coreCall('fontScaleOptions', [], []),
 
   /* ---------------- 首次安装引导（清单 D2） ---------------- */
 
@@ -121,14 +149,15 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 写入用户显式选择的接入方式（campus / enterprise / custom），返回新载荷 */
   setNetIdentity: (identity) => ipcRenderer.invoke('nyx:net:identity-set', { identity }),
 
-  /** 同步取某档的全部词条（不落盘、不走 IPC；界面渲染前先用它铺字） */
-  netTermsFor: (identity, locale) => netTermsCore.termsFor(identity, locale),
+  /** 同步取某档的全部词条（走主进程的同步桥，词表本身仍在 src/core/net-terms.js） */
+  netTermsFor: (identity, locale) => coreCall('netTermsFor', [identity, locale], {}),
 
   /** 三档选择器的选项（label + note），与主进程共用一份表 */
-  netIdentityOptions: (locale) => netTermsCore.describeIdentities(locale),
+  netIdentityOptions: (locale) => coreCall('netIdentityOptions', [locale], []),
 
   /** 把一句动态文案换成外壳叫法（custom 原样返回）；设置页扫动态句子时同步调用 */
-  netShellizeText: (text, identity, locale) => netTermsCore.shellize(text, identity, locale),
+  netShellizeText: (text, identity, locale) =>
+    coreCall('netShellizeText', [text, identity, locale], text),
 
   /** 接入方式改过之后，主进程会通知外壳重扫一遍文本（返回取消订阅函数） */
   onNetIdentityChanged: (handler) => {

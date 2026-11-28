@@ -365,7 +365,15 @@ check('25. 渲染层现有文案全量换词后零残留（含空态、状态条
 
 check('26. 动态文案接上线：preload 同步接口 + 设置页扫描 + Observer 跳日志区 + custom 摘掉并还原', () => {
   // 三个同步接口都可选带语言：不传就是中文（向后兼容），传 'en-US' 就出英文词
-  assert.ok(/netShellizeText: \(text, identity, locale\) => netTermsCore\.shellize\(text, identity, locale\)/.test(preloadJs), 'preload 缺 netShellizeText');
+  // 审计 P1-1 第二步之后 preload 开了沙箱，不能再 require 项目内模块：
+  // 判据改成"preload 经同步桥取，主进程用 netTerms.shellize"（源头仍只有一份）。
+  assert.ok(
+    /netShellizeText: \(text, identity, locale\) =>\s*coreCall\('netShellizeText'/.test(preloadJs) &&
+      /netShellizeText: \(text, identity, locale\) => netTerms\.shellize\(text, identity, locale\)/.test(
+        read('src/main.js'),
+      ),
+    'preload 缺 netShellizeText',
+  );
   assert.ok(/function sweepNetShellText/.test(settingsJs), '设置页缺动态文案扫描');
   assert.ok(/function watchNetShellText/.test(settingsJs), '设置页缺 Observer 安装');
   assert.ok(/watchNetShellText\(payload\.identity\)/.test(settingsJs), '铺身份时没接动态文案扫描');
