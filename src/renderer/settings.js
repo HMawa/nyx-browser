@@ -1348,6 +1348,8 @@ function wireNetIdentity() {
     // 诊断（清单 C1）：状态与错误记录随时会变，每次进入都重新拉
     if (section === 'diagnostics') {
       loadDiagnostics();
+      // 调试旋钮（审计 P1-3）：这次运行到底放行了哪几个 NYX_*
+      loadKnobs();
       // 外壳防护现值（清单 C3）：跟着诊断一起刷新——它是"现状"，不能缓存
       loadSecuritySwitches();
       // 进程详情（清单 A3）：也是"现状"，每次进来重新量
@@ -1536,6 +1538,95 @@ function wireNetIdentity() {
     if (statusEl) {
       statusEl.className = 'hint';
       statusEl.textContent = res.hint || '';
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 调试旋钮（审计 P1-3）                                                */
+  /* ------------------------------------------------------------------ */
+
+  /** 一次运行生效了哪几个 NYX_*：打包版应当是 0 个，验收运行会如实列出 */
+  async function loadKnobs() {
+    const badgeEl = byId('knobs-badge');
+    const listEl = byId('knobs-list');
+    const statusEl = byId('knobs-status');
+    const refresh = byId('btn-knobs-refresh');
+    if (refresh && refresh.dataset.wired !== 'true') {
+      refresh.dataset.wired = 'true';
+      refresh.addEventListener('click', () => loadKnobs());
+    }
+
+    let payload = null;
+    try {
+      payload = await window.nyx.diagnosticsKnobs();
+    } catch (err) {
+      if (badgeEl) {
+        badgeEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
+        badgeEl.className = 'badge bad';
+      }
+      if (statusEl) statusEl.textContent = tr('settings.dynamic.knobsReadFailed', '读不到旋钮状态：{reason}', { reason: err.message });
+      return;
+    }
+    if (!payload || payload.ok !== true) {
+      if (badgeEl) {
+        badgeEl.textContent = tr('settings.dynamic.readFailed', '读取失败');
+        badgeEl.className = 'badge bad';
+      }
+      return;
+    }
+
+    const entries = Array.isArray(payload.entries) ? payload.entries : [];
+    const blocked = payload.allowed === false;
+
+    if (badgeEl) {
+      badgeEl.textContent = blocked
+        ? tr('settings.dynamic.knobsBlocked', '已禁用')
+        : entries.length
+          ? tr('settings.dynamic.knobsActiveCount', '{count} 个生效', { count: entries.length })
+          : tr('settings.dynamic.knobsIdle', '无旋钮生效');
+      badgeEl.className = blocked ? 'badge ok' : entries.length ? 'badge warn' : 'badge ok';
+    }
+
+    if (listEl) {
+      listEl.textContent = '';
+      if (!entries.length) {
+        listEl.appendChild(hintLine(
+          blocked
+            ? tr('settings.dynamic.knobsBlockedLine', '打包版：一个 NYX_* 都没有被读。想临时调试，得显式加 NYX_VERIFY=1 重启。')
+            : tr('settings.dynamic.knobsIdleLine', '这次运行没有任何调试旋钮生效。'),
+        ));
+      }
+      for (const entry of entries) {
+        const row = document.createElement('div');
+        row.className = 'diag-item';
+        const name = document.createElement('span');
+        name.className = 'diag-time';
+        name.textContent = entry.name;
+        const text = document.createElement('span');
+        text.className = 'diag-msg';
+        text.textContent = `${entry.value} · ${entry.what || ''}`;
+        row.append(name, text);
+        listEl.appendChild(row);
+      }
+    }
+
+    if (statusEl) {
+      const mcpOnly = Array.isArray(payload.mcpOnly) ? payload.mcpOnly : [];
+      const parts = [];
+      if (blocked) {
+        parts.push(tr('settings.dynamic.knobsReasonBlocked', '原因：打包后默认不认这些变量（需要验收时用 NYX_VERIFY=1）。'));
+      } else if (payload.reason === 'verify-run') {
+        parts.push(tr('settings.dynamic.knobsReasonVerify', '原因：这次是 NYX_VERIFY=1 的验收运行。'));
+      } else {
+        parts.push(tr('settings.dynamic.knobsReasonDev', '原因：未打包运行（开发模式）。'));
+      }
+      if (mcpOnly.length) {
+        parts.push(tr('settings.dynamic.knobsMcpOnly', '另有 {count} 个只影响 MCP 客户端进程、不改浏览器行为：{names}', {
+          count: mcpOnly.length,
+          names: mcpOnly.map((item) => item.name).join('、'),
+        }));
+      }
+      statusEl.textContent = parts.join(' ');
     }
   }
 

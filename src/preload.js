@@ -447,6 +447,9 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 在资源管理器中打开诊断日志目录 */
   openDiagnosticsFolder: () => ipcRenderer.invoke('nyx:diagnostics:open-folder'),
 
+  /** 调试旋钮（NYX_*）这次运行到底生效了哪几个；打包版应为 0 个（审计 P1-3） */
+  diagnosticsKnobs: () => ipcRenderer.invoke('nyx:diagnostics:knobs'),
+
   /* ---------------- 主界面加载失败页（A4） ---------------- */
 
   /** 重试当前标签上一次失败的地址 */

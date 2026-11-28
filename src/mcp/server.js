@@ -18,9 +18,16 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+// 调试旋钮同样过闸门（审计 P1-3）。本进程由用户自己的 AI 客户端用 node 起，不是安装包托管的一部分：
+// 这里的 NYX_TOKEN / NYX_API_HOST / NYX_API_PORT / NYX_USER_DATA 只决定"客户端连到哪个本地接口"，
+// 改它最多把自己的客户端指错地方，改不了浏览器自身行为——所以按"非打包进程"语义构造闸门，
+// 并在注释里写明理由，免得后来人以为这里漏了打包判断。
+const envKnobs = require('../core/env-knobs');
+const knobs = envKnobs.createKnobs({ isPackaged: false, env: process.env });
+
 /** 推算 Electron 桌面端的 userData 目录（productName = Nyx） */
 function resolveUserDataDir() {
-  if (process.env.NYX_USER_DATA) return process.env.NYX_USER_DATA;
+  if (knobs.has('NYX_USER_DATA')) return knobs.read('NYX_USER_DATA');
   const home = os.homedir();
   switch (process.platform) {
     case 'win32':
@@ -43,9 +50,9 @@ function readIfExists(file) {
 
 function resolveRuntime() {
   const dir = resolveUserDataDir();
-  const token = process.env.NYX_TOKEN || readIfExists(path.join(dir, 'api-token.txt'));
-  const port = process.env.NYX_API_PORT || readIfExists(path.join(dir, 'api-port.txt')) || '17321';
-  const host = process.env.NYX_API_HOST || '127.0.0.1';
+  const token = knobs.read('NYX_TOKEN') || readIfExists(path.join(dir, 'api-token.txt'));
+  const port = knobs.read('NYX_API_PORT') || readIfExists(path.join(dir, 'api-port.txt')) || '17321';
+  const host = knobs.read('NYX_API_HOST') || '127.0.0.1';
   return { token, port, host, baseUrl: `http://${host}:${port}` };
 }
 

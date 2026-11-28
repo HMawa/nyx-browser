@@ -1154,6 +1154,22 @@
               </div>
             </section>
 
+            <!-- 调试旋钮（审计 P1-3）：打包版里 NYX_* 一律不认，这里的数字应当是 0 -->
+            <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.02s;">
+              <div class="info-head" role="button" tabindex="0" title="调试旋钮：点击铺开或收回">
+                <h3 data-i18n="settings.card.debugKnobs">调试旋钮</h3>
+                <span class="badge" id="knobs-badge">—</span>
+              </div>
+              <div class="info-body">
+                <p class="hint" id="knobs-hint" data-i18n="settings.body.debugKnobsHint">这些是给验收和排障用的环境变量（NYX_*）。打包成安装版之后一律不读，除非这次运行显式写了 NYX_VERIFY=1。下面列出这次运行真正生效的项——正常用户这里应当是 0 个。</p>
+                <div class="diag-list" id="knobs-list"></div>
+                <div class="sec-actions">
+                  <button type="button" class="btn" id="btn-knobs-refresh">刷新</button>
+                </div>
+                <p class="hint" id="knobs-status"></p>
+              </div>
+            </section>
+
             <section class="info-card card-wide fx-reveal" style="--fx-delay: 0.04s;">
               <div class="info-head" role="button" tabindex="0" title="运行状态：点击铺开或收回">
                 <h3 data-i18n="settings.card.runtimeState">运行状态</h3>

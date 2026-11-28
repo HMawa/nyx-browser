@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把七十个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把七十一个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -74,6 +74,7 @@
  * 68. scripts/verify-media-history.js（下载历史：字段整理、同路径去重、上限 50、隐私模式不写、两条 IPC 与界面接线，18 项；纯 Node）
  * 69. scripts/verify-dash.js（DASH 清单解析：SegmentTemplate/SegmentTimeline/SegmentList/SegmentBase、四层 BaseURL、直播与 DRM 拒绝、单文件索引与 indexRange、主进程接线守卫，33 项；纯 Node）
  * 70. scripts/verify-sidx.js（fMP4 分片索引：手工拼 sidx 盒的 v0/v1、first_offset、baseOffset 只加一次、分层索引拒绝、截断与零引用、>5000 段、toByteRanges 形状，18 项；纯 Node）
+ * 71. scripts/verify-env-knobs.js（调试旋钮门控：打包后 20 个 NYX_* 一个不认、NYX_VERIFY=1 才放行、敏感值脱敏、诊断页四件套与两个语言包接线，18 项；纯 Node）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -551,6 +552,12 @@ const STEPS = [
   {
     label: 'fMP4 分片索引',
     script: 'verify-sidx.js',
+    items: '18 项',
+    timeoutMs: 60000,
+  },
+  {
+    label: '调试旋钮门控',
+    script: 'verify-env-knobs.js',
     items: '18 项',
     timeoutMs: 60000,
   },

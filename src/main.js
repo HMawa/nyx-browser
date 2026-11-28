@@ -319,6 +319,15 @@ const {
 // 录屏 / 被远控检测（C4）：进程名单判读 + 进隐私模式前的闸门
 const { canEnterPrivate, describeScreenWatch, screenWatchPayload } = require('./core/screen-watch');
 
+// 调试旋钮的统一闸门（审计 P1-3）：打包后一律不认 NYX_*，除非这次运行显式 NYX_VERIFY=1。
+// 判定与读取都在 src/core/env-knobs.js 里，这里只把 app.isPackaged 与进程环境交给它——
+// 于是"打包后还能不能改行为"这件事本身可以直接断言，不用起 Electron。
+const envKnobs = require('./core/env-knobs');
+const knobs = envKnobs.createKnobs({ isPackaged: app.isPackaged, env: process.env });
+if (!knobs.allowed) {
+  console.log('[Nyx] 打包版运行：NYX_* 调试旋钮一律不生效（验收需显式 NYX_VERIFY=1）。');
+}
+
 /**
  * 验收 / 调试用的隔离用户数据目录（环境变量 NYX_USER_DATA）。
  *
@@ -326,9 +335,9 @@ const { canEnterPrivate, describeScreenWatch, screenWatchPayload } = require('./
  * 全程不读写真实用户的 %APPDATA%\Nyx。必须赶在单实例锁与任何 userData 读取之前设置，
  * 否则锁会落在真实目录上（隔离就形同虚设）。
  */
-if (process.env.NYX_USER_DATA) {
+if (knobs.read('NYX_USER_DATA')) {
   try {
-    const isolated = path.resolve(process.env.NYX_USER_DATA);
+    const isolated = path.resolve(knobs.read('NYX_USER_DATA'));
     fs.mkdirSync(isolated, { recursive: true });
     app.setPath('userData', isolated);
     console.log(`[Nyx] 使用隔离用户数据目录：${isolated}`);
@@ -368,9 +377,9 @@ const UI_HEIGHT = 124;
  */
 const THEME_BG = { ink: '#0c0a09', aurora: '#080b16', paper: '#f5f1e8', quiet: '#17181a' };
 /** 标签数上限，可用环境变量 NYX_MAX_TABS 覆盖 */
-const MAX_TABS = Math.max(1, Number(process.env.NYX_MAX_TABS || 12));
+const MAX_TABS = Math.max(1, Number(knobs.read('NYX_MAX_TABS') || 12));
 /** 恐慌清场快捷键 */
-const PANIC_SHORTCUT = process.env.NYX_PANIC_SHORTCUT || 'CommandOrControl+Shift+X';
+const PANIC_SHORTCUT = knobs.read('NYX_PANIC_SHORTCUT') || 'CommandOrControl+Shift+X';
 /**
  * 恐慌清场的备用键：首选被占用时依次尝试。
  * 与 agent 急停的备用键错开，免得两个安全键互抢。
@@ -383,7 +392,7 @@ const PANIC_FALLBACKS = ['CommandOrControl+Alt+Shift+Q', 'CommandOrControl+Shift
  * 用户需要一个「不看界面也能刹车」的入口。与恐慌清场（关窗口清存储）分开：
  * 急停只停 agent，不动用户的页面与数据。
  */
-const AGENT_STOP_SHORTCUT = process.env.NYX_AGENT_STOP_SHORTCUT || 'CommandOrControl+Alt+X';
+const AGENT_STOP_SHORTCUT = knobs.read('NYX_AGENT_STOP_SHORTCUT') || 'CommandOrControl+Alt+X';
 /**
  * 新标签初始地址（清单 B1）。
  *
@@ -392,7 +401,7 @@ const AGENT_STOP_SHORTCUT = process.env.NYX_AGENT_STOP_SHORTCUT || 'CommandOrCon
  * 不联网、不请求第三方，隐私模式下同样可用。
  */
 const START_PAGE_PATH = path.join(__dirname, 'renderer', 'start.html');
-const HOME_URL = process.env.NYX_HOME_URL || pathToFileURL(START_PAGE_PATH).href;
+const HOME_URL = knobs.read('NYX_HOME_URL') || pathToFileURL(START_PAGE_PATH).href;
 /** 启动方式选「空白页」时打开的那张安静空页（不用 about:blank，见 startupTargets 的注释） */
 const BLANK_PAGE_URL = pathToFileURL(path.join(__dirname, 'renderer', 'blank.html')).href;
 /** 托盘图标 */
@@ -400,7 +409,7 @@ const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
 /** 代理可达性探测超时（ms），可用环境变量 NYX_PROXY_PROBE_TIMEOUT 覆盖 */
 const PROXY_PROBE_TIMEOUT = Math.max(
   200,
-  Number(process.env.NYX_PROXY_PROBE_TIMEOUT || 2000),
+  Number(knobs.read('NYX_PROXY_PROBE_TIMEOUT') || 2000),
 );
 /** 上次使用模式的持久化文件名（只记录模式名，不涉及任何浏览数据） */
 const LAST_MODE_FILE = 'last-mode.txt';
@@ -411,7 +420,7 @@ const LAST_MODE_FILE = 'last-mode.txt';
  * 内核被拉起/停掉）。周期复核比给每个页面挂网络状态监听稳妥得多；
  * 默认 60s 足够覆盖人工开关代理的节奏，又不会带来持续的探测开销。
  */
-const LINK_RECHECK_MS = Math.max(5_000, Number(process.env.NYX_LINK_RECHECK_MS || 60_000));
+const LINK_RECHECK_MS = Math.max(5_000, Number(knobs.read('NYX_LINK_RECHECK_MS') || 60_000));
 /**
  * 视为"链路可能失效"的加载错误码（Chromium net error）及其处置判定，统一收在
  * `core/link-guard.js`：主进程只引用那一份，避免"两处各有一张表"漂移。
@@ -428,20 +437,20 @@ const VAULT_STATE_DIR = 'vault';
  * 出口自查是真实外联请求，而"切换模式"是高频操作——每次都自查既慢又多余。
  * 缓存未过期时直接复用；过期或为空才重新自查一次。
  */
-const EGRESS_CACHE_TTL_MS = Math.max(10_000, Number(process.env.NYX_EGRESS_CACHE_TTL || 300_000));
+const EGRESS_CACHE_TTL_MS = Math.max(10_000, Number(knobs.read('NYX_EGRESS_CACHE_TTL') || 300_000));
 /**
  * 单次出口自查的最长等待（ms）。
  *
  * 超时按"出口未知"处理：profile 仍会做其余加固，只是不对齐时区——
  * 宁可明说"没对齐"，也不能把时区猜错（错时区比不对齐更容易被识别）。
  */
-const EGRESS_MAX_WAIT_MS = Math.max(1_000, Number(process.env.NYX_EGRESS_WAIT || 6_000));
+const EGRESS_MAX_WAIT_MS = Math.max(1_000, Number(knobs.read('NYX_EGRESS_WAIT') || 6_000));
 /**
  * 隐私自检的总闸。
  * 观测脚本要等音频渲染与 WebRTC 候选，正常情况下 1 秒内就回来了；
  * 但只要有一项卡住，设置页的 init() 就会被静默拖住——所以必须有硬上限。
  */
-const PRIVACY_CHECK_TIMEOUT_MS = Math.max(1_000, Number(process.env.NYX_PRIVACY_CHECK_WAIT || 3_000));
+const PRIVACY_CHECK_TIMEOUT_MS = Math.max(1_000, Number(knobs.read('NYX_PRIVACY_CHECK_WAIT') || 3_000));
 /**
  * 随包预置的内核根目录；其下 mihomo/ 内放 mihomo.exe 与 geo 数据。
  * 开发期取项目 vendor/，打包后由 extraResources 落到 resources/vendor，
@@ -789,7 +798,7 @@ function isSafeIntegrityPath(relativePath) {
  * @returns {string}
  */
 function resolveIntegrityBase() {
-  const override = String(process.env.NYX_INTEGRITY_ROOT || '').trim();
+  const override = String(knobs.read('NYX_INTEGRITY_ROOT') || '').trim();
   if (override) return path.resolve(override);
   if (app.isPackaged) return process.resourcesPath;
   return app.getAppPath();
@@ -2757,7 +2766,7 @@ const MEDIA_DOWNLOAD_WAIT_MS = 60000;
  * 只在跑探针时置真，界面启动永远不设——与 NYX_TAB_SLEEP_MS / NYX_FULLSHOT_PATH 同一性质。
  * 即便置真也只放行 127.0.0.1 / localhost，内网与云元数据照旧拒绝。
  */
-const MEDIA_ALLOW_LOOPBACK = process.env.NYX_MEDIA_ALLOW_LOOPBACK === '1';
+const MEDIA_ALLOW_LOOPBACK = knobs.read('NYX_MEDIA_ALLOW_LOOPBACK') === '1';
 
 /**
  * 正在跑/刚跑完的任务表。键是任务 id，值是任务的账本。
@@ -3280,7 +3289,7 @@ async function startMediaDownload(payload) {
   const fileName = /\.[a-z0-9]{2,5}$/i.test(rawName) ? rawName : `${rawName}${fallbackExt}`;
   // 验证旋钮：自动验收没法点模态保存框，允许用环境变量指定落点目录。
   // 与 NYX_FULLSHOT_PATH 同一性质——只在跑探针时设，界面永远走保存框。
-  const forcedDir = String(process.env.NYX_MEDIA_SAVE_DIR || '');
+  const forcedDir = String(knobs.read('NYX_MEDIA_SAVE_DIR') || '');
   const picked = forcedDir
     ? mediaDownload.buildTarget(forcedDir, fileName)
     : dialog.showSaveDialogSync(dialogParent(), {
@@ -3578,7 +3587,7 @@ async function saveMediaSubtitle(payload) {
   const name = String((payload && payload.name) || '字幕').replace(/[\\/:*?"<>|]/g, ' ').trim() || '字幕';
   const fileName = /\.vtt$/i.test(name) ? name : `${name}.vtt`;
   // 验证旋钮：自动验收点不到保存框，与 NYX_MEDIA_SAVE_DIR（视频落点）同一性质
-  const forcedDir = String(process.env.NYX_MEDIA_SAVE_DIR || '');
+  const forcedDir = String(knobs.read('NYX_MEDIA_SAVE_DIR') || '');
   const picked = forcedDir
     ? mediaDownload.buildTarget(forcedDir, fileName)
     : dialog.showSaveDialogSync(dialogParent(), {
@@ -4805,7 +4814,7 @@ function createMainWindow() {
 
   // 设置页里选的休眠时长（清单 G 的后续）：启动时套用，没设过就是默认 30 分钟。
   // 环境变量优先级更高——它是自动化验证的旋钮，不能让用户设置在验证时把它盖掉。
-  if (process.env.NYX_TAB_SLEEP_MS === undefined && runtime.uiStore) {
+  if (!knobs.has('NYX_TAB_SLEEP_MS') && runtime.uiStore) {
     const savedMinutes = normalizeSleepMinutes(runtime.uiStore.get().tabSleepMinutes);
     const savedMs = runtime.tabManager.setSleepAfterMs(sleepMinutesToMs(savedMinutes));
     console.log(`[Nyx] 标签休眠：${describeSleepMinutes(savedMinutes)}（${savedMs} ms）`);
@@ -5667,7 +5676,7 @@ function writeOnboardMarker(patch) {
 }
 
 function shouldShowOnboarding() {
-  const forced = process.env.NYX_ONBOARD === '1';
+  const forced = knobs.read('NYX_ONBOARD') === '1';
   const plan = planOnboarding({ marker: readOnboardMarker(), force: forced });
   if (plan.show) console.log(`[Nyx] 首次安装引导：${plan.reason}`);
   else if (forced) console.warn(`[Nyx] 首次安装引导没弹出来：${plan.reason}`);
@@ -6010,6 +6019,9 @@ function registerIpc() {
   /* ---------------------------------------------------------------- */
 
   ipcMain.handle('nyx:diagnostics:status', () => diagnostics.status());
+
+  // 调试旋钮的生效情况（审计 P1-3）：打包后应为 0 个，验收运行会显示具体哪几个。
+  ipcMain.handle('nyx:diagnostics:knobs', () => ({ ok: true, ...knobs.describe() }));
 
   ipcMain.handle('nyx:diagnostics:list', (_event, limit) => diagnostics.list(limit));
 
@@ -6643,7 +6655,7 @@ function registerPrivacyIpc() {
     try {
       event.returnValue = {
         ok: true,
-        verify: process.env.NYX_VERIFY === '1',
+        verify: knobs.read('NYX_VERIFY') === '1',
         ...sessions.getPreloadConfig(mode),
       };
     } catch (err) {
@@ -13612,7 +13624,7 @@ function registerDigestIpc() {
    * 环境变量 NYX_TAB_SLEEP_MS 仍然优先，它是自动化验证的旋钮，界面上要如实说明。
    */
   function tabSleepPayload() {
-    const envOverride = process.env.NYX_TAB_SLEEP_MS !== undefined;
+    const envOverride = knobs.has('NYX_TAB_SLEEP_MS');
     const minutes = normalizeSleepMinutes(runtime.uiStore ? runtime.uiStore.get().tabSleepMinutes : DEFAULT_SLEEP_MINUTES);
     const effectiveMs = runtime.tabManager ? runtime.tabManager.sleepAfterMs : sleepMinutesToMs(minutes);
     return {
@@ -13654,7 +13666,7 @@ function registerDigestIpc() {
     diagnostics.info('TAB_SLEEP_CHANGED', `标签休眠：${describeSleepMinutes(minutes)}`, {
       minutes,
       effectiveMs,
-      envOverride: process.env.NYX_TAB_SLEEP_MS !== undefined,
+      envOverride: knobs.has('NYX_TAB_SLEEP_MS'),
     });
     return { ...tabSleepPayload(), ok: true, minutes, effectiveMs, ui: result && result.ui ? result.ui : null };
   });
@@ -13823,7 +13835,7 @@ function registerDigestIpc() {
     const win = dialogParent();
     // 验证旋钮：自动验收没法点模态保存框，允许用环境变量指定落点。
     // 与 NYX_TAB_SLEEP_MS 同一性质——只在跑探针时设，界面永远走保存框。
-    const forcedPath = String(process.env.NYX_FULLSHOT_PATH || '');
+    const forcedPath = String(knobs.read('NYX_FULLSHOT_PATH') || '');
     const picked = forcedPath || dialog.showSaveDialogSync(win, {
       title: '保存整页长图',
       defaultPath: path.join(app.getPath('pictures'), fullshot.fullshotFilename(new Date())),
@@ -14189,7 +14201,7 @@ async function startLocalApi() {
     mode: modeControl,
     privacy: privacyControl,
     host: '127.0.0.1',
-    preferredPort: Number(process.env.NYX_API_PORT || 17321),
+    preferredPort: Number(knobs.read('NYX_API_PORT') || 17321),
     onPort: (port) => {
       runtime.apiPort = port;
       try {
