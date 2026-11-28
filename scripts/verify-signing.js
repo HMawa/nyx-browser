@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 /**
  * 代码签名回归（项数同步到 scripts/verify-all.js）。
@@ -349,11 +349,14 @@ check(
 );
 
 check(
-  '打包脚本也从凭据管理器取密码（不是只改生成端）',
+  '打包脚本也从凭据管理器取密码（不是只改生成端），且无口令时必须显式说出来（审计 P2-1）',
   buildScript.includes('readCredential()') &&
     buildScript.includes('decideSigningSecret') &&
-    buildScript.includes('decided.sourceLabel'),
-  'build-signed 走同一套来源判定',
+    buildScript.includes('decided.sourceLabel') &&
+    // 没有口令也能签出包，但那等于"复制走 pfx 就能伪造同一签名"——必须让人看见，不许静默
+    buildScript.includes('本次用无口令私钥签名') &&
+    buildScript.includes('if (!password) {'),
+  'build-signed 走同一套来源判定，且无口令签名要有告警',
 );
 
 check(

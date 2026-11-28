@@ -129,6 +129,14 @@ function main() {
 
   const password = readPassword();
   assertCertUsable();
+  // 审计 P2-1：私钥只在本机（build/signing/nyx-self-signed.pfx），口令在 Windows 凭据管理器
+  // 「Nyx/SelfSignedCodeSigning」。没读到口令时要显式说一句——无口令私钥也能签出包，
+  // 但那意味着"拿到这台机器上的 pfx 就能冒充我们的签名"，属于必须让人看见的事实。
+  if (!password) {
+    say('注意：本次用无口令私钥签名（没读到 code signing 口令）。');
+    say('  自签名的信任范围本来就有限，但私钥无口令意味着复制走 pfx 即可伪造同一签名。');
+    say('  想恢复口令：node scripts/signing-secret.js --set，然后重新打包。');
+  }
   const hasOutputArg = extra.some((arg) => arg.startsWith('--config.directories.output'));
   const args = [CLI_PATH, '--win', 'nsis'].concat(
     hasOutputArg ? [] : ['--config.directories.output=dist-sign'],
