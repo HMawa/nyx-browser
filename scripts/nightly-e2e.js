@@ -166,12 +166,26 @@ function runStep(step, options) {
   const started = Date.now();
   const result = spawnSync(process.execPath, [scriptPath].concat(extra), {
     cwd: ROOT,
-    stdio: 'inherit',
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
   });
+  const stdout = result.stdout || '';
+  const stderr = result.stderr || '';
+  // 子进程输出必须既打给人看、又留下来给记录表抠数字。
+  // 以前用 stdio: 'inherit'，输出只进了终端，parseCrossSummary 只拿得到本脚本自己那几行，
+  // 于是记录表里的「断言 / 通过 / 失败 / 跳过」永远是「没读到」——记录也就没法复核（2026-12-01 复核点名）。
+  if (stdout) process.stdout.write(stdout);
+  if (stderr) process.stderr.write(stderr);
   const elapsedMs = Date.now() - started;
   const ok = result.status === 0;
   say(`${ok ? '完成' : '失败'}：${step.name}｜exit=${result.status === null ? 'null' : result.status}｜${(elapsedMs / 1000).toFixed(1)}s`);
-  return { ok, code: result.status === null ? -1 : result.status, error: ok ? '' : `exit=${result.status}`, elapsedMs };
+  return {
+    ok,
+    code: result.status === null ? -1 : result.status,
+    error: ok ? '' : `exit=${result.status}`,
+    elapsedMs,
+    text: `${stdout}\n${stderr}`,
+  };
 }
 
 function stamp(now) {
@@ -185,7 +199,9 @@ function stamp(now) {
  */
 function parseCrossSummary(logText) {
   const text = String(logText || '');
-  const counts = /通过\s*(\d+)\s*[，,]\s*失败\s*(\d+)\s*[，,]\s*跳过\s*(\d+)/.exec(text);
+  // 真实汇总行是「共 57 项断言：通过 56 项，失败 0 项，跳过 1 项」——
+  // 数字后面那个「项」是可选的（老版本汇总行没有它），漏掉它就会整行抠不到、记录里全是「没读到」。
+  const counts = /通过\s*(\d+)\s*项?[，,]\s*失败\s*(\d+)\s*项?[，,]\s*跳过\s*(\d+)\s*项?/.exec(text);
   const total = /共\s*(\d+)\s*项断言/.exec(text);
   const baseline = /升级基线[：:]\s*([0-9.]+)/.exec(text) || /基线[：:]\s*([0-9.]+)/.exec(text);
   return {
@@ -358,8 +374,12 @@ function main() {
     chunks.push(args.map((item) => String(item)).join(' '));
   };
   let failedStep = null;
+  let crossText = '';
   for (const step of steps) {
     const result = runStep(step, options);
+    // 子进程的输出也进步骤日志：记录表里那列「日志：temp\...」要真能查到原始断言表。
+    if (result.text) chunks.push(`--- ${step.name} 输出 ---\n${result.text.trimEnd()}`);
+    if (/--cross/.test(step.command)) crossText += `\n${result.text || ''}`;
     if (!result.ok) {
       failedStep = { step, result };
       break;
@@ -368,7 +388,7 @@ function main() {
   console.log = originalLog;
   const logText = chunks.join('\n');
   fs.writeFileSync(logFile, logText, 'utf8');
-  const summary = parseCrossSummary(logText);
+  const summary = parseCrossSummary(crossText || logText);
   const now = new Date();
   appendRecord({
     time: stamp(now),

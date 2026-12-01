@@ -226,7 +226,11 @@ const currentInstaller = path.join(DIST, `Nyx-Setup-${PKG.version}.exe`);
 const elevated = isElevated();
 const canRun = fs.existsSync(currentInstaller) && legacy.length > 0 && elevated;
 
+// 默认策略下第 13 项是「本次没真跑」，那是**按策略跳过**、不是通过：
+// 汇总行必须把它单独说出来，否则「14 项」与「13/13」两个数字会互相打脸（2026-12-01 复核点名）。
+let policySkips = 0;
 if (!wantRun) {
+  policySkips += 1;
   console.log(
     `[Nyx] — 13. 本次没有真跑安装器 e2e（默认策略：日常门禁用"最近一次结论 + 不超过 ${MAX_AGE_DAYS} 天"把关）`,
   );
@@ -268,6 +272,6 @@ if (failed > 0) {
   for (const row of results) if (!row.ok) console.log(`  ✘ ${row.name}　｜${row.detail}`);
   process.exitCode = 1;
 } else {
-  console.log(`[Nyx] 安装器 e2e 门禁回归通过：${passed}/${results.length} 项全绿`);
+  console.log(`[Nyx] 安装器 e2e 门禁回归通过：${passed}/${results.length} 项全绿${policySkips ? `（另有 ${policySkips} 项按策略跳过，未计入）` : ''}`);
   process.exitCode = 0;
 }

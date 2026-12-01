@@ -382,6 +382,12 @@ function parseArgs() {
       console.log('       要把跨版本升级也测掉：把旧安装包放进 dist\\legacy\\ 再重跑，或显式给 --from=<旧版安装包>。');
     }
   }
+  if (crossMode && olderInstallerPath) {
+    // 给夜间门禁的记录表留一行：`nightly-e2e.js` 从这行抠「升级基线」，
+    // 没有它记录里这一列永远是「没读到」。
+    const baselineVersion = versionFromName(olderInstallerPath) || '';
+    console.log(`升级基线：${baselineVersion || '未知'}（${path.basename(olderInstallerPath)}）`);
+  }
   if (value) {
     installerPath = path.resolve(value.replace(/^"|"$/g, ''));
     return;
