@@ -19,7 +19,7 @@
 
 ## 2. 三件事
 
-### 2.1 P1：解密 / 码率选择 / 按区间取（`e068f25`）
+### 2.1 P1：解密 / 码率选择 / 按区间取（`003e7b6`）
 
 | 能力 | 落点 | 说法 |
 | --- | --- | --- |
@@ -28,7 +28,7 @@
 | 按区间取 | `media-fetch.js` 的 `normalizeByteRange` / `resolveByteRange` | 清单顺序里把隐式起点算死（留给并发乱序现算会错） |
 | 失败说法 | `describeFetchFailure` / `describeKeyFailure` | 403 说防盗链、404 说清单过期、解密失败说「密钥或 IV 对不上，清单可能旧了」 |
 
-### 2.2 P2：单文件索引 + 副字幕 + 防盗链（`26c9978`）
+### 2.2 P2：单文件索引 + 副字幕 + 防盗链（`0410f02`）
 
 | 能力 | 落点 | 说法 |
 | --- | --- | --- |
@@ -37,7 +37,7 @@
 | 副字幕 | `hls.listSubtitles` + `nyx:media:subtitle` | 拼成一个 `.vtt`；每段自带的 `WEBVTT` 头去掉，只留一个 |
 | 防盗链 | `fetchSegment` 带页面 Referer | 只认 Referer 的站点照常能下；403 给中文原因 |
 
-### 2.3 英文覆盖收尾（`e90d036`）
+### 2.3 英文覆盖收尾（`2a27f03`）
 
 `src/renderer/settings.js` 剩下的 479 处含中文字面量全部走 `tr()`（960 条调用、全部带中文兜底、0 处嵌套）；
 `src/locales/zh-CN.json` 与 `en-US.json` 各 **1103** 条（+372），键集合一致、英文 0 个 CJK。

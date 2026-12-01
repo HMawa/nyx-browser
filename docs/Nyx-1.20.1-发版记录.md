@@ -21,14 +21,14 @@
 
 | 步 | 提交 | 落点 | 一句话 |
 | --- | --- | --- | --- |
-| 一 | `76eb052` | `src/core/hls.js` | 主清单 / 媒体清单解析、DRM 与直播拒绝、IV 按序号、≤5000 段 |
-| 二 | `6fe0cf4` | `src/core/media-tasks.js` | 并发 4、失败按 400/1200/3000 重试、403/404/410 一次不重试、取消只停派发 |
-| 三 | `e720d5b` | `src/core/media-download.js` | 每段写 `.parts/0000N.bin` → 按序号 `Buffer.concat` → `.part` → `rename`；失败与取消同一条清理 |
-| 四 | `9d1fd06` | `src/core/media-fetch.js` + `src/main.js` | 请求带页面 Referer 与 Cookie（不手拼 Cookie 头）、复用 `net-safety` 安检、八种中文失败说法、隐私模式取数之前就拒 |
-| 五 | `6cdb659` | `src/renderer/toolbox-ui.js` | 工具箱「媒体」页签：列表、另存、解析、开始、取消、定位 |
-| 六 | `00eb4f8` | `scripts/verify-media-e2e.js` | 真机 e2e：六段拼出来的文件与源逐字节一致 |
-| 七 | `37c0fcc` | `src/core/media-history.js` | 最近 50 条下载记录，能定位、能清空，隐私模式一条都不写 |
-| 八 | `1083442` | `src/core/dash.js` | `.mpd` 解析与下载，**初始化段排在第 0 位**（缺 moov 拼出来放不出来） |
+| 一 | `f11f66e` | `src/core/hls.js` | 主清单 / 媒体清单解析、DRM 与直播拒绝、IV 按序号、≤5000 段 |
+| 二 | `cc5b224` | `src/core/media-tasks.js` | 并发 4、失败按 400/1200/3000 重试、403/404/410 一次不重试、取消只停派发 |
+| 三 | `22ccdce` | `src/core/media-download.js` | 每段写 `.parts/0000N.bin` → 按序号 `Buffer.concat` → `.part` → `rename`；失败与取消同一条清理 |
+| 四 | `21c8595` | `src/core/media-fetch.js` + `src/main.js` | 请求带页面 Referer 与 Cookie（不手拼 Cookie 头）、复用 `net-safety` 安检、八种中文失败说法、隐私模式取数之前就拒 |
+| 五 | `8edb9f1` | `src/renderer/toolbox-ui.js` | 工具箱「媒体」页签：列表、另存、解析、开始、取消、定位 |
+| 六 | `68979d3` | `scripts/verify-media-e2e.js` | 真机 e2e：六段拼出来的文件与源逐字节一致 |
+| 七 | `d5d8c9e` | `src/core/media-history.js` | 最近 50 条下载记录，能定位、能清空，隐私模式一条都不写 |
+| 八 | `8a73a9b` | `src/core/dash.js` | `.mpd` 解析与下载，**初始化段排在第 0 位**（缺 moov 拼出来放不出来） |
 
 ## 3. 提交范围
 
@@ -36,9 +36,9 @@
 
 | 线 | 代表提交 | 内容 |
 | --- | --- | --- |
-| 界面与英文 | `eb22b70`、`6b23b8a`、`b9823e1`、`ba74781`、`f59bb3b`、`a7bf55e`、`4e6e9a6`、`8837e63`、`86919b2` | 更多菜单浮层；起始页 / 空白页 / 下载中心 / 地址建议 / 书签三件套 / 首装引导 / 工具箱 / 隐私分区；P2 切语言打回结果与 P3 徽标 `aria-label` |
-| 隐私 | `5c94524` | 脚本执行三档 + 站点例外（关 JS ≠ 反指纹的免责写进界面） |
-| 媒体下载 | `76eb052` … `1083442` | 上面那张表的八步 |
+| 界面与英文 | `f91749c`、`0796e50`、`feeeae5`、`f52c437`、`a5a53b0`、`2adda3c`、`d52c435`、`443d975`、`8c5d7ed` | 更多菜单浮层；起始页 / 空白页 / 下载中心 / 地址建议 / 书签三件套 / 首装引导 / 工具箱 / 隐私分区；P2 切语言打回结果与 P3 徽标 `aria-label` |
+| 隐私 | `53144cf` | 脚本执行三档 + 站点例外（关 JS ≠ 反指纹的免责写进界面） |
+| 媒体下载 | `f11f66e` … `8a73a9b` | 上面那张表的八步 |
 
 ## 4. 验收
 

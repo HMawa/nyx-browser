@@ -16,7 +16,7 @@
 | 更新源 | `%APPDATA%\Nyx\updates\latest.json` → 1.18.0；`file` 存在、size/sha256 一致、`signature`+`keyId dc2cec223e6ea7c7` 齐全 |
 | 留档 | `updates-archive`：1.18.0 / 1.17.10 / 1.17.9 |
 | 回归 | **49 步 / 实测 1104 项 / 681 秒**：48 通过 / 1 失败（锁屏剪贴板） |
-| 提交 | `c06f2c1`（自检）→ `569595c`（应用页装配 + 存证）→ `e09e56f`（文档） |
+| 提交 | `54308eb`（自检）→ `14e9de1`（应用页装配 + 存证）→ `86c01f3`（文档） |
 | tag / push | **未做**（R6 需授权）；远端仓库仍停在 1.17.9 |
 | 工作区 | 干净，仅两个未跟踪文件属「另一条线」：`src/core/net-terms.js`、`scripts/verify-net-terms.js` |
 
@@ -55,11 +55,11 @@
 ## 3. 仓库与提交
 
 ```
-e09e56f docs: 1.18.0 收口发版——发版记录、CHANGELOG、README 与门禁基线（1104 项 / 49 脚本）
-569595c fix(privacy): 应用页（起始页 / 设置页）也走指纹装配，否则隐私模式第一屏就是真 UA
-c06f2c1 feat(privacy): 本地隐私自检——判定引擎、设置页卡片、首次进隐私模式的横幅
-36a2c3c docs: 补下一步规划（发版收口 / 质量地基 / 产品方向）
-16b25b0 fix(release): 安装后不再删掉 latest.json 指向的安装包
+86c01f3 docs: 1.18.0 收口发版——发版记录、CHANGELOG、README 与门禁基线（1104 项 / 49 脚本）
+14e9de1 fix(privacy): 应用页（起始页 / 设置页）也走指纹装配，否则隐私模式第一屏就是真 UA
+54308eb feat(privacy): 本地隐私自检——判定引擎、设置页卡片、首次进隐私模式的横幅
+28e89c4 docs: 补下一步规划（发版收口 / 质量地基 / 产品方向）
+dd743fa fix(release): 安装后不再删掉 latest.json 指向的安装包
 ```
 
 ### 3.1 1.17.10 → 1.18.0 都包含什么（十个试装包的收口）
@@ -69,7 +69,7 @@ c06f2c1 feat(privacy): 本地隐私自检——判定引擎、设置页卡片、
 | 安全审计收尾 | 外壳导航守卫、更新清单 Ed25519 签名 + 安装前验签、隐私指纹进主世界、密码框抹值、执行脚本要确认、IPC 发送方校验、Electron fuses、`/health` 鉴权 | `shell-guard.js`、`update-signature.js`、`privacy-surface.js`、`ipc-guard.js`、`build/after-pack.js` |
 | 隐私模式改造 | Worker 指纹、Canvas 确定性、UA/平台/语言自洽、切换快路径（缓存 + 每步耗时）、标签停靠（12 个上限 + 真冻结）、切换动画（1 秒，可关）、显卡/字体统一上报 | `privacy-surface.js`、`switch-cache.js`、`tabs.js`、`transition.*` |
 | 质量与门禁 | 硬件探测 2.5 秒超时、引导标记容忍 BOM、加密可用性异步探测、设置页标签层修好（61/61 配平）、字号四档、导航预算可按站点、急停快捷键自动降级 | `hardware.js`、`main.js`、`settings.*`、`font-scale.js`、`navigate-budget.js`、`agent-shortcut.js` |
-| 安装/更新链 | 安装后保留清单指向的安装包（`16b25b0`）、安装器 e2e 进发版门禁、`--restore` 留档回写 | `build/installer.nsh`、`make-release.js` |
+| 安装/更新链 | 安装后保留清单指向的安装包（`dd743fa`）、安装器 e2e 进发版门禁、`--restore` 留档回写 | `build/installer.nsh`、`make-release.js` |
 
 ---
 
@@ -278,7 +278,7 @@ node scripts\verify-integrity.js
 
 ### F4（设计）交接单要求的字节复核 `nyx-keep-package` 对 NSIS 无效
 - 那串标记只存在于 `build/installer.nsh` 的编译脚本（`Rename … .nyx-keep-package.exe`），LZMA 压过之后 exe 字节流里查不到（实测 `Buffer.includes` = false）。
-- 已改用**功能验证**：装完后 `%APPDATA%\Nyx\updates\Nyx-Setup-1.18.0.exe` 仍在（实测 True），这才是 `16b25b0` 修的东西。
+- 已改用**功能验证**：装完后 `%APPDATA%\Nyx\updates\Nyx-Setup-1.18.0.exe` 仍在（实测 True），这才是 `dd743fa` 修的东西。
 
 ### F5（流程）尚未 tag / push
 - `git tag v1.18.0` 与 push 都没做（交接单要求需你点头）。远端仓库仍停在 1.17.9，push 跨度 = 1.17.9 → 1.18.0。
@@ -304,9 +304,9 @@ node scripts\verify-integrity.js
 
 | 提交 | 内容 | 规模 |
 | --- | --- | --- |
-| `c06f2c1` | 隐私自检：引擎 + 卡片 + 横幅 | 13 文件 +1673/-30 |
-| `569595c` | 应用页装配 + 存证脚本 + `privacy:audit` | 4 文件 +384/-3 |
-| `e09e56f` | 发版记录 / CHANGELOG / README / AGENTS / 台账 / 存证 | 7 文件 +236/-4 |
+| `54308eb` | 隐私自检：引擎 + 卡片 + 横幅 | 13 文件 +1673/-30 |
+| `14e9de1` | 应用页装配 + 存证脚本 + `privacy:audit` | 4 文件 +384/-3 |
+| `86c01f3` | 发版记录 / CHANGELOG / README / AGENTS / 台账 / 存证 | 7 文件 +236/-4 |
 
 ### B. 关键命令速查
 

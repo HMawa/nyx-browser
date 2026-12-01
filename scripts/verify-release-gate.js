@@ -251,10 +251,10 @@ check(
   'scripts/measure-asar-delta.js 要在，且把 2026-11-14 的实测结论写进文件头'
 );
 check(
-  '差分这条路为什么没走，文档里写清了边界',
-  /asar/.test(read(path.join(ROOT, 'docs', '实测修复台账.md')))
-    && /内容定义分块|CDC/.test(read(path.join(ROOT, 'docs', '实测修复台账.md'))),
-  'docs/实测修复台账.md 要写明「安装包形态 0 命中、asar 上要有效必须换 CDC、以及为什么不现在做」'
+  '差分这条路为什么没走，结论写清了边界',
+  /asar/.test(read(path.join(ROOT, 'scripts', 'measure-asar-delta.js')))
+    && /内容定义分块|CDC/.test(read(path.join(ROOT, 'scripts', 'measure-asar-delta.js'))),
+  'scripts/measure-asar-delta.js 的文件头要写明「安装包形态 0 命中、asar 上要有效必须换 CDC、以及为什么不现在做」'
 );
 
 /* ---- 差分命中率实测（设置页那个按钮背后的纯逻辑与接线）---- */
@@ -489,23 +489,24 @@ check(
     const orderOk = planBlock.indexOf('sync-legacy.js') >= 0 && planBlock.indexOf('sync-legacy.js') < planBlock.indexOf('test-installer-e2e.js --cross');
     return orderOk
       && /安装器e2e夜间记录\.md/.test(code)
+      && /'temp', '安装器e2e夜间记录\.md'/.test(code)
       && /function appendRecord\(/.test(code)
       && /parseCrossSummary\(/.test(code)
       && /process\.exitCode = main\(\)/.test(code)
       && /return 1;/.test(code);
   })(),
-  'plan() 里 sync-legacy → --cross 的顺序、记录表、非零退出都在'
+  'plan() 里 sync-legacy → --cross 的顺序、记录表落在 temp、非零退出都在'
 );
 
 check(
-  '夜间 e2e 的产物不进 Git：temp 里的日志被忽略，记录表本身要能提交',
+  '夜间 e2e 的产物不进 Git：记录表与日志都落在 temp（temp 已被忽略）',
   (() => {
     const ignore = read(path.join(ROOT, '.gitignore'));
     const tempIgnored = /^temp\/?$/m.test(ignore) || /^temp\/\*$/m.test(ignore) || /temp\//.test(ignore);
-    const docsKept = !/^docs\/?$/m.test(ignore) && !/安装器e2e夜间记录/.test(ignore);
-    return tempIgnored && docsKept;
+    const recordInTemp = /'temp', '安装器e2e夜间记录\.md'/.test(read(path.join(ROOT, 'scripts', 'nightly-e2e.js')));
+    return tempIgnored && recordInTemp;
   })(),
-  'temp 忽略、docs 记录表不被忽略'
+  'temp 忽略，且记录表确实写在 temp 下'
 );
 
 check(

@@ -8,7 +8,7 @@
 
 | 编号 | 审计原话 | 本版处置 |
 | --- | --- | --- |
-| F1 | 干净克隆跑全量必红：`verify-all.js` 第 48 步引用未提交的 `verify-net-terms.js` | 由 `b22cb1a` 解除（摘掉 net-terms 与那一步），本版不再引用 |
+| F1 | 干净克隆跑全量必红：`verify-all.js` 第 48 步引用未提交的 `verify-net-terms.js` | 由 `047956f` 解除（摘掉 net-terms 与那一步），本版不再引用 |
 | AUD-03（P0 判据） | 规格要求 `Buffer.includes('nyx-keep-package') === true`，实测 false | **换成功能判据**并接进发版门禁（见 §3①） |
 | P1-1…P1-5 | 自检判定写错（A2 恒 pass、A3 正常模式误判、A4 只拦中文+美国、A6 分支写反）、报告公开真实指纹 | 逐项修 + 报告默认脱敏（见 §3②） |
 

@@ -3,7 +3,7 @@
  *
  * 与 `scripts/privacy-audit.js` 的分工：
  *   · `privacy-audit.js` 出的是「这一版的自检存证」（给人读的 md，随仓库公开）；
- *   · 本脚本出的是「机器比对的基准」（docs/privacy-baseline/<日期>.json），
+ *   · 本脚本出的是「机器比对的基准」（temp/privacy-baseline/<日期>.json，临时目录不入库），
  *     只存 id / level / title / reason，观察值与真实值一律不出本机。
  *
  * 用法：
@@ -11,7 +11,7 @@
  *   node scripts/privacy-baseline.js --dry-run  # 只打印，不写文件
  *   node scripts/privacy-baseline.js --raw      # 额外把原始值写到 temp/privacy-baseline/（不入库，勿分享）
  *   node scripts/privacy-baseline.js --check    # 只校验已有基准是否干净（发版门禁用）
- *   node scripts/privacy-baseline.js --keep 6   # 仓库里只留最新 6 份
+ *   node scripts/privacy-baseline.js --keep 6   # temp 里只留最新 6 份
  */
 
 'use strict';
@@ -21,7 +21,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'docs', 'privacy-baseline');
+const OUT_DIR = path.join(ROOT, 'temp', 'privacy-baseline');
 /** 原始值只落这里：temp 不入库。 */
 const RAW_DIR = path.join(ROOT, 'temp', 'privacy-baseline');
 
@@ -89,7 +89,7 @@ function inspectCleanliness(text) {
 function checkMode() {
   const names = listBaselines();
   if (names.length === 0) {
-    console.error(`✘ docs/privacy-baseline/ 里还没有任何基准（先跑 node scripts/privacy-baseline.js）`);
+    console.error(`✘ temp/privacy-baseline/ 里还没有任何基准（先跑 node scripts/privacy-baseline.js）`);
     process.exitCode = 1;
     return;
   }
@@ -98,12 +98,12 @@ function checkMode() {
   const text = fs.readFileSync(file, 'utf8');
   const { problems, parsed } = inspectCleanliness(text);
   if (problems.length) {
-    console.error(`✘ 最新基准不干净：docs/privacy-baseline/${name}`);
+    console.error(`✘ 最新基准不干净：temp/privacy-baseline/${name}`);
     for (const problem of problems) console.error(`  · ${problem}`);
     process.exitCode = 1;
     return;
   }
-  console.log(`✔ 最新基准干净：docs/privacy-baseline/${name}（${parsed.baseline.rows.length} 项，${text.length} 字节）`);
+  console.log(`✔ 最新基准干净：temp/privacy-baseline/${name}（${parsed.baseline.rows.length} 项，${text.length} 字节）`);
   console.log(`  ${privacyBaseline.describeBaseline(parsed.baseline)}`);
 }
 
@@ -157,9 +157,9 @@ async function main() {
   for (const dropName of plan.drop) {
     try {
       fs.rmSync(path.join(OUT_DIR, dropName), { force: true });
-      console.log(`[隐私基准] 归档轮换：删掉较旧的 docs/privacy-baseline/${dropName}`);
+      console.log(`[隐私基准] 归档轮换：删掉较旧的 temp/privacy-baseline/${dropName}`);
     } catch (error) {
-      console.warn(`[隐私基准] 删不掉 docs/privacy-baseline/${dropName}：${error.message}`);
+      console.warn(`[隐私基准] 删不掉 temp/privacy-baseline/${dropName}：${error.message}`);
     }
   }
 
@@ -182,7 +182,7 @@ async function main() {
     }
   }
 
-  console.log(`[隐私基准] 已写入 docs/privacy-baseline/${name}（${text.length} 字节，只存结论）`);
+  console.log(`[隐私基准] 已写入 temp/privacy-baseline/${name}（${text.length} 字节，只存结论）`);
   if (userDataPath) console.log(`[隐私基准] 已同步到应用目录：${userDataPath}`);
   console.log(`[隐私基准] ${privacyBaseline.describeBaseline(baseline)}`);
   console.log(`[隐私基准] 与上一份（${previous ? previous.name : '无'}）对照：`);

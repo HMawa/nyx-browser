@@ -1,5 +1,5 @@
 /**
- * 隐私自检存证：跑一次真实自检，把结果写成 `docs/privacy-audit/<版本>.md`。
+ * 隐私自检存证：跑一次真实自检，把结果写成 `temp/privacy-audit/<版本>.md`（临时目录，不入库）。
  *
  * 为什么要有这个脚本：
  *   · 设置页里那张表是"给现在的用户看的"，跑完就没了；
@@ -24,7 +24,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'docs', 'privacy-audit');
+const OUT_DIR = path.join(ROOT, 'temp', 'privacy-audit');
 /** 原始（未脱敏）存证只落在这里：temp 不入库，`--raw` 才写。 */
 const RAW_DIR = path.join(ROOT, 'temp', 'privacy-audit');
 const WAIT_MS = 90_000;
@@ -356,7 +356,7 @@ async function main() {
   if (hasFlag('--check')) {
     const file = path.join(OUT_DIR, `${version}.md`);
     if (!fs.existsSync(file)) {
-      console.error(`✘ 缺少本版存证：docs/privacy-audit/${version}.md（发版前必须先跑一次 privacy-audit）`);
+      console.error(`✘ 缺少本版存证：temp/privacy-audit/${version}.md（发版前必须先跑一次 privacy-audit）`);
       process.exitCode = 1;
       return;
     }
@@ -368,7 +368,7 @@ async function main() {
       !/Electron\/\d/.test(text);
     console.log(
       ok
-        ? `✔ 本版存证在位且已脱敏：docs/privacy-audit/${version}.md（${text.length} 字节）`
+        ? `✔ 本版存证在位且已脱敏：temp/privacy-audit/${version}.md（${text.length} 字节）`
         : '✘ 存证内容不完整或没脱敏（需要差异段、诚实边界，且不许出现真实 UA 串）',
     );
     if (!ok) process.exitCode = 1;
@@ -386,7 +386,7 @@ async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const file = path.join(OUT_DIR, `${version}.md`);
   fs.writeFileSync(file, markdown, 'utf8');
-  console.log(`[隐私自检存证] 已写入 docs/privacy-audit/${version}.md（${markdown.length} 字节，已脱敏）`);
+  console.log(`[隐私自检存证] 已写入 temp/privacy-audit/${version}.md（${markdown.length} 字节，已脱敏）`);
 
   if (hasFlag('--raw')) {
     // 原始版只进 temp（不入库）：排障要原始值，但原始值不许跟着仓库走。

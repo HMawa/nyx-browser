@@ -50,28 +50,28 @@
 | 项 | 值 |
 | --- | --- |
 | HEAD | 本文件是 **1.19.0 交付当时的快照**；当前 HEAD 用 `git log -1 --format=%H` 现取（发布后审计的处置见 §11） |
-| 远端 `refs/heads/main` | 交付当时 = `b79617c`（本文档的提交），此后只有文档提交 |
-| tag `v1.19.0` | → `7b9ff62841f59037f6dae12f84d73c9694750a3a`（发版提交） |
-| tag `v1.18.2-post` | → `d87d5c1441a0e62dfbc9df8a4c2346880755fb59` |
-| tag `v1.18.2` | → `dfc311d…`，**没有移动过**（理由见 `docs/Nyx-1.18.2-脱敏补正.md`） |
+| 远端 `refs/heads/main` | 交付当时 = `cd5b95a`（本文档的提交），此后只有文档提交 |
+| tag `v1.19.0` | → `9228318b20dda45ac3a9ec871d797cd8390c34ea`（发版提交） |
+| tag `v1.18.2-post` | → `62e41b860431663660283a02775081b98463d9a4` |
+| tag `v1.18.2` | → `9772f40…`，**没有移动过**（理由见 `docs/Nyx-1.18.2-脱敏补正.md`） |
 | 工作树 | 干净（`git status --porcelain` 为空） |
 
 近期提交（新 → 旧）：
 
 ```
-e91a502 docs(agents): 1.19.0 已发布，§2 里 tag 与 main 的指向写准
-a5f4a31 docs(agents): 修正 §2 里与 1.19.0 冲突的旧「当前版本」行
-7b9ff62 feat(net): 接入外壳 1.19.0——三档接入方式、单一真源、全渲染层换词回归
-d87d5c1 test(net): 换词语料从两个文件扩到整个渲染层，并锁定「单位档只是同表第二个标签」
-4cca19a docs: 补 1.19.0 接入外壳批次条目、回归基线改成 1150 项 / 49 脚本
-5bf399a docs(net): 接入外壳能力对照表与清单 20 项逐条判定
-c046777 feat(net): 外壳与设置页按接入身份换词，关于页保留 mihomo 署名
-ada6e1d feat(onboard): 首装引导加「接入方式」一步
-f5349dd feat(net): 设置页动态换词（TreeWalker + Observer）与有序替换表
-d637d18 feat(net): 接入身份与术语表单一真源，外壳加身份条与三段式骨架
+de27a4e docs(agents): 1.19.0 已发布，§2 里 tag 与 main 的指向写准
+9de9682 docs(agents): 修正 §2 里与 1.19.0 冲突的旧「当前版本」行
+9228318 feat(net): 接入外壳 1.19.0——三档接入方式、单一真源、全渲染层换词回归
+62e41b8 test(net): 换词语料从两个文件扩到整个渲染层，并锁定「单位档只是同表第二个标签」
+5192204 docs: 补 1.19.0 接入外壳批次条目、回归基线改成 1150 项 / 49 脚本
+21c0bd2 docs(net): 接入外壳能力对照表与清单 20 项逐条判定
+691f8a5 feat(net): 外壳与设置页按接入身份换词，关于页保留 mihomo 署名
+497c8fc feat(onboard): 首装引导加「接入方式」一步
+48e46ac feat(net): 设置页动态换词（TreeWalker + Observer）与有序替换表
+9c1fce7 feat(net): 接入身份与术语表单一真源，外壳加身份条与三段式骨架
 ```
 
-> 注：`4cca19a` 里写的「1150 项」是**当轮**口径；`d87d5c1` 加了两条断言（`verify-net-terms` 28 → 29）之后实际是 **1151 项**。两处不一致已在新版本文档中统一为 1151，历史提交不改写。
+> 注：`5192204` 里写的「1150 项」是**当轮**口径；`62e41b8` 加了两条断言（`verify-net-terms` 28 → 29）之后实际是 **1151 项**。两处不一致已在新版本文档中统一为 1151，历史提交不改写。
 
 ---
 
@@ -191,15 +191,15 @@ d637d18 feat(net): 接入身份与术语表单一真源，外壳加身份条与�
 
 | 编号 | 级别 | 问题 | 处置 | 证据 |
 | --- | --- | --- | --- | --- |
-| F1 | P1 | campus 档下合规声明被换词改写（「通用网络**代理**工具」→「通用网络**接入通道**工具」） | 身份条拆成两段：`#net-identity-scope`（范围说明，允许换词）+ `#net-identity-statement`（事实陈述，加 `data-net-keep="1"` 跳过换词） | `481ed56`；界面回归 4 条端到端断言 |
-| F2 | P1 | 切回 custom 后静态标签回旧词，但订阅空态与状态条仍留外壳词 | `settings.js` 记 `netShellTextOriginals` / `netShellAttrOriginals`，新增 `restoreNetShellText()`，非 campus/enterprise 先逐字还原再停扫 | `481ed56` |
-| F3 | P2 | 「跟随默认」可点但保存必失败（IPC 白名单里没有 `auto`） | `nyx:net:identity-set` 允许 `[IDENTITY_AUTO].concat(IDENTITIES)`，错误文案同步 | `c412944` |
-| F4 | P2 | `auto` 用「订阅条数」判老用户，加/删订阅会翻口径 | 删 `netHasExistingConfig()`；新增 `netIsUpgradeUser()`（读 `onboarding.json` 的 `pending`，无标记才看本地数据）与 `netResolveAutoIdentity()`（一次性落盘 `netIdentityResolved`，此后固定） | `c412944` |
-| F5 | P3 | 全局 `split/join` 换词会碰用户数据与错误原文 | 订阅备注名、订阅地址、`lastError`、状态条打 `data-net-keep` | `481ed56` |
-| F6 | P3 | 测试盲区：没断言 custom 还原、没覆盖空态 | 界面回归 139 → **143**（新增 4 条：声明原样、空态还原、可保存、回切生效） | `6522590` |
-| F7 | P3 | 本文件 §3 的 HEAD 写的是 `e91a502`，与实际 `b79617c` 不一致 | 已改成「快照 + 现取 HEAD」，并把 §7 第一步改 `git checkout v1.19.0` | 本次提交 |
+| F1 | P1 | campus 档下合规声明被换词改写（「通用网络**代理**工具」→「通用网络**接入通道**工具」） | 身份条拆成两段：`#net-identity-scope`（范围说明，允许换词）+ `#net-identity-statement`（事实陈述，加 `data-net-keep="1"` 跳过换词） | `920c3ca`；界面回归 4 条端到端断言 |
+| F2 | P1 | 切回 custom 后静态标签回旧词，但订阅空态与状态条仍留外壳词 | `settings.js` 记 `netShellTextOriginals` / `netShellAttrOriginals`，新增 `restoreNetShellText()`，非 campus/enterprise 先逐字还原再停扫 | `920c3ca` |
+| F3 | P2 | 「跟随默认」可点但保存必失败（IPC 白名单里没有 `auto`） | `nyx:net:identity-set` 允许 `[IDENTITY_AUTO].concat(IDENTITIES)`，错误文案同步 | `534a1e4` |
+| F4 | P2 | `auto` 用「订阅条数」判老用户，加/删订阅会翻口径 | 删 `netHasExistingConfig()`；新增 `netIsUpgradeUser()`（读 `onboarding.json` 的 `pending`，无标记才看本地数据）与 `netResolveAutoIdentity()`（一次性落盘 `netIdentityResolved`，此后固定） | `534a1e4` |
+| F5 | P3 | 全局 `split/join` 换词会碰用户数据与错误原文 | 订阅备注名、订阅地址、`lastError`、状态条打 `data-net-keep` | `920c3ca` |
+| F6 | P3 | 测试盲区：没断言 custom 还原、没覆盖空态 | 界面回归 139 → **143**（新增 4 条：声明原样、空态还原、可保存、回切生效） | `a262e84` |
+| F7 | P3 | 本文件 §3 的 HEAD 写的是 `de27a4e`，与实际 `cd5b95a` 不一致 | 已改成「快照 + 现取 HEAD」，并把 §7 第一步改 `git checkout v1.19.0` | 本次提交 |
 
-**tag 没有移动。** `v1.19.0` 仍指向 `7b9ff62`，理由是：审计侧要求「给出 1.19.1 修复证据链」，而挪 tag 会让人对不上审计报告里的对象；修正版本身有 `v1.19.1`。1.19.1 的验收与边界见 `docs/Nyx-1.19.1-发版记录.md`。
+**tag 没有移动。** `v1.19.0` 仍指向 `9228318`，理由是：审计侧要求「给出 1.19.1 修复证据链」，而挪 tag 会让人对不上审计报告里的对象；修正版本身有 `v1.19.1`。1.19.1 的验收与边界见 `docs/Nyx-1.19.1-发版记录.md`。
 
 三条与审计方对齐的口径：
 

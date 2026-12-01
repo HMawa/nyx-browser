@@ -36,13 +36,13 @@
 
 | 提交 | 内容 |
 | --- | --- |
-| `d637d18` | `src/core/net-terms.js`（28 词条 + 三档身份）、`netIdentity` 偏好、两个 IPC、preload 四接口、身份条、三段式骨架、`verify-net-terms.js` 21 项 |
-| `f5349dd` | `shellize()` + 有序替换表；设置页 TreeWalker + MutationObserver 动态换词（跳过 `.log-box / pre / code`） |
-| `ada6e1d` | 首装引导第 2 步「接入方式」（三档 + 先不定，默认校园） |
-| `c046777` | 外壳状态条与提示换词；关于页事实陈述 + mihomo GPL-3.0 声明加 `data-net-keep` 豁免 |
-| `5bf399a` | `docs/Nyx-1.19.0-接入外壳.md`（能力对照表、清单 20 项逐条判定、四个问题答复） |
-| `4cca19a` | `AGENTS.md` §9.17 + 基线口径 |
-| `d87d5c1` | 换词语料从 2 个文件扩到整个渲染层；新增第 29 项锁死「单位档不是第三张表」；1.18.2 计数补注；`docs/Nyx-1.18.2-脱敏补正.md`；AUD-03 表述降级 |
+| `9c1fce7` | `src/core/net-terms.js`（28 词条 + 三档身份）、`netIdentity` 偏好、两个 IPC、preload 四接口、身份条、三段式骨架、`verify-net-terms.js` 21 项 |
+| `48e46ac` | `shellize()` + 有序替换表；设置页 TreeWalker + MutationObserver 动态换词（跳过 `.log-box / pre / code`） |
+| `497c8fc` | 首装引导第 2 步「接入方式」（三档 + 先不定，默认校园） |
+| `691f8a5` | 外壳状态条与提示换词；关于页事实陈述 + mihomo GPL-3.0 声明加 `data-net-keep` 豁免 |
+| `21c0bd2` | `docs/Nyx-1.19.0-接入外壳.md`（能力对照表、清单 20 项逐条判定、四个问题答复） |
+| `5192204` | `AGENTS.md` §9.17 + 基线口径 |
+| `62e41b8` | 换词语料从 2 个文件扩到整个渲染层；新增第 29 项锁死「单位档不是第三张表」；1.18.2 计数补注；`docs/Nyx-1.18.2-脱敏补正.md`；AUD-03 表述降级 |
 
 ## 4. 验收
 

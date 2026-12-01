@@ -7,7 +7,7 @@
  *   真实用户数据，所以它不在 `npm run verify` 里。但"跨两版升级"这条路径恰恰最容易
  *   在别人机器上坏掉，人肉每隔几天跑一次不现实——于是固定成夜间一件事：
  *   先把留档里的旧包轮换进 `dist\legacy`，再自动选最老的一份当基线跑 --cross，
- *   结果追加进 `docs/安装器e2e夜间记录.md`。
+ *   结果追加进 `temp/安装器e2e夜间记录.md`（临时目录不入库，结论另记进发版记录）。
  *
  * 三种用法（默认什么都不做，只打印计划）：
  *   node scripts/nightly-e2e.js                      只打印将要执行的步骤
@@ -35,7 +35,7 @@ const {
 } = require('./lib/nightly-plan');
 
 const ROOT = path.resolve(__dirname, '..');
-const RECORD = path.join(ROOT, 'docs', '安装器e2e夜间记录.md');
+const RECORD = path.join(ROOT, 'temp', '安装器e2e夜间记录.md');
 const LOG_DIR = path.join(ROOT, 'temp');
 const TASK_NAME = DEFAULT_TASK_NAME;
 // 状态文件落在应用的 userData 里：设置页读的就是这一个，换台机器/换用户各看各的。

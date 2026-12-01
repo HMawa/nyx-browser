@@ -39,7 +39,7 @@
 
 ## 4. 踩的坑
 
-1. **提交信息被自己写坏**：`Set-Content -Encoding ASCII` 写中文 message → 全变 `?`（`90a9042`）。红线 8 不许改写历史，只能留着；以后 message 一律用 `write` 工具写 UTF-8。
+1. **提交信息被自己写坏**：`Set-Content -Encoding ASCII` 写中文 message → 全变 `?`（`0fb5d0d`）。红线 8 不许改写历史，只能留着；以后 message 一律用 `write` 工具写 UTF-8。
 2. **克隆崩溃换了个位置才暴露**：先修 `ext:online-install`，再打包，冒烟改成报 `ext:list`。根因在运行期的 live 对象，落盘索引里的条目全部可克隆——探针验证过。最终加了自检兜底，但**没有定位到最初那个字段**，如实写进审计收口文档。
 3. **`dist\win-unpacked` 被 8 个残留进程锁住**：`build-signed` 报 `Access is denied: d3dcompiler_47.dll`。按**完整路径**匹配后用 `CloseMainWindow()` + `Stop-Process -Id` 清掉（不按进程名杀，红线 4）。
 4. **三处既有断言锚在旧字面量上**（`verify-motion`、`verify-font-scale`、`verify-net-terms`）：preload 改走同步桥后 `motionCore.xxx` 字样消失。全部改成判「preload 经 `coreCall('<名>'` + 主进程用对应模块」——**更严不是放宽**。
