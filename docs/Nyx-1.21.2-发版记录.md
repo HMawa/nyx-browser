@@ -74,5 +74,5 @@
 ## 7. 升级与回退
 
 - 升级：应用内「检查更新」，或直接跑 `dist\Nyx-Setup-1.21.2.exe`（覆盖安装，`%APPDATA%\Nyx` 不动）。
-- 回退：`C:\Users\awa\AppData\Roaming\Nyx\updates-archive\1.21.1` 里的包回写更新源，或直接装该目录里的 exe。
+- 回退：`%APPDATA%\Nyx\updates-archive\1.21.1` 里的包回写更新源，或直接装该目录里的 exe。
 - 存档：`C:\MY\01_Nyx项目\Nyx-版本存档\1.21.2\`（`补档-新版本.ps1` 生成，exe + blockmap + 版本记录）。
