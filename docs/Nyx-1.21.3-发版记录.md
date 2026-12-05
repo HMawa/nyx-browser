@@ -64,6 +64,8 @@
 3. **DASH 仍不支持的形态**：`SegmentURL@indexRange`（片内子分段）、`mediaRange` 开区间 `"2048-"`、
    同一 sidx 内 `reference_type` 混排（显式拒绝）、超过 2 层的分层索引、`$SubNumber$` / `RemoteURL` / `EventStream`。
    pto 只作用于 `SegmentTimeline` 那条 `$Time$`，时长型不减（减了会出负时间）。
+   （2026-12-05 补：开区间 `mediaRange` 与「多个分片都不写地址与区间」这两种现在**明确拒绝**并说清原因——
+   原来会把 `byteRange` 丢掉、退化成"每段都下整份文件"，长度对、内容全错且静默。真正的子分段支持仍未做。）
 4. **真实站点覆盖薄**：只跑过一次未加密 HLS（Apple bipbop，181 段 / 338,711,892 字节），
    其余全是本机自建源。
 5. **单签名私钥仍在构建机**：已加「无口令签名」告警，不上硬件令牌。

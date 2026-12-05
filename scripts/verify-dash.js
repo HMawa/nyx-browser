@@ -289,6 +289,32 @@ const LIST_RANGE_MPD = wrapMpd(
   { duration: 'PT6S' },
 );
 
+// 36b：只给起点的 mediaRange（"1000-"）——不知道文件多长，必须明确拒绝而不是当整文件下
+const LIST_OPEN_RANGE_MPD = wrapMpd(
+  repBlock(
+    'id="openrange" bandwidth="600000"',
+    '<BaseURL>open/all.mp4</BaseURL>'
+      + '<SegmentList timescale="1000" duration="2000">'
+      + '<Initialization range="0-999"/>'
+      + '<SegmentURL mediaRange="1000-"/>'
+      + '<SegmentURL mediaRange="3000-4999"/>'
+      + '</SegmentList>',
+  ),
+  { duration: 'PT4S' },
+);
+
+// 36c：多个分片都没写 media 也没写 mediaRange —— 每段都会变成"整份文件"，必然拼错
+const LIST_NO_RANGE_MPD = wrapMpd(
+  repBlock(
+    'id="norange" bandwidth="500000"',
+    '<BaseURL>plain/all.mp4</BaseURL>'
+      + '<SegmentList timescale="1000" duration="2000">'
+      + '<SegmentURL/><SegmentURL/>'
+      + '</SegmentList>',
+  ),
+  { duration: 'PT4S' },
+);
+
 // 37：SegmentList 同时给了 duration 与 SegmentTimeline —— 段长必须按 Timeline 走
 const LIST_TIMELINE_MPD = wrapMpd(
   repBlock(
@@ -728,6 +754,30 @@ test('36 SegmentList 的 media 可缺省（指回 BaseURL）+ mediaRange 转 {st
   assert.strictEqual(plan.ok, true);
   assert.deepStrictEqual(plan.segments[2].byteRange, { start: 2000, end: 4999 });
   return `3 段 ${first.segments.map((item) => `${item.byteRange.start}-${item.byteRange.end}`).join(' / ')} → ${first.segments[0].url}`;
+});
+
+test('36b 只给起点的 mediaRange（"1000-"）必须明确拒绝：不能退化成"下整份文件"', () => {
+  const parsed = dash.parseMpd(LIST_OPEN_RANGE_MPD, BASE);
+  const first = parsed.representations[0];
+  assert.strictEqual(first.segmentCount, 0);
+  const plan = dash.planDashDownload(first);
+  assert.strictEqual(plan.ok, false);
+  // 提示要说清"只给了起点""不知道文件多长"，而不是笼统的"没有分片"
+  assert.match(plan.reason, /只给了起点/);
+  assert.match(plan.reason, /不知道文件多长/);
+  assert.match(plan.reason, /内容全错/);
+  return plan.reason;
+});
+
+test('36c 多个分片既不写 media 也不写区间：拒绝（否则每段都是整份文件，拼出来全错）', () => {
+  const parsed = dash.parseMpd(LIST_NO_RANGE_MPD, BASE);
+  const first = parsed.representations[0];
+  assert.strictEqual(first.segmentCount, 0);
+  const plan = dash.planDashDownload(first);
+  assert.strictEqual(plan.ok, false);
+  assert.match(plan.reason, /都指向同一个整文件/);
+  assert.match(plan.reason, /没写字节区间/);
+  return plan.reason;
 });
 
 test('37 SegmentList 同时有 duration 与 SegmentTimeline：段长按 Timeline（Timeline 优先）', () => {

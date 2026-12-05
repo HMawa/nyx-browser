@@ -488,6 +488,8 @@ function buildListSegments(options) {
     : [];
 
   // SegmentList@duration 是"每段多长"的默认值，SegmentTimeline 在时逐段按 S@d 覆盖（Timeline 优先）
+  let openRange = '';
+  let rangeLess = 0;
   for (const node of children(list, 'SegmentURL')) {
     const media = String(attr(node, 'media', '') || '').trim();
     // MPEG-DASH §5.3.9.3.1：SegmentURL@media 是可选属性。缺省时这一段就在 BaseURL
@@ -502,9 +504,37 @@ function buildListSegments(options) {
       duration: roundSeconds(durationTicks / timescale),
     };
     // 统一成和 SegmentBase/indexRange 一样的 {start,end}，别把原始字符串漏给上层
-    const mediaRange = parseRange(attr(node, 'mediaRange', ''));
-    if (mediaRange) segment.byteRange = mediaRange;
+    const rawRange = attr(node, 'mediaRange', '');
+    const mediaRange = parseRange(rawRange);
+    if (mediaRange) {
+      // 只给起点（"1000-"）时不知道文件有多长，取不到这一段的边界。
+      // 这时若把 byteRange 丢掉，下载层会"不带 Range"取整份文件、每段都写整份——
+      // 文件长度对、内容全错，而且是静默的。所以宁可明确拒绝。
+      if (mediaRange.end < 0) {
+        openRange = rawRange;
+        break;
+      }
+      segment.byteRange = mediaRange;
+    } else if (!media) {
+      // 连 media 也没写：这一段就是 base 那个整文件，只在"只有一段"时说得通。
+      rangeLess += 1;
+    }
     result.segments.push(segment);
+  }
+  if (openRange) {
+    result.segments = [];
+    result.reason =
+      `这份码率的分片只给了起点（mediaRange="${openRange}"），不知道文件多长、也就取不到这一段的边界。` +
+      '这一版不支持这种只写起点的清单，先不下，免得下回来是一个长度对、内容全错的文件。';
+    return result;
+  }
+  if (rangeLess > 1) {
+    // 多个分片都不带 media 与 mediaRange → 每一段都会是"整份 base 文件"，拼出来必然错。
+    result.segments = [];
+    result.reason =
+      '这份码率的 ' + String(rangeLess) + ' 个分片都指向同一个整文件、又没写字节区间，' +
+      '没法判断每一段该取哪一块。这一版不下这种清单。';
+    return result;
   }
   if (!result.segments.length) {
     result.reason = '这份码率的 SegmentList 里没有可用的 SegmentURL 分片地址。';

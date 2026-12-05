@@ -72,7 +72,7 @@
  * 66. scripts/verify-media-crypto.js（媒体解密层：密钥长度判据、IV 三来源、node:crypto 已知向量加解密、坏密钥的中文原因、只依赖 node:crypto，21 项；纯 Node）
  * 67. scripts/verify-media-e2e.js（媒体下载真机 e2e：本机源起 Electron，HLS 六段逐字节、进度单调、取消无残留、DASH 带初始化段、AES-128 解密成明文、BYTERANGE 三段同文件、码率可选、单文件索引按区间取、字幕拼成一份 vtt、防盗链放行与 403 中文原因，23 项；起 Electron，可用 --exe 跑已发布产物）
  * 68. scripts/verify-media-history.js（下载历史：字段整理、同路径去重、上限 50、隐私模式不写、两条 IPC 与界面接线，18 项；纯 Node）
- * 69. scripts/verify-dash.js（DASH 清单解析：SegmentTemplate/SegmentTimeline/SegmentList/SegmentBase、四层 BaseURL、直播与 DRM 拒绝、单文件索引与 indexRange、多段清单按顺序拼接与编码不一致必拒、SegmentList 产分片与 mediaRange、$$ 转义、presentationTimeOffset、主进程接线守卫，43 项；纯 Node）
+ * 69. scripts/verify-dash.js（DASH 清单解析：SegmentTemplate/SegmentTimeline/SegmentList/SegmentBase、四层 BaseURL、直播与 DRM 拒绝、单文件索引与 indexRange、多段清单按顺序拼接与编码不一致必拒、SegmentList 产分片与 mediaRange、$$ 转义、presentationTimeOffset、开区间 mediaRange 与「多段都不写区间」必须明确拒绝、主进程接线守卫，45 项；纯 Node）
  * 70. scripts/verify-sidx.js（fMP4 分片索引：手工拼 sidx 盒的 v0/v1、first_offset、baseOffset 只加一次、分层索引递归展开与混排拒绝、截断与零引用、>5000 段、toByteRanges 形状，26 项；纯 Node）
  * 71. scripts/verify-env-knobs.js（调试旋钮门控：打包后 20 个 NYX_* 一个不认、NYX_VERIFY=1 才放行、敏感值脱敏、诊断页四件套与两个语言包接线，18 项；纯 Node）
  * 72. scripts/verify-ipc-capability.js（IPC 能力分级：网页标签只放页面上下文那 6 条、外壳与设置页全放行但排除页面通道、五个浮层各只放自己那一小块、引导/动画/自检页一律拒、认不出出处一律拒；再用每个 preload 里真实出现的通道做交叉校验，证明分级不会打断功能，21 项；纯 Node）
@@ -550,7 +550,7 @@ const STEPS = [
   {
     label: '媒体 DASH 解析',
     script: 'verify-dash.js',
-    items: '43 项',
+    items: '45 项',
     timeoutMs: 60000,
   },
   {
