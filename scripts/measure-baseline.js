@@ -141,27 +141,24 @@ function startWebServer() {
   });
 }
 
-/** 整棵进程树（含子孙）的工作集合之和；按父链枚举，不会误算别的 Electron 实例。 */
-function treeMemory(rootPid) {
+/**
+ * 按可执行文件完整路径统计这个应用占了多大工作集。
+ *
+ * 为什么不用 CIM 的进程树：① 打包版启动器会重开一个浏览器进程，原来的 pid 退出后
+ * 进程树就断了；② CIM 里刚枚举到、采样时已退出的子进程会让 count 虚高、bytes 偏低
+ * （实测出现过「6 个进程 / 65 MB」「10 个进程 / 47 MB」这种不可能的数）。
+ * 按 Path 匹配则与父链无关，且只会命中这个 exe 自己的进程（红线条目：只按完整路径，不按进程名）。
+ */
+function appMemory(exePath) {
+  // 不要用 JSON.stringify 拼路径：它会把反斜杠写成两个，而 PowerShell 的字符串里
+  // 反斜杠不是转义符 → "D:\\Nyx-src\\…" 会原样变成两条斜杠，永远匹配不上（实测 count 恒为 0）。
+  const psPath = `'${String(exePath).replace(/'/g, "''")}'`;
   const script = [
-    `$root = ${Number(rootPid)};`,
-    '$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, WorkingSetSize;',
-    '$ids = @($root);',
-    '$changed = $true;',
-    'while ($changed) {',
-    '  $changed = $false;',
-    '  foreach ($p in $all) {',
-    '    if (($ids -contains $p.ParentProcessId) -and ($ids -notcontains $p.ProcessId)) {',
-    '      $ids += $p.ProcessId; $changed = $true;',
-    '    }',
-    '  }',
-    '}',
+    `$exe = ${psPath};`,
+    '$list = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe });',
     '$sum = 0;',
-    'foreach ($id in $ids) {',
-    '  $hit = $all | Where-Object { $_.ProcessId -eq $id };',
-    '  if ($hit) { $sum += $hit.WorkingSetSize }',
-    '}',
-    '[pscustomobject]@{ count = $ids.Count; bytes = $sum } | ConvertTo-Json -Compress',
+    'foreach ($p in $list) { $sum += [int64]$p.WorkingSet64 }',
+    '[pscustomobject]@{ count = $list.Count; bytes = $sum } | ConvertTo-Json -Compress',
   ].join(' ');
   const res = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
@@ -175,6 +172,17 @@ function treeMemory(rootPid) {
   } catch {
     return { count: 0, bytes: 0, error: text.slice(0, 200) };
   }
+}
+
+/** 连采三次取最大值：内存是瞬时量，单次采样会撞上 GC 或刚退出的渲染进程。 */
+async function peakMemory(exePath, sample = 3, gap = 400) {
+  let best = { count: 0, bytes: 0 };
+  for (let i = 0; i < sample; i += 1) {
+    const now = appMemory(exePath);
+    if (now && now.bytes > best.bytes) best = now;
+    if (i < sample - 1) await sleep(gap);
+  }
+  return best;
 }
 
 function dirBytes(dir, skip = []) {
@@ -257,7 +265,7 @@ async function main() {
     result.preloadReadyMs = Date.now() - startedAt;
 
     await sleep(1500); // 让首帧、GPU、工具进程稳定下来，否则第一个数偏低
-    result.oneTab = treeMemory(child.pid);
+    result.oneTab = await peakMemory(exe);
 
     const four = [
       `http://127.0.0.1:${WEB_PORT}/b2`,
@@ -278,7 +286,7 @@ async function main() {
       await sleep(250);
     }
     await sleep(2000);
-    result.fiveTabs = treeMemory(child.pid);
+    result.fiveTabs = await peakMemory(exe);
     result.tabCount = await shell
       .eval(`(async () => { const s = await window.nyx.getState(); return (s.tabs || []).length; })()`)
       .catch(() => 0);
