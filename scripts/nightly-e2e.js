@@ -35,13 +35,17 @@ const {
 } = require('./lib/nightly-plan');
 
 const ROOT = path.resolve(__dirname, '..');
-const RECORD = path.join(ROOT, 'temp', '安装器e2e夜间记录.md');
-const LOG_DIR = path.join(ROOT, 'temp');
 const TASK_NAME = DEFAULT_TASK_NAME;
-// 状态文件落在应用的 userData 里：设置页读的就是这一个，换台机器/换用户各看各的。
+// 状态与记录都落在应用的 userData 里：设置页读的就是这一个，换台机器/换用户各看各的。
+// 2026-12-05 之前记录和步骤日志写在 temp/，而 temp/ 会被清空——门禁读不到记录就退化成
+// 「按策略跳过」，看起来是绿的、其实什么都没把关。日志与记录现在跟状态文件放一起。
 const USER_DATA =
   process.env.NYX_USER_DATA || path.join(process.env.APPDATA || path.join(process.env.USERPROFILE || ROOT, 'AppData', 'Roaming'), 'Nyx');
 const STATUS_FILE = path.join(USER_DATA, 'nightly-e2e.json');
+/** 本机记录（Markdown 表，给人看）；temp 里那份是随手翻的副本。 */
+const RECORD = path.join(USER_DATA, 'nightly-e2e-record.md');
+const RECORD_MIRROR = path.join(ROOT, 'temp', '安装器e2e夜间记录.md');
+const LOG_DIR = path.join(USER_DATA, 'nightly-logs');
 
 function say(line) {
   console.log(`[夜间 e2e] ${line}`);
@@ -238,7 +242,14 @@ function appendRecord(row) {
   ];
   body = `${body.replace(/\s*$/, '')}\n| ${cells.map((cell) => String(cell).replace(/\|/g, '\\|')).join(' | ')} |\n`;
   fs.writeFileSync(RECORD, body, 'utf8');
-  say(`记录已追加：${path.relative(ROOT, RECORD)}`);
+  // temp 里留一份随手翻的副本：清掉也不影响门禁（权威副本在 userData）。
+  try {
+    ensureDir(path.dirname(RECORD_MIRROR));
+    fs.writeFileSync(RECORD_MIRROR, body, 'utf8');
+  } catch (err) {
+    say(`temp 副本没写成（不影响门禁）：${(err && err.message) || err}`);
+  }
+  say(`记录已追加：${RECORD}`);
 }
 
 /**
@@ -399,7 +410,7 @@ function main() {
     skipped: summary.skipped,
     ok: !failedStep,
     error: failedStep ? failedStep.result.error : '',
-    note: `日志：temp\\${path.basename(logFile)}`,
+    note: `日志：${logFile}`,
   });
   writeStatus(
     {
@@ -410,7 +421,7 @@ function main() {
       skipped: summary.skipped,
       ok: !failedStep,
       error: failedStep ? failedStep.result.error : '',
-      note: `日志：temp\\${path.basename(logFile)}`,
+      note: `日志：${logFile}`,
     },
     { at: now.getTime() },
   );

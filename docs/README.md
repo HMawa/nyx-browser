@@ -45,9 +45,9 @@
 - 逐条修复台账 `docs/实测修复台账.md`
 - 各批次 `docs/审查-*.md`（51 份）
 - `docs/计划-*.md`、`docs/交接-*.md`
-- 原始证据 `docs/审计证据/`、`docs/privacy-audit/`、`docs/privacy-baseline/`、`docs/安装器e2e夜间记录.md`
+- 原始证据 `docs/审计证据/`、`docs/privacy-audit/`、`docs/privacy-baseline/`
 
-这些文件仍在本机维护，只是不再进版本库；脚本产物改落到 `temp/`（`npm run privacy:audit` → `temp/privacy-audit/<版本>.md`，`npm run privacy:baseline` → `temp/privacy-baseline/<日期>.json`，夜间 e2e 记录 → `temp/安装器e2e夜间记录.md`）。
+这些文件仍在本机维护，只是不再进版本库；脚本产物改落到 `temp/`（`npm run privacy:audit` → `temp/privacy-audit/<版本>.md`，`npm run privacy:baseline` → `temp/privacy-baseline/<日期>.json`）。**夜间 e2e 是例外**：它的记录与步骤日志落在 `<userData>`（`nightly-e2e-record.md` 与 `nightly-logs\`），因为 `temp/` 会被清空，而安装器门禁要靠这条记录把关；`temp/` 里只留一份方便随手翻的副本。
 
 历史发版记录里对这些文件的引用（「详见台账 A3」「见审查-xxx」）**原样保留**——那是当时交付时的上下文，不是失效链接的错。
 

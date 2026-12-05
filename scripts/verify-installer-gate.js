@@ -34,7 +34,15 @@ const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 /** 记录多久算过期：14 天。太短会让日常回归反复红，太长等于没门禁。 */
 const MAX_AGE_DAYS = 14;
 
-const RECORD = path.join(ROOT, 'temp', '安装器e2e夜间记录.md');
+/**
+ * 记录与日志都落在应用的 userData 里（2026-12-05 起）：`temp/` 会被清空，清掉之后门禁
+ * 只能退化成「按策略跳过」——看起来是绿的，其实什么都没把关。temp 里那份现在只是副本。
+ */
+const USER_DATA =
+  process.env.NYX_USER_DATA || path.join(process.env.APPDATA || path.join(process.env.USERPROFILE || ROOT, 'AppData', 'Roaming'), 'Nyx');
+const RECORD = path.join(USER_DATA, 'nightly-e2e-record.md');
+const RECORD_MIRROR = path.join(ROOT, 'temp', '安装器e2e夜间记录.md');
+const STATUS = path.join(USER_DATA, 'nightly-e2e.json');
 const E2E = path.join(ROOT, 'scripts', 'test-installer-e2e.js');
 const RELEASE = path.join(ROOT, 'scripts', 'make-release.js');
 const NIGHTLY = path.join(ROOT, 'scripts', 'nightly-e2e.js');
@@ -66,34 +74,84 @@ function check(name, fn) {
 
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
 
+/** 权威记录优先 userData，temp 副本作兜底（老机器、以及 2026-12-05 之前的运行）。 */
+function recordFile() {
+  if (fs.existsSync(RECORD)) return RECORD;
+  if (fs.existsSync(RECORD_MIRROR)) return RECORD_MIRROR;
+  return '';
+}
+
 /**
- * 记录文件只落在 temp（2026-12-01 起过程材料不再入库），本机没跑过就不存在。
- * 这种情况不是「通过」也不是「失败」，而是**按策略跳过并写明原因**；
+ * 记录文件本机没跑过就不存在。这种情况不是「通过」也不是「失败」，而是**按策略跳过并写明原因**；
  * 想让它变成真断言：node scripts/nightly-e2e.js --run。
  */
 function skipNoRecord() {
   return {
     skip: true,
     detail: {
-      reason: '本机还没有运行记录（记录只写 temp、不入库）',
+      reason: `本机还没有运行记录（找过 ${RECORD} 与 temp 副本；记录与日志都不入库）`,
       refresh: 'node scripts/nightly-e2e.js --run',
     },
   };
 }
 
-/** 把最近一条记录行解析成 { at, baseline, total, passed, failed, skipped, result } */
+function readStatus() {
+  const body = read(STATUS);
+  if (!body.trim()) return null;
+  try {
+    const data = JSON.parse(body);
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 把「最近一次运行」解析成 { at, baseline, total, passed, failed, skipped, result, note, source }。
+ * 优先 Markdown 表；表没有就用状态 JSON——JSON 是每次运行必写的，比表更不容易缺。
+ */
 function parseLastRecord() {
-  const body = read(RECORD);
+  const source = recordFile();
+  const body = source ? read(source) : '';
   const rows = body
     .split(/\r?\n/)
     .filter((line) => /^\|\s*\d{4}-\d{2}-\d{2}/.test(line));
-  if (!rows.length) return null;
-  const cells = rows[rows.length - 1]
-    .split('|')
-    .slice(1, -1)
-    .map((cell) => cell.trim());
-  const [at, baseline, total, passed, failed, skipped, result, note] = cells;
-  return { at, baseline, total, passed, failed, skipped, result, note, rows: rows.length };
+  if (rows.length) {
+    const cells = rows[rows.length - 1]
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+    const [at, baseline, total, passed, failed, skipped, result, note] = cells;
+    return { at, baseline, total, passed, failed, skipped, result, note, rows: rows.length, source: path.relative(ROOT, source) || source };
+  }
+  const status = readStatus();
+  if (!status || !status.at) return null;
+  const when = new Date(status.at);
+  const pad = (n) => String(n).padStart(2, '0');
+  const at = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+  const num = (value) => (value === null || value === undefined || value === '' ? '没读到' : String(value));
+  return {
+    at,
+    baseline: status.baseline || '没读到',
+    total: num(status.total),
+    passed: num(status.passed),
+    failed: num(status.failed),
+    skipped: num(status.skipped),
+    result: status.ok === true ? '通过' : `失败（${status.error || '见日志'}）`,
+    note: status.note || '',
+    rows: 0,
+    source: path.relative(ROOT, STATUS) || STATUS,
+  };
+}
+
+/** note 里的日志路径（`日志：C:\...\x.log`；老记录是 `日志：temp\x.log`）。 */
+function logPathOf(note) {
+  const match = /日志[：:]\s*(.+)$/.exec(String(note || ''));
+  if (!match) return '';
+  const raw = match[1].trim();
+  // 老记录写的是 temp\xxx.log（相对仓库根）。
+  if (/^temp[\\/]/.test(raw)) return path.join(ROOT, raw);
+  return raw;
 }
 
 function ageDays(at) {
@@ -187,33 +245,52 @@ check('5. 计划任务默认不用最高权限（用户目录安装，普通权�
   };
 });
 
-check('6. 记录表头字段够把结论读出来（时间 / 断言 / 通过 / 失败 / 结果）', () => {
-  if (!fs.existsSync(RECORD)) return skipNoRecord();
-  const body = read(RECORD);
+check('6. 记录字段够把结论读出来（时间 / 断言 / 通过 / 失败 / 结果）', () => {
+  const file = recordFile();
+  if (!file) {
+    if (!readStatus()) return skipNoRecord();
+    const status = readStatus();
+    const need = ['at', 'total', 'passed', 'failed', 'skipped', 'ok'];
+    const missing = need.filter((key) => !(key in status));
+    return { ok: missing.length === 0, detail: { source: 'nightly-e2e.json', missing } };
+  }
+  const body = read(file);
   const need = ['时间', '断言', '通过', '失败', '结果'];
   const missing = need.filter((word) => !body.includes(word));
-  return { ok: body.length > 0 && missing.length === 0, detail: { bytes: body.length, missing } };
+  return { ok: body.length > 0 && missing.length === 0, detail: { source: path.relative(ROOT, file) || file, bytes: body.length, missing } };
 });
 
-check('7. 最近一次记录可解析（解析不出来就当没跑过）', () => {
-  if (!fs.existsSync(RECORD)) return skipNoRecord();
+check('7. 最近一次记录可解析，且它指向的步骤日志真的在（日志没了等于抓不到证据）', () => {
   const last = parseLastRecord();
+  if (!last) return skipNoRecord();
+  const logPath = logPathOf(last.note);
+  if (!logPath) {
+    return { ok: false, detail: { at: last.at, source: last.source, reason: '最近一条没有「日志：」备注，出问题时无从复核' } };
+  }
+  const logBytes = fs.existsSync(logPath) ? fs.statSync(logPath).size : -1;
   return {
-    ok: !!last && !!last.at,
-    detail: last ? { at: last.at, rows: last.rows } : '没有数据行',
+    ok: logBytes > 0,
+    detail: {
+      at: last.at,
+      source: last.source,
+      rows: last.rows,
+      log: logPath,
+      logBytes,
+      hint: logBytes > 0 ? '' : '日志文件不在：重跑 node scripts/nightly-e2e.js --run（日志现在写 userData\\nightly-logs）',
+    },
   };
 });
 
 check('8. 最近一次安装器 e2e 的结论是通过', () => {
-  if (!fs.existsSync(RECORD)) return skipNoRecord();
   const last = parseLastRecord();
-  const pass = !!last && /通过/.test(last.result || '');
+  if (!last) return skipNoRecord();
+  const pass = /通过/.test(last.result || '');
   return { ok: pass, detail: last ? { result: last.result, failed: last.failed, skipped: last.skipped } : '没记录' };
 });
 
 check(`9. 最近一次记录不超过 ${MAX_AGE_DAYS} 天（过期等于没门禁）`, () => {
-  if (!fs.existsSync(RECORD)) return skipNoRecord();
   const last = parseLastRecord();
+  if (!last) return skipNoRecord();
   const age = last ? ageDays(last.at) : null;
   const ok = age !== null && age <= MAX_AGE_DAYS;
   return {
