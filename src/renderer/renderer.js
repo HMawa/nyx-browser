@@ -1113,6 +1113,8 @@ function showNotice(notice) {
   close.className = 'notice-close';
   close.textContent = '×';
   close.title = '关闭提示';
+  // 内容是符号，读屏会把「×」念成「乘号」：显式给名字。
+  close.setAttribute('aria-label', '关闭提示');
   close.addEventListener('click', () => box.remove());
   head.appendChild(close);
 

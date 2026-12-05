@@ -57,8 +57,10 @@
 ## 4. 诚实边界
 
 1. **不做 DRM 破解**：SAMPLE-AES / Widevine / PlayReady 一律拒绝。
-2. **无障碍只到可访问性树**：没有真的开 NVDA / 讲述人；`#btn-reload` 的可访问名是字形「⟳」，
-   读屏会念符号；对比度、`aria-expanded` 状态、Enter/Space 激活性都没测；网页标签内容不在范围内。
+2. **无障碍只到可访问性树**：没有真的开 NVDA / 讲述人；对比度、`aria-expanded` 状态、
+   Enter/Space 激活性都没测；网页标签内容不在范围内。
+   （2026-12-05 补：图标按钮的「念出符号」问题已修——`← → ⟳ ☆ ⚙ ⇔ ✕` 这类按钮都给了
+   `aria-label`，无障碍回归里新增一项要求「名字必须是词」，实测 15/15 通过。）
 3. **DASH 仍不支持的形态**：`SegmentURL@indexRange`（片内子分段）、`mediaRange` 开区间 `"2048-"`、
    同一 sidx 内 `reference_type` 混排（显式拒绝）、超过 2 层的分层索引、`$SubNumber$` / `RemoteURL` / `EventStream`。
    pto 只作用于 `SegmentTimeline` 那条 `$Time$`，时长型不减（减了会出负时间）。

@@ -1241,6 +1241,22 @@ function releaseMode() {
   const size = fs.statSync(setupPath).size;
   const sha256 = sha256Of(setupPath);
 
+  /*
+   * 发版前最后一道：包里的代码必须等于工作区（2026-11-28 审计整改第 2 条）。
+   * 用 NYX_RELEASE_CHECK=1 调它，此时「包与源码不一致」是红而不是跳过——
+   * 开发期改了源码没重打包是正常状态，但发出去的包不能是旧的。
+   */
+  const provenance = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-packaged-provenance.js')], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, NYX_RELEASE_CHECK: '1' },
+  });
+  if (provenance.status !== 0) {
+    const tail = `${provenance.stdout || ''}\n${provenance.stderr || ''}`.trim().split(/\r?\n/).slice(-12).join('\n');
+    fail(`交付物断言未通过：包里的代码与工作区不一致，不能发版。\n${tail}`);
+  }
+  console.log('[发版] 交付物断言通过：包内代码与工作区一致。');
+
   // ===== 块级差分清单 =====
   // 旧版 updater 不认识 latest.json 的 blocks 字段，读到也不会坏，只会退回整包下载。
   const blocksName = `Nyx-Setup-${version}.blocks.json`;

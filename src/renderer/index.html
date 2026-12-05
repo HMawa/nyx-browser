@@ -30,9 +30,9 @@
       <!-- 工具栏 -->
       <div class="toolbar">
         <div class="nav-group">
-          <button class="icon-btn" id="btn-back" title="后退">←</button>
-          <button class="icon-btn" id="btn-forward" title="前进">→</button>
-          <button class="icon-btn" id="btn-reload" title="刷新">⟳</button>
+          <button class="icon-btn" id="btn-back" title="后退" aria-label="后退">←</button>
+          <button class="icon-btn" id="btn-forward" title="前进" aria-label="前进">→</button>
+          <button class="icon-btn" id="btn-reload" title="刷新" aria-label="刷新">⟳</button>
         </div>
 
         <input
@@ -45,7 +45,7 @@
         />
 
         <!-- 书签星标（v1.4.0）：收藏 / 取消收藏当前页；状态由 renderer.js 按当前标签刷新 -->
-        <button class="icon-btn bm-star" id="btn-bookmark" title="收藏当前页">☆</button>
+        <button class="icon-btn bm-star" id="btn-bookmark" title="收藏当前页" aria-label="收藏当前页">☆</button>
 
         <!-- 页面截图 / 页面摘要 / 扩展开关 / 代理中心（清单 B1）：这四项不是每天用，
              收进「更多」菜单；常驻的只有新建、下载、隐私、工具箱四个主路径。 -->
@@ -125,6 +125,7 @@
           class="icon-btn proxy-entry"
           id="btn-proxy"
           title="打开设置：外观、启动与主页、隐私与安全、网络与代理、下载、关于与更新"
+          aria-label="打开设置"
         >
           ⚙
         </button>
@@ -192,8 +193,8 @@
           <button class="tb-nav-btn" data-pane="history" title="历史记录：自动记录访问过的页面，可搜索与清理">历史</button>
           <button class="tb-nav-btn" data-pane="cookie" title="Cookie 管理：查看与编辑当前站点 Cookie，从 Edge 一键导入">Cookie</button>
         </div>
-        <button class="icon-btn tb-head-btn" id="tb-width" title="切换面板宽度">⇔</button>
-        <button class="icon-btn tb-head-btn" id="tb-close" title="收起工具箱">✕</button>
+        <button class="icon-btn tb-head-btn" id="tb-width" title="切换面板宽度" aria-label="切换面板宽度">⇔</button>
+        <button class="icon-btn tb-head-btn" id="tb-close" title="收起工具箱" aria-label="收起工具箱">✕</button>
       </div>
 
       <!-- ==================== 资源嗅探 ==================== -->
@@ -485,7 +486,7 @@
     <div class="tb-drawer" id="net-detail" hidden>
       <div class="tb-drawer-head">
         <span class="tb-drawer-title" id="detail-title">请求详情</span>
-        <button class="icon-btn tb-head-btn" id="detail-close" title="关闭详情">✕</button>
+        <button class="icon-btn tb-head-btn" id="detail-close" title="关闭详情" aria-label="关闭详情">✕</button>
       </div>
       <div class="tb-nav tb-drawer-nav" id="detail-nav">
         <button class="tb-nav-btn is-on" data-sec="headers">概览与头</button>

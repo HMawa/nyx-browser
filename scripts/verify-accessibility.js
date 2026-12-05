@@ -469,8 +469,33 @@ async function main() {
       `可交互节点 ${shellAcc.interactive.size} 个，无名 ${shellAcc.unnamed.size} 个`,
     );
 
-    printHits('外壳「无角色却可聚焦」', [...shellAcc.focusableNone.values()]);
+    /*
+     * 「有名字」不等于「念得懂」：图标按钮的文字内容是符号（← → ⟳ ☆ ⇔ ✕），
+     * Chromium 的名字计算里内容优先于 title，读屏会念「⟳」而不是「刷新」。
+     * 这一项要求这类按钮显式给 aria-label，且名字得是词（至少两个汉字或字母）。
+     */
+    const glyphButtons = await shell.eval(`(() => {
+      const list = [...document.querySelectorAll('button')].filter((b) => {
+        const text = (b.textContent || '').trim();
+        return text.length > 0 && text.length <= 2 && !/[A-Za-z0-9\\u4e00-\\u9fff]/.test(text);
+      });
+      return list.map((b) => ({
+        id: b.id || '',
+        text: (b.textContent || '').trim(),
+        aria: (b.getAttribute('aria-label') || '').trim(),
+        title: (b.getAttribute('title') || '').trim(),
+      }));
+    })()`);
+    const glyphList = Array.isArray(glyphButtons) ? glyphButtons : [];
+    const badGlyph = glyphList.filter((item) => !/[\u4e00-\u9fffA-Za-z]{2,}/.test(item.aria));
+    printHits('外壳图标按钮没给念得懂的名字', badGlyph);
     check(
+      '外壳：图标按钮念出的是词而不是符号（aria-label 必须给）',
+      glyphList.length >= 5 && badGlyph.length === 0,
+      `符号按钮 ${glyphList.length} 个，名字不合格 ${badGlyph.length} 个｜${glyphList.map((item) => `${item.text}→${item.aria || '(空)'}`).join('，')}`,
+    );
+
+    printHits('外壳「无角色却可聚焦」', [...shellAcc.focusableNone.values()]);    check(
       '外壳：没有「无角色却可聚焦」的节点',
       shellAcc.focusableNone.size === 0,
       `命中 ${shellAcc.focusableNone.size} 个`,

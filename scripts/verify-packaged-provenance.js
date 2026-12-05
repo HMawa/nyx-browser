@@ -171,6 +171,8 @@ function readVersion(payload) {
 }
 
 console.log('交付物断言：包内代码必须等于审计对象');
+// 发版路径把这个设为 1（make-release 会设）：此时"包与源码不一致"必须红，不是跳过。
+const releaseCheck = process.env.NYX_RELEASE_CHECK === '1';
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const sourceMain = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
@@ -248,7 +250,7 @@ if (!fs.existsSync(DIST_ASAR)) {
       }
       diffs.push({ file: name, packagedBytes: packed.length, diskBytes: disk.length });
     }
-    check('7b. 包里 src/ 的每个文件都与工作区一致（代码必须逐字节相同；只有注释行不同会单列）', diffs.length === 0, {
+    const detail7b = {
       compared,
       diffCount: diffs.length,
       diffs: diffs.slice(0, 8),
@@ -256,8 +258,26 @@ if (!fs.existsSync(DIST_ASAR)) {
       commentNote: commentOnly.length
         ? `这 ${commentOnly.length} 个文件只有注释行不同（打包后源码被清理过），代码一致；要做到逐字节同源就重打一次包`
         : '',
-      hint: diffs.length ? '这些文件在包内与工作区代码不一致：重打一次包再发' : '',
-    });
+      releaseMode: releaseCheck === true,
+    };
+    if (diffs.length === 0) {
+      check('7b. 包里 src/ 的每个文件都与工作区一致（代码必须逐字节相同；只有注释行不同会单列）', true, detail7b);
+    } else if (releaseCheck === true) {
+      // 发版路径（make-release 会用 NYX_RELEASE_CHECK=1 调这里）：
+      // 包里不是当前源码打的，就是"发一个没审计过的包"，必须红。
+      check('7b. 包里 src/ 的每个文件都与工作区一致（代码必须逐字节相同；只有注释行不同会单列）', false, {
+        ...detail7b,
+        hint: '发版前必须重打包：node scripts/build-signed.js --config.directories.output=dist',
+      });
+    } else {
+      // 开发期：改了源码但还没重打包是正常状态。跳过而不是变绿，
+      // 且把差异与"发版时会变红"都打印出来，避免被当成同源。
+      console.log(`    · 包内有 ${diffs.length} 个文件与工作区不同：${diffs.slice(0, 5).map((d) => d.file).join('、')}${diffs.length > 5 ? ' 等' : ''}`);
+      skip(
+        '7b. 包里 src/ 的每个文件都与工作区一致',
+        `包不是当前源码打的（开发期正常，${diffs.length} 个文件差异）；发版时（NYX_RELEASE_CHECK=1）这一项会变红并要求重打包`,
+      );
+    }
 
     // 豁免本身也要有反例：否则「注释不同」会变成放行任何改动的后门。
     check('7c. 「只有注释不同」不会放过代码改动（自带反例）', (() => {
