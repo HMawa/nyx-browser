@@ -793,6 +793,111 @@ async function main() {
       }),
     );
 
+    /*
+     * aria-expanded 是「折叠卡片」唯一的可访问状态。它有两类错误：
+     * ① 挂在了不是按钮的东西上（读屏不会告诉你可以展开），或值写成 "yes"/"open" 这种非 true/false；
+     * ② 值不跟着真实状态走——用户按了回车，视觉铺开了，读屏还念「已折叠」。
+     * 所以这里不只查属性形状，还真按一次 Enter、一次空格，看 aria-expanded 与 .is-folded 有没有一起翻。
+     */
+    const expandShape = await settings.eval(`(() => {
+      const list = [...document.querySelectorAll('[aria-expanded]')];
+      const bad = [];
+      for (const el of list) {
+        const value = String(el.getAttribute('aria-expanded') || '');
+        const role = String(el.getAttribute('role') || '').toLowerCase();
+        const tag = el.tagName.toLowerCase();
+        const isButton = tag === 'button' || role === 'button';
+        if (!isButton || (value !== 'true' && value !== 'false')) {
+          bad.push({
+            tag,
+            role,
+            id: el.id || '',
+            cls: String(el.className || '').split(' ')[0],
+            value,
+          });
+        }
+      }
+      return { total: list.length, bad };
+    })()`);
+    const expandInfo = expandShape && typeof expandShape === 'object' ? expandShape : { total: 0, bad: [] };
+    printHits('设置页 aria-expanded 形状不对', expandInfo.bad || []);
+    check(
+      '设置页：aria-expanded 只挂在按钮上，值只能是 true/false',
+      expandInfo.total >= 5 && (expandInfo.bad || []).length === 0,
+      `带 aria-expanded 的元素 ${expandInfo.total} 个，不合格 ${(expandInfo.bad || []).length} 个`,
+    );
+
+    /*
+     * 按键之前先开焦点仿真：窗口不在前台时 document.hasFocus() 是 false，
+     * head.focus() 不生效（activeElement 停在原地），后续按 Enter 也就不会命中监听。
+     * 另外只能挑「当前可见分区」里的卡片头——收起的卡片在 display:none 的 section 里，压根不可聚焦。
+      */
+    await settings.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+
+    const foldState = async () =>
+      settings.eval(`(() => {
+        const heads = [...document.querySelectorAll('.info-card[data-fold-id] > .info-head.fold-head')]
+          .filter((h) => h.offsetParent !== null);
+        const head = heads[0];
+        const card = head ? head.parentElement : null;
+        if (!card) return null;
+        return {
+          id: card.dataset.foldId || '',
+          folded: card.classList.contains('is-folded'),
+          expanded: head.getAttribute('aria-expanded'),
+          focused: document.activeElement === head,
+        };
+      })()`);
+
+    const keyOnFold = async (key, code, vk, text) => {
+      const focused = await settings.eval(`(() => {
+        const heads = [...document.querySelectorAll('.info-card[data-fold-id] > .info-head.fold-head')]
+          .filter((h) => h.offsetParent !== null);
+        const head = heads[0];
+        if (!head) return { ok: false, reason: '没有可见的卡片头' };
+        head.focus();
+        return { ok: document.activeElement === head, id: (head.parentElement || {}).dataset ? head.parentElement.dataset.foldId : '' };
+      })()`);
+      if (!focused || focused.ok !== true) return { ok: false, focus: focused };
+      await settings.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key,
+        code,
+        windowsVirtualKeyCode: vk,
+        nativeVirtualKeyCode: vk,
+        text,
+      });
+      await settings.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key,
+        code,
+        windowsVirtualKeyCode: vk,
+        nativeVirtualKeyCode: vk,
+      });
+      await sleep(400);
+      const state = await foldState();
+      return { ok: true, focus: focused, state };
+    };
+
+    const before = await foldState();
+    const enter = await keyOnFold('Enter', 'Enter', 13, '\r');
+    const space = await keyOnFold(' ', 'Space', 32, ' ');
+    const flipOnce =
+      !!before &&
+      enter.ok === true &&
+      before.folded !== enter.state.folded &&
+      enter.state.expanded === (enter.state.folded ? 'false' : 'true');
+    const flipTwice =
+      enter.ok === true &&
+      space.ok === true &&
+      enter.state.folded !== space.state.folded &&
+      space.state.expanded === (space.state.folded ? 'false' : 'true');
+    check(
+      '设置页：Enter 与空格都能展开/收起，aria-expanded 跟着真实状态走',
+      flipOnce && flipTwice,
+      JSON.stringify({ before, enter, space, flipOnce, flipTwice }),
+    );
+
     /* ---------- 页面脚本异常 ---------- */
     const shellErrors = shell.exceptions();
     check('外壳无未捕获脚本异常', shellErrors.length === 0, shellErrors.slice(0, 3).join(' | '));

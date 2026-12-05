@@ -596,8 +596,9 @@ const STEPS = [
     script: 'verify-accessibility.js',
     // 2026-12-05 新增：图标按钮的内容是符号（⟳ ✕ ☆），Chromium 的名字计算里
     // 内容优先于 title，读屏会念「⟳」——要求这类按钮显式给念得懂的 aria-label；
-    // 再加两项：键盘焦点必须有可见焦点环（2.4.7），设置页可见文字对比度不低于 AA（1.4.3）。
-    items: '17 项',
+    // 再加三项：键盘焦点必须有可见焦点环（2.4.7），设置页可见文字对比度不低于 AA（1.4.3），
+    // 折叠卡片的 aria-expanded 形状正确且真按 Enter / 空格能翻转（读屏要能念对状态）。
+    items: '19 项',
     // 注意：这里**不能**写 runner: 'electron'。这个脚本自己就 spawn 一个
     // node_modules/electron/dist/electron.exe 再走 CDP，用 Electron 去跑它等于
     // 套两层 Electron，全量里会卡住直到超时（单跑 69 秒、全量里 300s / 600s 都被撞过）。
