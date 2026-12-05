@@ -584,7 +584,9 @@ const STEPS = [
     script: 'verify-packaged-provenance.js',
     // 2026-12-05：main.js 从「长度差 <1%」改成 sha256 相等，并新增「src/ 下每个文件逐个比」
     // 与「注释豁免自带反例」两项——长度近似会被"只重打 main.js"绕过去。
-    items: '13 项',
+    // 项数是声明的上限：开发期包比源码旧时 7b 会显式跳过（12 通过 + 1 跳过），
+    // 脚本自己会打印跳过原因；发版路径（NYX_RELEASE_CHECK=1）下它必须全绿。
+    items: '13 项（不一致时 1 项跳过）',
     timeoutMs: 60000,
   },
   {
@@ -851,6 +853,7 @@ function main() {
 
   console.log('');
   console.log('[回归] ===== 汇总 =====');
+  console.log('[回归] 说明：下面「项数」是脚本声明的上限；脚本内部按状态跳过某些项时，会在自己那段输出里打印跳过原因。');
   for (const r of results) {
     const mark = r.status === 'passed' ? '✔ 通过' : r.status === 'failed' ? '✘ 失败' : '— 跳过';
     const tail = r.status === 'passed' ? formatDuration(r.ms) : r.status === 'failed' ? `${r.reason}（${formatDuration(r.ms)}）` : r.reason;
