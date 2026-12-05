@@ -1309,6 +1309,9 @@ function wireNetIdentity() {
       // 脚本执行策略（清单 §7）：档位与例外名单都是随时可改的，进分区回读
       wireScriptPolicy();
       loadScriptPolicy();
+      // 拦截引擎（1.22 M1 T1.3）：档位与放行名单同样随时可改
+      wireBlocker();
+      loadBlocker();
     }
 
     // 扩展清单按需拉取：装载状态与文件系统耦合，进分区时读一次最新值
@@ -7112,6 +7115,163 @@ async function loadFootprint() {
       if (!SEC_LABELS[section]) return;
       activate(section);
     });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 拦截引擎（1.22 M1 T1.3）                                           */
+  /* ---------------------------------------------------------------- */
+
+  let blockerWired = false;
+
+  function blockerStatus(text, tone) {
+    const el = byId('blocker-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('is-warn', tone === 'warn');
+    el.classList.toggle('is-ok', tone === 'ok');
+  }
+
+  function renderBlocker(payload) {
+    if (!payload || payload.ok !== true) {
+      blockerStatus(tr('settings.dynamic.blockerReadFailed', '读不到拦截状态：{reason}', {
+        reason: (payload && payload.error) || tr('settings.dynamic.unknownReason', '原因未知'),
+      }), 'warn');
+      return;
+    }
+    const loaded = payload.loaded || {};
+    const modeLabel = (payload.modes || []).find((item) => item.mode === payload.mode);
+    const badge = byId('blocker-badge');
+    if (badge) {
+      badge.textContent = modeLabel ? modeLabel.label : payload.mode;
+      badge.className = `badge ${loaded.ok === true && payload.mode !== 'off' ? 'ok' : 'warn'}`;
+    }
+    for (const mode of ['off', 'standard', 'strict']) {
+      const el = byId(`blocker-mode-${mode}`);
+      if (el) el.checked = payload.mode === mode;
+    }
+    const summary = byId('blocker-summary');
+    if (summary) summary.textContent = payload.summary || '';
+
+    // 列表本身的账：几条规则、哪个版本、校验有没有过。数字来自主进程，界面不自己算。
+    const facts = byId('blocker-list-facts');
+    if (facts) {
+      if (loaded.ok !== true) {
+        facts.textContent = loaded.error || tr('settings.dynamic.blockerListFailed', '列表没载入，现在不拦任何请求。');
+        facts.classList.add('is-warn');
+      } else {
+        const stats = loaded.stats || {};
+        const hosts = Number(stats.blockHosts) || 0;
+        const paths = Number(stats.blockPaths) || 0;
+        const ignored = Number(stats.ignoredOptions) || 0;
+        facts.classList.remove('is-warn');
+        facts.textContent = tr(
+          'settings.dynamic.blockerListFacts',
+          '规则 {total} 条（域名 {hosts} / 路径 {paths}），清单版本 {version}，校验 {sha}。{ignored}',
+          {
+            total: Number(stats.rules) || hosts + paths,
+            hosts,
+            paths,
+            version: loaded.version || tr('settings.dynamic.unknown', '未知'),
+            sha: loaded.sha256 ? String(loaded.sha256).slice(0, 8) : tr('settings.dynamic.unknown', '未知'),
+            ignored: ignored > 0
+              ? tr('settings.dynamic.blockerIgnoredOptions', '另有 {n} 条写法的 $ 选项被忽略（不参与匹配）。', { n: ignored })
+              : '',
+          },
+        );
+      }
+    }
+
+    const list = byId('blocker-allow-list');
+    const empty = byId('blocker-allow-empty');
+    if (list && empty) {
+      list.textContent = '';
+      for (const host of payload.allow || []) {
+        const li = document.createElement('li');
+        const name = document.createElement('span');
+        name.className = 'site-host';
+        name.textContent = host;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn btn-mini';
+        remove.dataset.allow = host;
+        remove.textContent = tr('settings.dynamic.remove', '移除');
+        remove.setAttribute('aria-label', tr('settings.dynamic.blockerAllowRemove', '不再放行 {host}', { host }));
+        li.appendChild(name);
+        li.appendChild(remove);
+        list.appendChild(li);
+      }
+      empty.hidden = (payload.allow || []).length > 0;
+    }
+  }
+
+  async function loadBlocker() {
+    try {
+      renderBlocker(await window.nyx.blockerState());
+    } catch (err) {
+      blockerStatus(tr('settings.dynamic.blockerReadFailed', '读不到拦截状态：{reason}', {
+        reason: (err && err.message) || tr('settings.dynamic.unknownReason', '原因未知'),
+      }), 'warn');
+    }
+  }
+
+  async function saveBlocker(patch) {
+    let res = null;
+    try {
+      res = await window.nyx.blockerSet(patch);
+    } catch (err) {
+      blockerStatus(tr('settings.dynamic.blockerSaveFailed', '没改成：{reason}', {
+        reason: (err && err.message) || tr('settings.dynamic.unknownReason', '原因未知'),
+      }), 'warn');
+      return false;
+    }
+    if (!res || res.ok !== true) {
+      blockerStatus(tr('settings.dynamic.blockerSaveFailed', '没改成：{reason}', {
+        reason: (res && res.error) || tr('settings.dynamic.unknownReason', '原因未知'),
+      }), 'warn');
+      return false;
+    }
+    renderBlocker(res);
+    blockerStatus(tr('settings.dynamic.blockerSaved', '已生效。'), 'ok');
+    return true;
+  }
+
+  function wireBlocker() {
+    if (blockerWired) return;
+    blockerWired = true;
+    for (const mode of ['off', 'standard', 'strict']) {
+      const el = byId(`blocker-mode-${mode}`);
+      if (!el) continue;
+      el.addEventListener('change', () => {
+        if (el.checked) saveBlocker({ mode });
+      });
+    }
+    const add = byId('btn-blocker-allow-add');
+    const input = byId('blocker-allow-input');
+    if (add && input) {
+      add.addEventListener('click', () => {
+        const value = input.value.trim();
+        if (!value) {
+          blockerStatus(tr('settings.dynamic.blockerAllowNeedValue', '先填一个域名，再点加入放行。'), 'warn');
+          return;
+        }
+        saveBlocker({ addAllow: value }).then((ok) => {
+          if (ok) input.value = '';
+        });
+      });
+      input.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        add.click();
+      });
+    }
+    const list = byId('blocker-allow-list');
+    if (list) {
+      list.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-allow]');
+        if (!btn) return;
+        saveBlocker({ removeAllow: btn.dataset.allow });
+      });
+    }
   }
 
   init();

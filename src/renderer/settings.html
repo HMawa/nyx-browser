@@ -540,6 +540,58 @@
               </div>
             </section>
 
+            <section class="info-card card-wide fx-reveal" id="blocker-card" style="--fx-delay: 0.03s;">
+              <div class="info-head" role="button" tabindex="0" title="拦截引擎：点击铺开或收回" data-i18n-title="settings.body.blockerHead">
+                <h3 data-i18n="settings.card.blocker">拦截引擎</h3>
+                <span class="badge" id="blocker-badge">—</span>
+              </div>
+              <div class="info-body">
+                <p class="hint" data-i18n="settings.body.blockerIntro">
+                  按域名与路径拦广告、统计脚本。默认「不拦截」——装完不会突然少一堆东西；
+                  隐私模式一律按「严格」跑，不受这里的档位影响。
+                </p>
+                <div class="radio-row" role="radiogroup" aria-label="拦截档位" data-i18n-aria-label="settings.body.blockerModeGroup">
+                  <label class="radio-item">
+                    <input type="radio" name="blocker-mode" id="blocker-mode-off" value="off">
+                    <span>
+                      <strong data-i18n="settings.body.blockerModeOff">不拦截</strong>
+                      <em data-i18n="settings.body.blockerModeOffNote">一个请求都不拦，规则只载入不生效。</em>
+                    </span>
+                  </label>
+                  <label class="radio-item">
+                    <input type="radio" name="blocker-mode" id="blocker-mode-standard" value="standard">
+                    <span>
+                      <strong data-i18n="settings.body.blockerModeStandard">标准</strong>
+                      <em data-i18n="settings.body.blockerModeStandardNote">只用随包列表（手写的少量常见广告与统计域）。</em>
+                    </span>
+                  </label>
+                  <label class="radio-item">
+                    <input type="radio" name="blocker-mode" id="blocker-mode-strict" value="strict">
+                    <span>
+                      <strong data-i18n="settings.body.blockerModeStrict">严格</strong>
+                      <em data-i18n="settings.body.blockerModeStrictNote">随包列表 + 更宽的规则；拦得更狠，也更容易误伤。</em>
+                    </span>
+                  </label>
+                </div>
+                <p class="hint" id="blocker-summary" role="status" aria-live="polite">正在读取拦截状态…</p>
+                <p class="hint" id="blocker-list-facts"></p>
+
+                <div class="blocker-allow">
+                  <p class="hint" data-i18n="settings.body.blockerAllowIntro">
+                    站点放行：这些站点上一律不拦（可以粘整条网址，会自动取域名）。
+                    放行只影响拦截，不影响隐私模式的其它约束。
+                  </p>
+                  <div class="row-inline">
+                    <input type="text" id="blocker-allow-input" placeholder="example.com" autocomplete="off" aria-label="要放行的站点域名" data-i18n-placeholder="settings.body.blockerAllowPlaceholder" data-i18n-aria-label="settings.body.blockerAllowLabel">
+                    <button type="button" class="btn btn-mini" id="btn-blocker-allow-add" data-i18n="settings.body.blockerAllowAdd">加入放行</button>
+                  </div>
+                  <ul class="blocker-allow-list" id="blocker-allow-list"></ul>
+                  <p class="hint" id="blocker-allow-empty" data-i18n="settings.body.blockerAllowEmpty">还没有放行任何站点。</p>
+                  <p class="hint" id="blocker-status" role="status" aria-live="polite"></p>
+                </div>
+              </div>
+            </section>
+
             <section class="info-card fx-reveal" style="--fx-delay: 0.04s;">
               <div class="info-head" role="button" tabindex="0" title="录屏与被远控检测：点击铺开或收回">
                 <h3 data-i18n="settings.card.screenWatch">录屏与被远控检测</h3>

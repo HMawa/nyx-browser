@@ -187,6 +187,33 @@ check('sessions.js 的监听器里读可替换决策器，返回 null 就回退'
 check('preload 暴露 blockerState', preloadText.includes("blockerState: () => ipcRenderer.invoke('nyx:blocker:state')"), 'blockerState');
 check('随包列表与清单都在（含 SOURCES.md 说明来源）', fs.existsSync(realList) && fs.existsSync(realManifest) && fs.existsSync(path.join(FILTER_DIR, 'SOURCES.md')), '三件齐');
 
+console.log('\n界面与 IPC（T1.3）');
+
+const settingsHtml = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'settings.html'), 'utf8');
+const settingsJs = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'settings.js'), 'utf8');
+const zhPack = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'locales', 'zh-CN.json'), 'utf8'));
+const enPack = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'locales', 'en-US.json'), 'utf8'));
+
+check('设置页有「拦截引擎」卡片，三个档位单选都在', settingsHtml.includes('id="blocker-card"') && ['off', 'standard', 'strict'].every((mode) => settingsHtml.includes(`id="blocker-mode-${mode}"`)), 'card + 3 radios');
+check('放行输入框 / 加入按钮 / 名单 / 空态齐', ['blocker-allow-input', 'btn-blocker-allow-add', 'blocker-allow-list', 'blocker-allow-empty', 'blocker-summary', 'blocker-status'].every((id) => settingsHtml.includes(`id="${id}"`)), '六件');
+check('卡片文案全部带 data-i18n 标记（不是写死中文）', (() => {
+  const keys = Array.from(settingsHtml.matchAll(/data-i18n(?:-title|-placeholder|-aria-label)?="(settings\.(?:card|body)\.blocker[^"]*)"/g), (m) => m[1]);
+  return keys.length >= 14 && keys.every((key) => Object.prototype.hasOwnProperty.call(zhPack, key) && Object.prototype.hasOwnProperty.call(enPack, key));
+})(), '键齐两包');
+check('settings.js 在隐私分区里装配并载入拦截卡片', settingsJs.includes('wireBlocker();') && settingsJs.includes('loadBlocker();'), '两个调用');
+check('改档位 / 加放行 / 移出放行都走 blockerSet', settingsJs.includes('window.nyx.blockerSet(patch)') && settingsJs.includes('saveBlocker({ mode })') && settingsJs.includes('saveBlocker({ addAllow: value })') && settingsJs.includes('saveBlocker({ removeAllow: btn.dataset.allow })'), '三种改法');
+check('preload 暴露 blockerSet', preloadText.includes("blockerSet: (payload) => ipcRenderer.invoke('nyx:blocker:set'"), 'blockerSet');
+check('主进程 set 校验档位、落盘失败不假装成功', /ipcMain\.handle\('nyx:blocker:set'/.test(mainText) && mainText.includes('没有这个拦截档位') && mainText.includes("if (!saved.ok)"), '校验 + 失败分支');
+check('主进程 set 落盘后更新内存并记诊断', mainText.includes('runtime.blockerPrefs = saved.prefs') && mainText.includes('BLOCKER_PREFS_UPDATED') && mainText.includes('BLOCKER_PREFS_SAVE_FAILED'), '内存 + 诊断');
+check('界面文案里的动态句子全走 tr()（不写死中文赋值）', (() => {
+  const section = settingsJs.slice(settingsJs.indexOf('/* 拦截引擎（1.22 M1 T1.3）'));
+  // 拦截卡片自己的函数体里，任何 textContent = '…中文…' 都不允许
+  const banned = /textContent\s*=\s*'[^']*[\u4e00-\u9fff][^']*'/g;
+  const hits = section.match(banned) || [];
+  return section.length > 500 && hits.length === 0;
+})(), 'tr() 全覆盖');
+
+
 
 console.log(`\n结果：${passed} 项通过，${failed} 项失败`);
 if (failures.length) {

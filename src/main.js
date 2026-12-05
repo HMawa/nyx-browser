@@ -6297,8 +6297,7 @@ function registerIpc() {
   /* ---------------------------------------------------------------- */
 
   // 只读状态：设置页与诊断都要能看见「现在拦不拦、几条规则、有没有加载失败」。
-  // 写操作（改档位 / 站点放行）与界面在 T1.3 一起做，避免半截功能先露出去。
-  ipcMain.handle('nyx:blocker:state', () => {
+  const blockerState = () => {
     const prefs = runtime.blockerPrefs || blockerCore.sanitizePrefs(null);
     const loaded = runtime.blocker || { ok: false, stats: null, error: '还没载入（启动阶段未执行）' };
     return {
@@ -6315,6 +6314,54 @@ function registerIpc() {
         error: loaded.ok ? '' : loaded.error || '',
       },
     };
+  };
+
+  ipcMain.handle('nyx:blocker:state', () => blockerState());
+
+  /**
+   * 改档位 / 改站点放行（1.22 M1 T1.3）。
+   *
+   * 为什么一次只接受一种改法：档位与名单来自同一个界面，但「改档位」不该顺手改名单——
+   * 一次请求只做一件事，出错时用户能看出是哪一步没成。
+   * 落盘失败时**不假装成功**：回 ok:false + 中文原因，界面上必须看得见。
+   */
+  ipcMain.handle('nyx:blocker:set', (_event, payload) => {
+    const input = payload || {};
+    const current = runtime.blockerPrefs || blockerCore.sanitizePrefs(null);
+    let next = { mode: current.mode, allow: current.allow.slice() };
+    let what = '';
+    if (typeof input.mode === 'string') {
+      if (!blockerCore.MODES.includes(input.mode)) {
+        return { ok: false, error: `没有这个拦截档位：${input.mode}` };
+      }
+      next.mode = input.mode;
+      what = `档位改为「${blockerCore.MODE_LABELS[input.mode]}」`;
+    } else if (typeof input.addAllow === 'string' && input.addAllow.trim()) {
+      next.allow = blockerCore.sanitizeAllow(next.allow.concat([input.addAllow]));
+      what = `放行站点加入 ${input.addAllow.trim()}`;
+    } else if (typeof input.removeAllow === 'string' && input.removeAllow.trim()) {
+      const target = input.removeAllow.trim().toLowerCase();
+      next.allow = next.allow.filter((item) => item !== target);
+      what = `站点放行移除 ${target}`;
+    } else if (input.clearAllow === true) {
+      next.allow = [];
+      what = '清空站点放行名单';
+    } else {
+      return { ok: false, error: '这次请求没说要改什么。' };
+    }
+
+    const saved = blockerCore.writePrefs(fs, userDataFile('blocker.json'), next, Date.now());
+    if (!saved.ok) {
+      diagnostics.error('BLOCKER_PREFS_SAVE_FAILED', saved.error || '拦截设置没能保存');
+      return { ok: false, error: saved.error || '拦截设置没能保存到磁盘。' };
+    }
+    runtime.blockerPrefs = saved.prefs;
+    console.log(`[Nyx] 拦截设置：${what}（现在：${blockerCore.describeState(saved.prefs, runtime.blocker)}）`);
+    diagnostics.info('BLOCKER_PREFS_UPDATED', `拦截设置已更新：${what}`, {
+      mode: saved.prefs.mode,
+      allow: saved.prefs.allow,
+    });
+    return blockerState();
   });
 
   ipcMain.handle('nyx:diagnostics:clear', () => diagnostics.clear());

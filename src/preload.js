@@ -482,6 +482,9 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 拦截引擎当前状态（1.22 M1）：档位、规则数、列表有没有校验失败 */
   blockerState: () => ipcRenderer.invoke('nyx:blocker:state'),
 
+  /** 改拦截档位 / 站点放行（1.22 M1）：一次只改一件事，失败回中文原因 */
+  blockerSet: (payload) => ipcRenderer.invoke('nyx:blocker:set', payload || {}),
+
   /* ---------------- 主界面加载失败页（A4） ---------------- */
 
   /** 重试当前标签上一次失败的地址 */

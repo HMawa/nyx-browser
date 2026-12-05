@@ -79,6 +79,9 @@
  * 73. scripts/verify-installer-gate.js（安装器 e2e 日常门禁：e2e 脚本支持 --cross/--from、四条链路齐、发版侧会跑、夜间链路与计划任务默认不提权、最近一次结论是通过且不超过 14 天、当前版本包与旧基线都在、能判定是否提权；`--run` 或 NYX_INSTALLER_E2E=1 才真跑，13 项通过 + 1 项按策略跳过（跳过项不计入通过数）；纯 Node）
  * 74. scripts/verify-packaged-provenance.js（交付物断言：从 app.asar 里抽出源码与 package.json，证明「包里跑的就是审计过的那份代码」——代码级 sandbox:false 必须为 0（注释单独列）、sandbox:true 处数与源码一致、版本号与工作区一致、main.js 与工作区 sha256 相等、包内 src/ 每个文件逐个比（只有注释行不同会单列，且该豁免自带反例）、已安装目录同样检查，13 项；纯 Node）
  * 75. scripts/verify-accessibility.js（无障碍实测：真起 Electron 打开外壳与设置页，用 CDP 取可访问性树——可交互控件必须念得出名字、图标按钮要念出词而不是符号（⟳ ✕ ☆ 这类必须给 aria-label）、没有「无角色却可聚焦」、标题层级 1–6、连按 5 次 Tab 焦点落在新的可朗读元素上、焦点元素必须有可见焦点环（WCAG 2.4.7）、设置页可见文字对比度不低于 AA（WCAG 1.4.3，正文 4.5 / 大字 3），17 项；必须由 Electron 运行）
+ * 76. scripts/verify-risk-chain.js（风险组合链：协议白名单与拦截列表合成一个决策，优先级为 协议 > 站点放行 > 拦截列表，且全仓只有一个 onBeforeRequest，13 项；纯 Node）
+ * 77. scripts/verify-blocklist.js（拦截列表：ABP 子集与 hosts 的解析、$ 选项与坏行必须报出、域名与子域匹配、路径通配、@@ 例外优先、合并去重、中文结论，以及设置页档位与站点放行的接线与落盘失败分支，70 项；纯 Node）
+ * 78. scripts/verify-blocker-e2e.js（拦截引擎真机：起 Electron 开一个真标签发一次真实广告域请求，用 CDP 的 Network.loadingFailed 证明「标准档被取消且原因是 ERR_BLOCKED_BY_CLIENT」、放行后立刻不再被取消、移除放行又恢复拦截、设置写进 blocker.json，16 项；起 Electron，断网也不会假红）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -616,7 +619,16 @@ const STEPS = [
   {
     label: '拦截列表解析与匹配',
     script: 'verify-blocklist.js',
-    items: '61 项',
+    items: '70 项',
+  },
+  // 2026-12-05（1.22 M1 T1.3）：真机验证档位与站点放行。判据是 CDP 的
+  // Network.loadingFailed 里出现 ERR_BLOCKED_BY_CLIENT——纯函数证明不了监听器真的挂上了。
+  // 这一步不能写 runner: 'electron'：脚本自己 spawn electron.exe，套两层会挂到超时。
+  {
+    label: '拦截引擎真机（档位 / 放行 / 持久化）',
+    script: 'verify-blocker-e2e.js',
+    items: '16 项',
+    timeoutMs: 180000,
   },
 ];
 
