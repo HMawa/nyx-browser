@@ -604,6 +604,13 @@ const STEPS = [
     // 套两层 Electron，全量里会卡住直到超时（单跑 69 秒、全量里 300s / 600s 都被撞过）。
     timeoutMs: 600000,
   },
+  // 2026-12-05（1.22 M1 T1.1）：组合链改造。协议风控行为不变，新增「站点放行 → 拦截列表」
+  // 两段合成，优先级为 协议 > 放行名单 > 拦截列表；并静态钉住「全仓只有一个 onBeforeRequest」。
+  {
+    label: '风险组合链（协议 > 放行 > 列表）',
+    script: 'verify-risk-chain.js',
+    items: '13 项',
+  },
 ];
 
 function nowMs() {
