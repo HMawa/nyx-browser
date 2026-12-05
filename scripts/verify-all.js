@@ -78,7 +78,7 @@
  * 72. scripts/verify-ipc-capability.js（IPC 能力分级：网页标签只放页面上下文那 6 条、外壳与设置页全放行但排除页面通道、五个浮层各只放自己那一小块、引导/动画/自检页一律拒、认不出出处一律拒；再用每个 preload 里真实出现的通道做交叉校验，证明分级不会打断功能，21 项；纯 Node）
  * 73. scripts/verify-installer-gate.js（安装器 e2e 日常门禁：e2e 脚本支持 --cross/--from、四条链路齐、发版侧会跑、夜间链路与计划任务默认不提权、最近一次结论是通过且不超过 14 天、当前版本包与旧基线都在、能判定是否提权；`--run` 或 NYX_INSTALLER_E2E=1 才真跑，13 项通过 + 1 项按策略跳过（跳过项不计入通过数）；纯 Node）
  * 74. scripts/verify-packaged-provenance.js（交付物断言：从 app.asar 里抽出源码与 package.json，证明「包里跑的就是审计过的那份代码」——代码级 sandbox:false 必须为 0（注释单独列）、sandbox:true 处数与源码一致、版本号与工作区一致、main.js 与工作区 sha256 相等、包内 src/ 每个文件逐个比（只有注释行不同会单列，且该豁免自带反例）、已安装目录同样检查，13 项；纯 Node）
- * 75. scripts/verify-accessibility.js（无障碍实测：真起 Electron 打开外壳与设置页，用 CDP 取可访问性树——可交互控件必须念得出名字、图标按钮要念出词而不是符号（⟳ ✕ ☆ 这类必须给 aria-label）、没有「无角色却可聚焦」、标题层级 1–6、连按 5 次 Tab 焦点落在新的可朗读元素上，15 项；必须由 Electron 运行）
+ * 75. scripts/verify-accessibility.js（无障碍实测：真起 Electron 打开外壳与设置页，用 CDP 取可访问性树——可交互控件必须念得出名字、图标按钮要念出词而不是符号（⟳ ✕ ☆ 这类必须给 aria-label）、没有「无角色却可聚焦」、标题层级 1–6、连按 5 次 Tab 焦点落在新的可朗读元素上、焦点元素必须有可见焦点环（WCAG 2.4.7）、设置页可见文字对比度不低于 AA（WCAG 1.4.3，正文 4.5 / 大字 3），17 项；必须由 Electron 运行）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -594,9 +594,10 @@ const STEPS = [
     // 打开外壳与设置页、用 CDP 取可访问性树，再按 Tab 走一遍焦点顺序。
     label: '无障碍实测（可访问性树与焦点顺序）',
     script: 'verify-accessibility.js',
-    // 2026-12-05 新增一项：图标按钮的内容是符号（⟳ ✕ ☆），Chromium 的名字计算里
-    // 内容优先于 title，读屏会念「⟳」——要求这类按钮显式给念得懂的 aria-label。
-    items: '15 项',
+    // 2026-12-05 新增：图标按钮的内容是符号（⟳ ✕ ☆），Chromium 的名字计算里
+    // 内容优先于 title，读屏会念「⟳」——要求这类按钮显式给念得懂的 aria-label；
+    // 再加两项：键盘焦点必须有可见焦点环（2.4.7），设置页可见文字对比度不低于 AA（1.4.3）。
+    items: '17 项',
     // 注意：这里**不能**写 runner: 'electron'。这个脚本自己就 spawn 一个
     // node_modules/electron/dist/electron.exe 再走 CDP，用 Electron 去跑它等于
     // 套两层 Electron，全量里会卡住直到超时（单跑 69 秒、全量里 300s / 600s 都被撞过）。

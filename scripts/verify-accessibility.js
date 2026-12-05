@@ -393,6 +393,142 @@ async function keyboardWalk(cdp, steps) {
   return records;
 }
 
+/**
+ * 键盘焦点是否有可见指示（WCAG 2.4.7）。
+ *
+ * 只认两件事：outline 有宽度且不是 none，或者有非 none 的 box-shadow。
+ * Chromium 的默认 focus ring 走 :focus-visible，所以必须先让 focus emulation 生效
+ * （keyboardWalk 已经打开），否则量到的永远是 none。
+ */
+async function readFocusRing(cdp) {
+  return cdp.eval(`(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return { missing: true };
+    const cs = getComputedStyle(el);
+    const width = parseFloat(cs.outlineWidth) || 0;
+    const ring = {
+      tag: String(el.tagName || '').toLowerCase(),
+      id: el.id || '',
+      outlineStyle: cs.outlineStyle,
+      outlineWidth: cs.outlineWidth,
+      outlineColor: cs.outlineColor,
+      boxShadow: String(cs.boxShadow || '').slice(0, 60),
+    };
+    ring.visible = (cs.outlineStyle !== 'none' && width >= 1) || (cs.boxShadow && cs.boxShadow !== 'none');
+    return ring;
+  })()`);
+}
+
+/**
+ * 文字与背景的对比度抽样（WCAG 1.4.3：正文 4.5:1、大字 3:1）。
+ *
+ * 只做"能算准"的样本：
+ *  - 元素自己有直接文字（子元素里的字算子元素的）；
+ *  - 祖先链上没有 background-image / 渐变（算不出来就不冒充算过，单独计数）；
+ *  - 背景色逐层按 alpha 合成，body 之前用主题的底色兜底。
+ * 这是近似值，不是浏览器渲染的真实像素；所以断言只看"有没有低于阈值"，
+ * 并在 detail 里把所有低于阈值的样本列出来，方便人工复核。
+ */
+async function contrastReport(cdp, limit) {
+  return cdp.eval(`(() => {
+    const parse = (value) => {
+      const m = String(value || '').match(/rgba?\\(([^)]+)\\)/);
+      if (!m) return null;
+      const parts = m[1].split(',').map((n) => parseFloat(n));
+      if (parts.length < 3 || parts.slice(0, 3).some((n) => !Number.isFinite(n))) return null;
+      return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 && Number.isFinite(parts[3]) ? parts[3] : 1 };
+    };
+    // 把 fg（可能半透明）合成到不透明底色 bg 上
+    const blend = (fg, bg) => ({
+      r: fg.r * fg.a + bg.r * (1 - fg.a),
+      g: fg.g * fg.a + bg.g * (1 - fg.a),
+      b: fg.b * fg.a + bg.b * (1 - fg.a),
+    });
+    const lum = (c) => {
+      const f = (v) => {
+        const x = v / 255;
+        return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    };
+    const ratio = (a, b) => {
+      const l1 = lum(a);
+      const l2 = lum(b);
+      const hi = Math.max(l1, l2);
+      const lo = Math.min(l1, l2);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+
+    // 从元素往上收集背景，遇到不透明就停；顺带发现渐变/图片就放弃这个样本
+    const backgroundOf = (el) => {
+      const layers = [];
+      let node = el;
+      while (node && node.nodeType === 1) {
+        const cs = getComputedStyle(node);
+        if (cs.backgroundImage && cs.backgroundImage !== 'none') return { unknown: 'background-image' };
+        const c = parse(cs.backgroundColor);
+        if (c && c.a > 0) {
+          layers.push(c);
+          if (c.a >= 1) break;
+        }
+        node = node.parentElement;
+      }
+      const bodyColor = parse(getComputedStyle(document.body).backgroundColor);
+      let base = bodyColor && bodyColor.a >= 1 ? bodyColor : { r: 0, g: 0, b: 0, a: 1 };
+      for (let i = layers.length - 1; i >= 0; i -= 1) base = blend(layers[i], base);
+      return { color: base };
+    };
+
+    const hasDirectText = (el) => {
+      for (const child of el.childNodes) {
+        if (child.nodeType === 3 && String(child.nodeValue || '').trim().length >= 2) return String(child.nodeValue).trim();
+      }
+      return '';
+    };
+
+    const samples = [];
+    let skipped = 0;
+    const all = document.querySelectorAll('body *');
+    for (const el of all) {
+      if (el.closest('.sr-only') || el.getAttribute('aria-hidden') === 'true') continue;
+      const text = hasDirectText(el);
+      if (!text) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.5) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) continue;
+      const fg = parse(cs.color);
+      if (!fg) { skipped += 1; continue; }
+      const bg = backgroundOf(el);
+      if (bg.unknown) { skipped += 1; continue; }
+      const size = parseFloat(cs.fontSize) || 0;
+      const weight = Number(cs.fontWeight) || 400;
+      const large = size >= 24 || (size >= 18.66 && weight >= 700);
+      const need = large ? 3 : 4.5;
+      const fgOnBg = blend(fg, bg.color);
+      const r = ratio(fgOnBg, bg.color);
+      samples.push({
+        tag: String(el.tagName || '').toLowerCase(),
+        id: el.id || '',
+        cls: String(el.className || '').slice(0, 24),
+        text: text.slice(0, 28),
+        size: Math.round(size * 10) / 10,
+        weight,
+        ratio: Math.round(r * 100) / 100,
+        need,
+      });
+    }
+    const bad = samples.filter((s) => s.ratio < s.need).sort((a, b) => a.ratio - b.ratio);
+    return {
+      checked: samples.length,
+      skipped,
+      badCount: bad.length,
+      worst: bad.slice(0, ${Number(limit) || 8}),
+      min: samples.reduce((acc, s) => Math.min(acc, s.ratio), 99),
+    };
+  })()`);
+}
+
 /* ---------------- 主流程 ---------------- */
 
 async function main() {
@@ -530,6 +666,23 @@ async function main() {
       `${spoken.length}/5 个落点可朗读｜${focusSteps.map((s) => `${s.ax ? s.ax.role : '?'}:${s.ax && s.ax.name ? s.ax.name : '(空)'}`).join(' → ')}`,
     );
 
+    /* ---------- 键盘焦点必须有可见指示（WCAG 2.4.7） ---------- */
+    const ring = await readFocusRing(shell);
+    check(
+      '外壳：键盘焦点的元素有可见焦点环（outline 或 box-shadow）',
+      !!ring && ring.visible === true,
+      ring && ring.missing ? '没有焦点元素' : JSON.stringify(ring),
+    );
+
+    /* ---------- 文字对比度：外壳只有顶栏，样本太少，这里只打印不作断言 ---------- */
+    const shellContrast = await contrastReport(shell, 5);
+    if (shellContrast) {
+      console.log(
+        `    [对比度] 外壳样本 ${shellContrast.checked} 个（跳过 ${shellContrast.skipped} 个算不准的），` +
+          `最低 ${shellContrast.min}:1，低于阈值 ${shellContrast.badCount} 个——真正的正文在标签页里，下面在设置页上判。`,
+      );
+    }
+
     /* ---------- 打开设置页 ---------- */
     const gearOpen = await shell.eval(`(async () => {
       const btn = document.getElementById('btn-proxy');
@@ -616,6 +769,28 @@ async function main() {
       '设置页：有标题层级且 level 在 1–6',
       settingsAcc.headings.size > 0 && settingsAcc.badHeadings.size === 0,
       `标题 ${settingsAcc.headings.size} 个（${describeLevels([...settingsAcc.headings.values()])}），level 越界 ${settingsAcc.badHeadings.size} 个`,
+    );
+
+    /* ---------- 设置页文字对比度（这里才是正文密度最高的界面） ---------- */
+    const contrast = await contrastReport(settings, 10);
+    if (contrast && Array.isArray(contrast.worst)) {
+      for (const item of contrast.worst) {
+        console.log(
+          `    [对比度] ${item.ratio}:1（要求 ${item.need}）｜${item.tag}${item.id ? `#${item.id}` : ''}` +
+            `.${item.cls}｜${item.size}px/${item.weight}｜「${item.text}」`,
+        );
+      }
+    }
+    check(
+      '设置页：可见文字对比度不低于 AA 阈值（正文 4.5、大字 3）',
+      !!contrast && contrast.checked >= 30 && contrast.badCount === 0,
+      JSON.stringify({
+        checked: contrast && contrast.checked,
+        skipped: contrast && contrast.skipped,
+        badCount: contrast && contrast.badCount,
+        min: contrast && contrast.min,
+        worst: contrast && contrast.worst && contrast.worst.slice(0, 6),
+      }),
     );
 
     /* ---------- 页面脚本异常 ---------- */
