@@ -611,6 +611,13 @@ const STEPS = [
     script: 'verify-risk-chain.js',
     items: '13 项',
   },
+  // 2026-12-05（1.22 M1 T1.2）：拦截列表解析。只认 ABP 的一个子集，不支持的写法
+  // （元素隐藏、正则、域名通配）必须进 badLines 报出来——静默丢弃会让用户以为已经拦住了。
+  {
+    label: '拦截列表解析与匹配',
+    script: 'verify-blocklist.js',
+    items: '61 项',
+  },
 ];
 
 function nowMs() {

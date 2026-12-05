@@ -1,0 +1,9 @@
+{
+  "name": "Nyx 随包基础列表",
+  "file": "nyx-basic.txt",
+  "version": "2026.12.05",
+  "rules": 50,
+  "sha256": "3797b0e06fdf897f7d741302bcd34a0d2c4dd86b3584f295a190b11770c15208",
+  "generatedAt": "2026-12-05",
+  "note": "手写规则，无第三方版权；改动 nyx-basic.txt 必须同步这里的 sha256，否则加载会被判校验失败。"
+}

@@ -220,13 +220,24 @@ if (!fs.existsSync(DIST_ASAR)) {
     });
     const packagedHash = sha(distMain);
     const sourceHash = sha(Buffer.from(sourceMain, 'utf8'));
-    check('7. 包内 main.js 与工作区逐字节相同（sha256 相等，不再用长度近似）', packagedHash === sourceHash, {
-      packagedBytes: distMain.length,
-      sourceBytes: Buffer.byteLength(sourceMain, 'utf8'),
-      packaged: packagedHash,
-      source: sourceHash,
-      hint: packagedHash === sourceHash ? '' : '源码改过但包没重打：node scripts/build-signed.js',
-    });
+    // 开发期源码会一直往前走，包只在发版时重打——所以这里与 7b 同一个三态：
+    // 相同 → 通过；不同且发版模式 → 红；不同且开发期 → 显式跳过（并打印两边的 sha 前缀）。
+    if (packagedHash === sourceHash) {
+      check('7. 包内 main.js 与工作区逐字节相同（sha256 相等，不再用长度近似）', true, {
+        bytes: distMain.length,
+        sha: packagedHash,
+      });
+    } else if (releaseCheck === true) {
+      check('7. 包内 main.js 与工作区逐字节相同（sha256 相等，不再用长度近似）', false, {
+        packagedBytes: distMain.length,
+        sourceBytes: Buffer.byteLength(sourceMain, 'utf8'),
+        packaged: packagedHash,
+        source: sourceHash,
+        hint: '源码改过但包没重打：node scripts/build-signed.js',
+      });
+    } else {
+      skip('7. 包内 main.js 与工作区逐字节相同', `开发期源码已前进（包 ${packagedHash.slice(0, 8)} / 源码 ${sourceHash.slice(0, 8)}），发版时会变红`);
+    }
 
     // 只查 main.js 会被"别的文件没重打包"绕过去（1.21.1 就是这么漏的）：
     // 包里 src/ 下每个文件都跟工作区同名文件比 sha256，一个不同就红。

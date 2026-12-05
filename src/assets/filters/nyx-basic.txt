@@ -1,0 +1,59 @@
+! Nyx 随包拦截列表（手写，无第三方版权）
+!
+! 说明：
+!   1. 这份列表由 Nyx 自己维护，规则很少，只覆盖最常见的广告与统计域。
+!   2. 刻意不引入 EasyList 等第三方列表：那些列表的许可要求署名与版本记录，
+!      分发方式尚未核实完，宁可不带也不带一个说不清出处的。
+!   3. 支持的写法见 src/core/blocklist.js：||域名^、||域名/路径*、@@ 放行例外、hosts 两列。
+!   4. 不支持的写法（元素隐藏 ##、正则 /…/、域名通配）会被解析器报出来，不会静默忽略。
+
+||doubleclick.net^
+||googlesyndication.com^
+||googletagmanager.com^
+||google-analytics.com^
+||adservice.google.com^
+||pagead2.googlesyndication.com^
+||scorecardresearch.com^
+||quantserve.com^
+||criteo.com^
+||criteo.net^
+||taboola.com^
+||outbrain.com^
+||zedo.com^
+||adnxs.com^
+||rubiconproject.com^
+||pubmatic.com^
+||openx.net^
+||casalemedia.com^
+||moatads.com^
+||advertising.com^
+||smartadserver.com^
+||media.net^
+||yieldmo.com^
+||sharethrough.com^
+||teads.tv^
+||hotjar.com^
+||fullstory.com^
+||mouseflow.com^
+||clarity.ms^
+||branch.io^
+||appsflyer.com^
+||adjust.com^
+||kochava.com^
+||onesignal.com^
+||segment.io^
+||segment.com^
+||mixpanel.com^
+||amplitude.com^
+||heap.io^
+||statcounter.com^
+||adsterra.com^
+||propellerads.com^
+||popads.net^
+||revcontent.com^
+||mgid.com^
+||zergnet.com^
+||linkbux.com^
+||adroll.com^
+||bing.com/bat.js
+||bat.bing.com^

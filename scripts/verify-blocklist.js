@@ -1,0 +1,195 @@
+'use strict';
+
+/**
+ * 拦截列表解析与匹配（M1 T1.2）
+ *
+ * 纯 Node：src/core/blocklist.js 与 src/core/blocker.js 都不 require 任何东西，
+ * 文件与哈希都从外面传进来，所以这里不需要起 Electron。
+ * 覆盖四件事：解析（支持/不支持的写法都要有明确态度）、匹配（域名/子域/路径通配/例外）、
+ * 随包列表载入（哈希对不上必须拒）、档位与站点放行。
+ */
+
+const path = require('node:path');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const os = require('node:os');
+
+const ROOT = path.resolve(__dirname, '..');
+const bl = require(path.join(ROOT, 'src', 'core', 'blocklist.js'));
+const blocker = require(path.join(ROOT, 'src', 'core', 'blocker.js'));
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function check(name, ok, detail) {
+  if (ok) {
+    passed += 1;
+    console.log(`  ✔ ${name}${detail ? `｜${detail}` : ''}`);
+  } else {
+    failed += 1;
+    failures.push(name);
+    console.log(`  ✘ ${name}${detail ? `｜${detail}` : ''}`);
+  }
+}
+
+console.log('\n解析：支持的写法');
+
+const SAMPLE = [
+  '! 这是注释',
+  '# 这也是注释',
+  '',
+  '||ads.example.com^',
+  '||tracker.example.net^$third-party',
+  '||example.org/ads/*',
+  '@@||bank.example.com^',
+  '@@||example.org/pay/*',
+  '0.0.0.0 telemetry.example.com',
+  '127.0.0.1 beacon.example.io',
+  '||cdn.example.com/ads/banner*.gif',
+].join('\n');
+
+const parsed = bl.parseList(SAMPLE, { source: 'bundled' });
+const index = parsed.index;
+const stats = parsed.stats;
+
+check('一份混合列表能解析（域名 + 路径 + 例外 + hosts）', parsed.ok === true, JSON.stringify({ rules: stats.rules, blockHosts: stats.blockHosts, blockPaths: stats.blockPaths }));
+check('注释与空行被跳过且不产生坏行', stats.badLines.length === 0, JSON.stringify(stats.badLines));
+check('域名规则去重排序', JSON.stringify(index.blockHosts) === JSON.stringify(['ads.example.com', 'beacon.example.io', 'telemetry.example.com', 'tracker.example.net']), JSON.stringify(index.blockHosts));
+check('路径规则保留原文与编译后的匹配器', index.blockPaths.length === 2 && typeof index.blockPaths[0].compiled.match === 'function', index.blockPaths.map((r) => r.raw).join(' | '));
+check('例外规则单独一组（@@ 进 allowHosts/allowPaths）', JSON.stringify(index.allowHosts) === JSON.stringify(['bank.example.com']) && index.allowPaths.length === 1, JSON.stringify({ allowHosts: index.allowHosts, allowPaths: index.allowPaths.map((r) => r.raw) }));
+check('$third-party 这类选项被忽略但计数', stats.ignoredOptions === 1, `ignoredOptions=${stats.ignoredOptions}`);
+check('hosts 格式按域名规则处理（两种 IP 都认）', index.blockHosts.includes('telemetry.example.com') && index.blockHosts.includes('beacon.example.io'), '0.0.0.0 与 127.0.0.1 各一条');
+
+console.log('\n解析：不支持的写法必须报出来（不许静默丢）');
+
+const BAD = [
+  'example.com##.ad-banner',
+  '/banner\\d+\\.gif/',
+  'example.com/ads',
+  '||ads*.example.com^',
+  '||||',
+  `${'a'.repeat(2100)}`,
+].join('\n');
+const badParsed = bl.parseList(BAD);
+const reasons = badParsed.stats.badLines.map((item) => item.reason);
+check('6 种坏写法全部进 badLines（含行号与原因）', badParsed.stats.badLines.length === 6 && badParsed.stats.badLines.every((item) => item.line > 0 && item.reason), JSON.stringify(badParsed.stats.badLines.map((i) => i.line)));
+check('元素隐藏规则给的是「不在支持范围内」而不是「解析失败」', reasons.some((r) => r.includes('元素隐藏')), reasons.join(' | '));
+check('正则规则明确说不支持', reasons.some((r) => r.includes('正则')), reasons.join(' | '));
+check('域名带通配符明确说不支持', reasons.some((r) => r.includes('通配符')), reasons.join(' | '));
+check('超长行被拒（2048 字符上限）', reasons.some((r) => r.includes('太长')), reasons.join(' | '));
+
+console.log('\n匹配：自身/子域/路径/例外');
+
+check('域名自身命中', !!bl.matchRequest(index, { url: 'https://ads.example.com/a.js' }), 'ads.example.com');
+check('子域也命中（a.b.tracker.example.net）', !!bl.matchRequest(index, { url: 'https://a.b.tracker.example.net/x' }), 'a.b.tracker.example.net');
+check('同后缀但不同域名不命中（notads.example.com 不算 ads.example.com）', bl.matchRequest(index, { url: 'https://notads.example.com/x' }) === null, 'notads.example.com');
+check('路径规则命中（/ads/ 下的资源）', !!bl.matchRequest(index, { url: 'https://example.org/ads/top.png' }), '/ads/top.png');
+check('路径规则不误伤别的路径', bl.matchRequest(index, { url: 'https://example.org/news/top.png' }) === null, '/news/top.png');
+check('路径通配命中（banner*.gif）', !!bl.matchRequest(index, { url: 'https://cdn.example.com/ads/banner-300x250.gif' }), 'banner-300x250.gif');
+check('放行例外让整站失效（bank.example.com 的子路径任何规则都不拦）', bl.matchRequest(index, { url: 'https://bank.example.com/ads/x.js' }) === null, 'bank.example.com/ads/x.js');
+check('路径放行例外只放行该前缀', bl.matchRequest(index, { url: 'https://example.org/pay/step1' }) === null && !!bl.matchRequest(index, { url: 'https://example.org/ads/x' }), 'pay/step1 vs ads/x');
+check('匹配结果带 reason 与来源（host/path）', (() => { const host = bl.matchRequest(index, { url: 'https://ads.example.com/a.js' }); const pathHit = bl.matchRequest(index, { url: 'https://example.org/ads/a.png' }); return host && host.source === 'host' && host.reason.includes('ads.example.com') && pathHit && pathHit.source === 'path' && pathHit.reason.includes('example.org/ads'); })(), 'host/path 两种');
+check('非法 URL 不抛异常也不命中', bl.matchRequest(index, { url: 'not a url' }) === null && bl.matchRequest(index, {}) === null, '安静返回 null');
+check('没有索引时什么都不拦（matchRequest(null)）', bl.matchRequest(null, { url: 'https://ads.example.com/a.js' }) === null, 'null index');
+
+console.log('\n合并与描述');
+
+const second = bl.parseList('||second.example.com^', { source: 'custom' });
+const merged = bl.mergeIndexes([index, second.index]);
+check('合并保留两份规则并去重', merged.blockHosts.includes('ads.example.com') && merged.blockHosts.includes('second.example.com') && merged.blockHosts.length === stats.blockHosts + 1, `共 ${merged.blockHosts.length} 条`);
+check('合并后来源写成两段', merged.source === 'bundled+custom', merged.source);
+check('describeIndex 报数量与来源', bl.describeIndex(index).includes('4 条域名规则') && bl.describeIndex(index).includes('bundled'), bl.describeIndex(index));
+check('空列表也有话可说（不是空字符串）', bl.describeIndex(bl.parseList('').index).includes('不会拦任何请求'), bl.describeIndex(bl.parseList('').index));
+
+console.log('\n随包列表：真文件能载入、哈希对不上必须拒');
+
+const FILTER_DIR = path.join(ROOT, 'src', 'assets', 'filters');
+const realList = path.join(FILTER_DIR, 'nyx-basic.txt');
+const realManifest = path.join(FILTER_DIR, 'manifest.json');
+const loadedReal = blocker.loadBundled(fs, crypto, { listFile: realList, manifestFile: realManifest });
+check('随包列表载入成功（清单哈希与文件一致）', loadedReal.ok === true && loadedReal.sha256.length === 64, loadedReal.ok ? loadedReal.sha256.slice(0, 12) : loadedReal.error);
+const manifestReal = JSON.parse(fs.readFileSync(realManifest, 'utf8'));
+const parsedReal = bl.parseList(fs.readFileSync(realList, 'utf8'), { source: 'bundled' });
+check('随包列表里没有认不出的规则（badLines 必须为空）', parsedReal.stats.badLines.length === 0, JSON.stringify(parsedReal.stats.badLines));
+check('清单里的规则数与实际解析数一致', manifestReal.rules === parsedReal.stats.rules, `清单 ${manifestReal.rules} / 实际 ${parsedReal.stats.rules}`);
+check('随包列表真的能拦住双采（doubleclick.net）', !!bl.matchRequest(parsedReal.index, { url: 'https://ad.doubleclick.net/x' }), 'ad.doubleclick.net');
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nyx-blocklist-'));
+const tmpList = path.join(tmpDir, 'nyx-basic.txt');
+const tmpManifest = path.join(tmpDir, 'manifest.json');
+try {
+  fs.writeFileSync(tmpList, '||ads.example.com^\n', 'utf8');
+  const goodHash = crypto.createHash('sha256').update('||ads.example.com^\n', 'utf8').digest('hex');
+  fs.writeFileSync(tmpManifest, JSON.stringify({ rules: 1, sha256: goodHash }), 'utf8');
+  const okLoad = blocker.loadBundled(fs, crypto, { listFile: tmpList, manifestFile: tmpManifest });
+  check('临时目录里的小列表也能载入（同一条路径对正常文件成立）', okLoad.ok === true, okLoad.ok ? okLoad.sha256.slice(0, 8) : okLoad.error);
+
+  fs.writeFileSync(tmpManifest, JSON.stringify({ rules: 1, sha256: '0'.repeat(64) }), 'utf8');
+  const badLoad = blocker.loadBundled(fs, crypto, { listFile: tmpList, manifestFile: tmpManifest });
+  check('哈希对不上就不启用，并给中文原因（含「校验失败」）', badLoad.ok === false && badLoad.index === null && /校验失败/.test(badLoad.error || ''), badLoad.error);
+
+  fs.writeFileSync(tmpManifest, JSON.stringify({ rules: 1, sha256: goodHash }), 'utf8');
+  fs.unlinkSync(tmpList);
+  const missLoad = blocker.loadBundled(fs, crypto, { listFile: tmpList, manifestFile: tmpManifest });
+  check('列表文件缺失也不启用（不假装拦住了）', missLoad.ok === false && /读不到/.test(missLoad.error || ''), missLoad.error);
+
+  fs.writeFileSync(tmpManifest, '{ 这不是 json', 'utf8');
+  const brokenManifest = blocker.loadBundled(fs, crypto, { listFile: tmpList, manifestFile: tmpManifest });
+  check('清单坏掉也走同一句「拦截暂不可用」', brokenManifest.ok === false && /拦截暂不可用/.test(brokenManifest.error || ''), brokenManifest.error);
+} finally {
+  try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+}
+
+console.log('\n档位与站点放行');
+
+const prefsFile = path.join(os.tmpdir(), `nyx-blocker-prefs-${process.pid}.json`);
+check('默认档位是 off（装完不会突然少一堆东西）', blocker.sanitizePrefs(null).mode === 'off' && blocker.DEFAULT_PREFS.mode === 'off', 'off');
+check('脏档位退回 off，不因为文件坏了就开拦截', blocker.sanitizePrefs({ mode: 'aggressive' }).mode === 'off', 'aggressive → off');
+check('放行名单能整条 URL 粘进来、去重、排序', JSON.stringify(blocker.sanitizeAllow(['https://A.example.com/x?y=1', 'a.example.com', 'b.example.com', 'b.example.com'])) === JSON.stringify(['a.example.com', 'b.example.com']), JSON.stringify(blocker.sanitizeAllow(['https://A.example.com/x?y=1', 'a.example.com', 'b.example.com', 'b.example.com'])));
+check('放行名单上限 200 条（超出的丢掉，不无限长）', blocker.sanitizeAllow(Array.from({ length: 260 }, (_, i) => `h${i}.example.com`)).length === blocker.PREFS_MAX_ALLOW, `上限 ${blocker.PREFS_MAX_ALLOW}`);
+check('读不到偏好文件算第一次运行（不报错、档位是 off）', (() => { const res = blocker.readPrefs(fs, path.join(os.tmpdir(), 'nyx-no-such-prefs.json')); return res.ok === true && res.existed === false && res.prefs.mode === 'off'; })(), 'ENOENT');
+check('坏偏好文件报错但不改档位（仍 off）', (() => { fs.writeFileSync(prefsFile, '{ broken', 'utf8'); const res = blocker.readPrefs(fs, prefsFile); fs.rmSync(prefsFile, { force: true }); return res.ok === false && /读取失败/.test(res.error || '') && res.prefs.mode === 'off'; })(), '坏 JSON');
+check('写偏好带上 updatedAt 并能在读回时保留', (() => { const w = blocker.writePrefs(fs, prefsFile, { mode: 'standard', allow: ['bank.example.com'] }, 1790000000000); const r = blocker.readPrefs(fs, prefsFile); fs.rmSync(prefsFile, { force: true }); return w.ok === true && r.ok === true && r.prefs.mode === 'standard' && r.prefs.allow[0] === 'bank.example.com' && r.prefs.updatedAt === 1790000000000; })(), 'standard');
+check('档位 off 时不查列表（拦不拦都不该发生）', (() => { let called = 0; const res = blocker.decide({ mode: 'off', allow: [] }, index, { host: 'ads.example.com', url: 'https://ads.example.com/a.js' }, () => { called += 1; return { reason: 'x', source: 'host' }; }); return res.allow === true && called === 0; })(), '不调用 match');
+check('站点点放行优先于列表（allowlist 命中直接放）', blocker.decide({ mode: 'standard', allow: ['example.com'] }, index, { host: 'ads.example.com', url: 'https://ads.example.com/a.js' }, bl.matchRequest).blockedBy === 'allowlist', 'example.com 放行 ads.example.com');
+check('标准档命中列表就拦，并标 blockedBy=list', (() => { const res = blocker.decide({ mode: 'standard', allow: [] }, index, { host: 'ads.example.com', url: 'https://ads.example.com/a.js' }, bl.matchRequest); return res.allow === false && res.blockedBy === 'list' && /ads\.example\.com/.test(res.reason || ''); })(), 'blockedBy=list');
+check('列表没命中就放行且 blockedBy=null', (() => { const res = blocker.decide({ mode: 'standard', allow: [] }, index, { host: 'news.example.com', url: 'https://news.example.com/a.js' }, bl.matchRequest); return res.allow === true && res.blockedBy === null; })(), '正常放行');
+check('列表没载入时档位开着也放行（不假装拦住了）', blocker.decide({ mode: 'standard', allow: [] }, null, { host: 'ads.example.com', url: 'https://ads.example.com/a.js' }, bl.matchRequest).allow === true, 'null index');
+check('describeState 三种说法都不空（关 / 列表坏 / 开着）', (() => { const off = blocker.describeState({ mode: 'off', allow: [] }, null); const bad = blocker.describeState({ mode: 'standard', allow: [] }, { ok: false, error: '列表校验失败：x' }); const on = blocker.describeState({ mode: 'standard', allow: ['a.example.com'] }, { ok: true, stats: { blockHosts: 4, blockPaths: 1, rules: 5 } }); return off.includes('不会拦任何请求') && bad.includes('未生效') && on.includes('5 条规则') && on.includes('1 个'); })(), 'off/bad/on');
+
+console.log('\n静态守卫');
+
+const text = fs.readFileSync(path.join(ROOT, 'src', 'core', 'blocklist.js'), 'utf8');
+check('纯函数：零 require', !/require\s*\(/.test(text), '没有 require');
+check('不发网络请求、不写盘、不打日志', !/\bfetch\s*\(|writeFile|appendFile|cover|console\./.test(text), '静态扫描');
+check('明确写明不支持的写法（元素隐藏/正则）', text.includes('元素隐藏') && text.includes('正则'), '注释里有边界说明');
+
+const blockerText = fs.readFileSync(path.join(ROOT, 'src', 'core', 'blocker.js'), 'utf8');
+check('blocker.js 也零 require（文件与哈希从外面传）', !/require\s*\(/.test(blockerText), '没有 require');
+check('blocker.js 不直读 process.env / 不发请求', !/process\.env|fetch\s*\(/.test(blockerText), '干净');
+
+console.log('\n接线守卫（主进程 / 会话 / preload）');
+
+const mainText = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+const sessionsText = fs.readFileSync(path.join(ROOT, 'src', 'core', 'sessions.js'), 'utf8');
+const preloadText = fs.readFileSync(path.join(ROOT, 'src', 'preload.js'), 'utf8');
+check('主进程引了 blocklist 与 blocker 两个模块', mainText.includes("require('./core/blocklist')") && mainText.includes("require('./core/blocker')"), '两个 require');
+check('主进程有 initBlocker 且在 bootstrap 里先于建窗口调用', (() => {
+  const call = mainText.indexOf('  initBlocker();');
+  const def = mainText.indexOf('function initBlocker()');
+  return def > 0 && call > def;
+})(), '定义与调用都在');
+check('启动时校验哈希并把失败写进诊断（BLOCKER_LIST_LOAD_FAILED）', mainText.includes('BLOCKER_LIST_LOAD_FAILED') && mainText.includes('blockerCore.loadBundled(fs, crypto'), '有诊断码');
+check('决策器注入会话：list 命中才拦、放行返回 null 走老判定', mainText.includes('sessions.configureRequestDecider(') && mainText.includes("blockedBy: 'list'"), '已注入');
+check('隐私分区恒 strict（不吃普通模式的档位）', mainText.includes("mode === 'private' ? { mode: 'strict', allow: prefs.allow } : prefs"), 'strict');
+check('sessions.js 的监听器里读可替换决策器，返回 null 就回退', sessionsText.includes('requestDecider ? requestDecider(details, mode) : null') && sessionsText.includes('configureRequestDecider'), '可替换');
+check('preload 暴露 blockerState', preloadText.includes("blockerState: () => ipcRenderer.invoke('nyx:blocker:state')"), 'blockerState');
+check('随包列表与清单都在（含 SOURCES.md 说明来源）', fs.existsSync(realList) && fs.existsSync(realManifest) && fs.existsSync(path.join(FILTER_DIR, 'SOURCES.md')), '三件齐');
+
+
+console.log(`\n结果：${passed} 项通过，${failed} 项失败`);
+if (failures.length) {
+  console.log(`  失败项：${failures.join('；')}`);
+  process.exitCode = 1;
+}

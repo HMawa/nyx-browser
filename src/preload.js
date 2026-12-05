@@ -479,6 +479,9 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 调试旋钮（NYX_*）这次运行到底生效了哪几个；打包版应为 0 个（审计 P1-3） */
   diagnosticsKnobs: () => ipcRenderer.invoke('nyx:diagnostics:knobs'),
 
+  /** 拦截引擎当前状态（1.22 M1）：档位、规则数、列表有没有校验失败 */
+  blockerState: () => ipcRenderer.invoke('nyx:blocker:state'),
+
   /* ---------------- 主界面加载失败页（A4） ---------------- */
 
   /** 重试当前标签上一次失败的地址 */

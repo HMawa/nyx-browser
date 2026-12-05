@@ -26,6 +26,20 @@ const { session } = require('electron');
 const { installRiskGuard } = require('./risk-guard');
 const { PermissionManager } = require('./permissions');
 
+/**
+ * 请求决策器（1.22 M1 起由主进程注入）。
+ *
+ * 为什么放在模块级而不是参数里：分区初始化是幂等的、只在第一次 configureSessionOnce
+ * 时挂监听器（Electron 每个 session 的 onBeforeRequest 只能有一个），而拦截档位
+ * 是用户随时能改的——所以监听器里读一个**可替换的闭包**，改档位不用重装监听器。
+ * 返回 null 表示「这次我不判」，由 risk-guard 退回只有协议风控的老行为。
+ */
+let requestDecider = null;
+
+function setRequestDecider(fn) {
+  requestDecider = typeof fn === 'function' ? fn : null;
+}
+
 /** 代理地址（本机回环） */
 const PROXY_HOST = '127.0.0.1';
 
@@ -305,8 +319,8 @@ function configureSessionOnce(ses, mode) {
     ses.on('will-download', (event) => event.preventDefault());
   }
 
-  // 实时风控
-  installRiskGuard(ses, { mode });
+  // 实时风控（把可替换的决策器传进去，档位改了不用重装监听器）
+  installRiskGuard(ses, { mode, decide: (details) => (requestDecider ? requestDecider(details, mode) : null) });
 }
 
 /**
@@ -427,9 +441,15 @@ function setMode(mode) {
   return currentMode;
 }
 
+/** 注入 / 清空请求决策器（见文件头 requestDecider 的说明） */
+function configureRequestDecider(fn) {
+  setRequestDecider(fn);
+}
+
 module.exports = {
   PROXY_HOST,
   FALLBACK_PROXY_PORT,
+  configureRequestDecider,
   getProxyPort,
   setProxyPort,
   refreshProxy,

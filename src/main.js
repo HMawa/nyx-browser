@@ -226,7 +226,11 @@ const {
   privateCacheStatus,
   putPrivateEntry,
 } = require('./core/private-cache');
-const { getRiskLog } = require('./core/risk-guard');
+const riskGuardCore = require('./core/risk-guard');
+const { getRiskLog } = riskGuardCore;
+// 拦截引擎（1.22 M1）：列表解析是纯函数，档位与站点放行在 blocker.js
+const blocklistCore = require('./core/blocklist');
+const blockerCore = require('./core/blocker');
 // 标签生命周期（清单 G）：休眠阈值与 agent 保持唤醒时长
 const {
   AGENT_KEEP_AWAKE_MS,
@@ -575,6 +579,10 @@ app.commandLine.appendSwitch('unsafely-treat-insecure-origin-as-secure', 'file:/
 const runtime = {
   mainWindow: null,
   onboardWindow: null,
+  /** 拦截引擎（1.22 M1）：已载入的列表索引与统计；ok=false 表示没载入成功 */
+  blocker: null,
+  /** 拦截档位与站点放行（<userData>/blocker.json，默认 off） */
+  blockerPrefs: null,
   /** 扩展弹窗窗口（E1-2）：同一时刻只留一个，点别的图标先把旧的关掉 */
   extPopupWindow: null,
   /** 「更多」菜单浮层（v1.20.1）：独立无边框窗口，避免把标签页顶下去 */
@@ -1039,8 +1047,95 @@ if (process.argv.includes(VERIFY_INTEGRITY_FLAG)) {
 /* 启动流程                                                            */
 /* ------------------------------------------------------------------ */
 
+/** 随包拦截列表所在目录（打包后位于 asar 内，只读） */
+const BLOCKER_FILTER_DIR = path.join(__dirname, 'assets', 'filters');
+
+/** 取一个 URL 的主机名（解析不了就回空串——决策层对空主机放行，不拿猜的去拦） */
+function hostOfUrl(url) {
+  try {
+    return new URL(String(url || '')).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 载入拦截引擎的状态并装配请求决策器（1.22 M1 T1.2）。
+ *
+ * 三条设计口径：
+ *   1. 默认档位是 off——装完不会突然少一堆东西，开不开由用户在设置里选；
+ *   2. 列表哈希对不上就不启用，并在诊断里留一条 error（"规则被改过"必须可见）；
+ *   3. 隐私分区恒为 strict——隐私优先是产品红线，不跟普通模式的档位走。
+ */
+function initBlocker() {
+  const prefsFile = userDataFile('blocker.json');
+  const prefsRead = blockerCore.readPrefs(fs, prefsFile);
+  runtime.blockerPrefs = prefsRead.prefs;
+  if (!prefsRead.ok) {
+    console.warn('[Nyx] 拦截设置读取失败：', prefsRead.error);
+    diagnostics.error('BLOCKER_PREFS_READ_FAILED', prefsRead.error, { file: prefsFile });
+  }
+
+  const loaded = blockerCore.loadBundled(fs, crypto, {
+    listFile: path.join(BLOCKER_FILTER_DIR, 'nyx-basic.txt'),
+    manifestFile: path.join(BLOCKER_FILTER_DIR, 'manifest.json'),
+  });
+  if (loaded.ok) {
+    try {
+      const parsed = blocklistCore.parseList(
+        fs.readFileSync(path.join(BLOCKER_FILTER_DIR, 'nyx-basic.txt'), 'utf8'),
+        { source: 'bundled' },
+      );
+      runtime.blocker = {
+        ok: true,
+        index: parsed.index,
+        stats: parsed.stats,
+        manifest: loaded.manifest,
+        sha256: loaded.sha256,
+      };
+      console.log(`[Nyx] 随包拦截列表已载入：${blocklistCore.describeIndex(parsed.index)}`);
+      // 解析器不认识的规则必须能被看见，否则用户会以为已经拦住了
+      if (parsed.stats.badLines.length > 0) {
+        diagnostics.warn('BLOCKER_LIST_UNSUPPORTED_LINES', `随包列表里有 ${parsed.stats.badLines.length} 条规则没认出来`, {
+          lines: parsed.stats.badLines.slice(0, 20),
+        });
+      }
+    } catch (err) {
+      runtime.blocker = { ok: false, index: null, stats: null, error: `列表解析失败：${err.message}` };
+      diagnostics.error('BLOCKER_LIST_PARSE_FAILED', runtime.blocker.error);
+    }
+  } else {
+    runtime.blocker = { ok: false, index: null, stats: null, error: loaded.error };
+    console.warn('[Nyx] 拦截列表没载入：', loaded.error);
+    diagnostics.error('BLOCKER_LIST_LOAD_FAILED', loaded.error || '列表没载入', {
+      sha256: loaded.sha256 || '',
+    });
+  }
+
+  sessions.configureRequestDecider((details, mode) => {
+    const prefs = runtime.blockerPrefs || blockerCore.sanitizePrefs(null);
+    const effective = mode === 'private' ? { mode: 'strict', allow: prefs.allow } : prefs;
+    // 协议风控先判：它是安全底线，任何站点级例外都不许绕过
+    const risk = riskGuardCore.evaluateRisk(details);
+    if (!risk.allow) return null; // 交给 risk-guard 的统一路径记录（reason 更准）
+    const verdict = blockerCore.decide(
+      effective,
+      runtime.blocker ? runtime.blocker.index : null,
+      { url: details.url, host: hostOfUrl(details.url), resourceType: details.resourceType },
+      blocklistCore.matchRequest,
+    );
+    if (verdict.allow) return null; // 放行走原有判定（含站点放行的记录口径）
+    return { allow: false, blockedBy: 'list', reason: verdict.reason };
+  });
+}
+
 async function bootstrap() {
   registerIpc();
+
+  // 拦截引擎（1.22 M1）：先把随包列表与档位读进内存，再装配请求决策器。
+  // 必须在任何 session 装配之前——configureSessionOnce() 只跑一次，
+  // 监听器是那时挂上去的（决策器本身可替换，但第一次得已经有）。
+  initBlocker();
 
   // 动作通道的导航预算从设置里读（v1.17.17）：注入成函数而不是值，
   // 用户改完设置立刻生效，不用重启浏览器。
@@ -6196,6 +6291,31 @@ function registerIpc() {
   ipcMain.handle('nyx:diagnostics:knobs', () => ({ ok: true, ...knobs.describe() }));
 
   ipcMain.handle('nyx:diagnostics:list', (_event, limit) => diagnostics.list(limit));
+
+  /* ---------------------------------------------------------------- */
+  /* 拦截引擎（1.22 M1）                                                */
+  /* ---------------------------------------------------------------- */
+
+  // 只读状态：设置页与诊断都要能看见「现在拦不拦、几条规则、有没有加载失败」。
+  // 写操作（改档位 / 站点放行）与界面在 T1.3 一起做，避免半截功能先露出去。
+  ipcMain.handle('nyx:blocker:state', () => {
+    const prefs = runtime.blockerPrefs || blockerCore.sanitizePrefs(null);
+    const loaded = runtime.blocker || { ok: false, stats: null, error: '还没载入（启动阶段未执行）' };
+    return {
+      ok: true,
+      mode: prefs.mode,
+      allow: prefs.allow,
+      modes: blockerCore.MODES.map((mode) => ({ mode, label: blockerCore.MODE_LABELS[mode] })),
+      summary: blockerCore.describeState(prefs, loaded),
+      loaded: {
+        ok: loaded.ok === true,
+        stats: loaded.ok ? loaded.stats : null,
+        sha256: loaded.sha256 || '',
+        version: loaded.manifest ? loaded.manifest.version : '',
+        error: loaded.ok ? '' : loaded.error || '',
+      },
+    };
+  });
 
   ipcMain.handle('nyx:diagnostics:clear', () => diagnostics.clear());
 

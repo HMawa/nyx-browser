@@ -112,12 +112,15 @@ function evaluate(details, options) {
 /**
  * 为一个 Session 装配风控钩子。
  * @param {Electron.Session} ses
- * @param {{ mode?: 'normal'|'private' }} options
+ * @param {{ mode?: 'normal'|'private', decide?: ((details: { url: string, resourceType?: string, method?: string }) => { allow: boolean, reason?: string, blockedBy?: string|null })|null }} options
+ *   decide：外部决策函数（1.22 M1 起由主进程传入，内部把「风控 + 站点放行 + 拦截列表」合起来算）。
+ *   不传就退化成只有协议风控，与 1.21 行为一致——这条默认值是为了让纯函数断言不必构造磁盘状态。
  */
-function installRiskGuard(ses, { mode = 'normal' } = {}) {
+function installRiskGuard(ses, { mode = 'normal', decide = null } = {}) {
   // 请求发出前：判定放行 / 阻断
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
-    const verdict = evaluate(details);
+    const fromDecider = decide ? decide(details) : null;
+    const verdict = fromDecider || evaluate(details);
 
     if (!verdict.allow) {
       record({
