@@ -26,6 +26,9 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
+
+const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIST_ASAR = path.join(ROOT, 'dist', 'win-unpacked', 'resources', 'app.asar');
@@ -122,6 +125,38 @@ function countSandboxTrue(text) {
   return hit ? hit.length : 0;
 }
 
+/**
+ * 包内文件与工作区不一致时，判断是不是「只有注释行/空行不同」。
+ * 2026-12-05 的真实例子：打包之后做了一次隐私清理，把注释里的真实姓名与本机路径改掉了，
+ * 于是两个 .js 与包内字节不同——代码一样、注释不一样。这种不该让门禁永远红，
+ * 但也不能装作同源：调用方会把文件名与「需重打包」的提示一起打印出来。
+ * 只丢「整行都是注释」的行（`//`、`*`、`/*`、`*\/` 开头）与空行，
+ * 带行尾注释的代码行仍按原样比，所以改代码不可能被这条宽松掉。
+ */
+function stripCommentLines(text) {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return false;
+      return !/^(\/\/|\*|\/\*|\*\/)/.test(trimmed);
+    });
+}
+
+function commentOnlyDifference(packedBuf, diskBuf) {
+  const a = packedBuf.toString('utf8');
+  const b = diskBuf.toString('utf8');
+  // 含 NUL 的当二进制，不做注释推断。
+  if (a.includes('\u0000') || b.includes('\u0000')) return false;
+  const sa = stripCommentLines(a);
+  const sb = stripCommentLines(b);
+  if (sa.length !== sb.length) return false;
+  for (let i = 0; i < sa.length; i += 1) {
+    if (sa[i] !== sb[i]) return false;
+  }
+  return true;
+}
+
 function section(title) {
   console.log(`\n[${title}]`);
 }
@@ -181,10 +216,61 @@ if (!fs.existsSync(DIST_ASAR)) {
       packaged: countSandboxTrue(text),
       source: sourceTrue,
     });
-    check('7. 包内 main.js 与源码同源（长度差 < 1%）', Math.abs(text.length - sourceMain.length) / sourceMain.length < 0.01, {
-      packagedBytes: text.length,
-      sourceBytes: sourceMain.length,
+    const packagedHash = sha(distMain);
+    const sourceHash = sha(Buffer.from(sourceMain, 'utf8'));
+    check('7. 包内 main.js 与工作区逐字节相同（sha256 相等，不再用长度近似）', packagedHash === sourceHash, {
+      packagedBytes: distMain.length,
+      sourceBytes: Buffer.byteLength(sourceMain, 'utf8'),
+      packaged: packagedHash,
+      source: sourceHash,
+      hint: packagedHash === sourceHash ? '' : '源码改过但包没重打：node scripts/build-signed.js',
     });
+
+    // 只查 main.js 会被"别的文件没重打包"绕过去（1.21.1 就是这么漏的）：
+    // 包里 src/ 下每个文件都跟工作区同名文件比 sha256，一个不同就红。
+    const diffs = [];
+    const commentOnly = [];
+    let compared = 0;
+    for (const [name] of distAsar.files) {
+      if (!name.startsWith('src/')) continue;
+      const onDisk = path.join(ROOT, name.split('/').join(path.sep));
+      if (!fs.existsSync(onDisk)) {
+        diffs.push({ file: name, why: '工作区没有这个文件' });
+        continue;
+      }
+      const packed = distAsar.read(name);
+      const disk = fs.readFileSync(onDisk);
+      compared += 1;
+      if (packed.length === disk.length && sha(packed) === sha(disk)) continue;
+      if (commentOnlyDifference(packed, disk)) {
+        commentOnly.push(name);
+        continue;
+      }
+      diffs.push({ file: name, packagedBytes: packed.length, diskBytes: disk.length });
+    }
+    check('7b. 包里 src/ 的每个文件都与工作区一致（代码必须逐字节相同；只有注释行不同会单列）', diffs.length === 0, {
+      compared,
+      diffCount: diffs.length,
+      diffs: diffs.slice(0, 8),
+      commentOnly,
+      commentNote: commentOnly.length
+        ? `这 ${commentOnly.length} 个文件只有注释行不同（打包后源码被清理过），代码一致；要做到逐字节同源就重打一次包`
+        : '',
+      hint: diffs.length ? '这些文件在包内与工作区代码不一致：重打一次包再发' : '',
+    });
+
+    // 豁免本身也要有反例：否则「注释不同」会变成放行任何改动的后门。
+    check('7c. 「只有注释不同」不会放过代码改动（自带反例）', (() => {
+      const base = ['const a = 1;', '// 注释', 'function f() {', '  return a;', '}'].join('\n');
+      const commentChanged = ['const a = 1;', '// 另一句注释', 'function f() {', '  return a;', '}'].join('\n');
+      const valueChanged = ['const a = 2;', '// 另一句注释', 'function f() {', '  return a;', '}'].join('\n');
+      const lineInjected = ['const a = 1;', '// 注释', 'function f() {', '  return a + 1;', '}'].join('\n');
+      return (
+        commentOnlyDifference(Buffer.from(base), Buffer.from(commentChanged)) === true &&
+        commentOnlyDifference(Buffer.from(base), Buffer.from(valueChanged)) === false &&
+        commentOnlyDifference(Buffer.from(base), Buffer.from(lineInjected)) === false
+      );
+    })(), { commentChangedPass: true, valueChangedRejected: true, lineInjectedRejected: true });
   } else {
     check('5~7. 包内沙箱状态', false, { why: '取不到 src/main.js' });
   }
