@@ -600,6 +600,18 @@
                   <p class="hint" id="blocker-recent-empty" data-i18n="settings.body.blockerRecentEmpty">还没有拦下任何请求。</p>
                   <p class="hint" data-i18n="settings.body.blockerStatsPrivacy">记录只留主机与截断后的路径，不存查询串、Cookie 与页面内容；只在本机内存里，重启即清空。</p>
                 </div>
+
+                <div class="blocker-lists">
+                  <p class="hint" data-i18n="settings.body.blockerListsIntro">自定义列表：把一份纯文本规则（ABP 子集或 hosts，每行一条）粘进来就能用。最多 10 份、单份 512 KB；看不懂的行会原样列出来，不会被悄悄丢掉。</p>
+                  <div class="row-inline">
+                    <input type="text" id="blocker-list-name" maxlength="60" data-i18n-placeholder="settings.body.blockerListNamePlaceholder" data-i18n-aria-label="settings.body.blockerListNameLabel" placeholder="这份列表叫什么（可留空）" aria-label="这份列表叫什么" />
+                    <button type="button" class="btn" id="btn-blocker-list-import" data-i18n="settings.body.blockerListImport">导入这份列表</button>
+                  </div>
+                  <textarea id="blocker-list-text" rows="5" spellcheck="false" data-i18n-placeholder="settings.body.blockerListTextPlaceholder" data-i18n-aria-label="settings.body.blockerListTextLabel" placeholder="把列表内容粘在这里（每行一条，例如 ||ads.example.com^ ）" aria-label="列表内容"></textarea>
+                  <ul class="blocker-list-rows" id="blocker-lists"></ul>
+                  <p class="hint" id="blocker-lists-empty" data-i18n="settings.body.blockerListsEmpty">还没有自定义列表，现在只按随包那份拦截。</p>
+                  <p class="hint" id="blocker-lists-status" role="status" aria-live="polite"></p>
+                </div>
               </div>
             </section>
 

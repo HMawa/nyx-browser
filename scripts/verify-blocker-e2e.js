@@ -298,6 +298,16 @@ async function main() {
       && !!(afterClear && afterClear.ok && afterClear.total === 0)
       && !!(modeAfterClear && modeAfterClear.mode === 'standard'), JSON.stringify({ cleared, total: afterClear && afterClear.total, mode: modeAfterClear && modeAfterClear.mode }));
 
+    // ---- 自定义列表（T1.5）：导入 / 启停 / 删除都要真落到合并索引上 ----
+    const imported = await shell.eval("window.nyx.blockerLists({ action: 'import', name: '探针列表', text: '||probe.nyx-custom.invalid^\\n@@||probe.nyx-custom.invalid^' })");
+    check('导入自定义列表成功，并回报一份列表', !!(imported && imported.ok && imported.imported === 1 && imported.lists.length === 1), JSON.stringify(imported && { ok: imported.ok, lists: imported.lists && imported.lists.length, custom: imported.custom }));
+    check('自定义列表的规则进了合并索引（启用时）', !!(imported && imported.custom && imported.custom.enabled === 1 && imported.custom.rules >= 1), JSON.stringify(imported && imported.custom));
+    const listId = imported && imported.lists && imported.lists[0] && imported.lists[0].id;
+    const disabled = await shell.eval(`window.nyx.blockerLists({ action: 'toggle', id: ${JSON.stringify(listId)}, enabled: false })`);
+    check('停用后不再参与合并（规则归零，列表还在）', !!(disabled && disabled.ok && disabled.lists.length === 1 && disabled.lists[0].enabled === false && disabled.custom.enabled === 0), JSON.stringify(disabled && { lists: disabled.lists && disabled.lists.length, custom: disabled.custom }));
+    const removed = await shell.eval(`window.nyx.blockerLists({ action: 'remove', id: ${JSON.stringify(listId)} })`);
+    check('删除后列表空、自定义规则空', !!(removed && removed.ok && removed.lists.length === 0 && removed.custom.enabled === 0), JSON.stringify(removed && { lists: removed.lists && removed.lists.length, custom: removed.custom }));
+
     const backOff = await shell.eval("window.nyx.blockerSet({ mode: 'off' })");
     check('切回 off 成功', !!(backOff && backOff.ok && backOff.mode === 'off'), JSON.stringify(backOff && { ok: backOff.ok, mode: backOff.mode }));
 

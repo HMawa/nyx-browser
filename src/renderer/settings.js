@@ -7202,6 +7202,88 @@ async function loadFootprint() {
       }
       empty.hidden = (payload.allow || []).length > 0;
     }
+    renderBlockerLists(payload.lists || []);
+  }
+
+  /** 自定义列表（T1.5）：每行一个名字 + 启停 + 导出 + 删除；坏行数直接挂在行上 */
+  function renderBlockerLists(lists) {
+    const box = byId('blocker-lists');
+    const empty = byId('blocker-lists-empty');
+    if (!box || !empty) return;
+    box.textContent = '';
+    for (const item of lists) {
+      const li = document.createElement('li');
+      const label = document.createElement('label');
+      label.className = 'blocker-list-toggle';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = item.enabled !== false;
+      check.dataset.listToggle = item.id;
+      check.setAttribute('aria-label', tr('settings.dynamic.blockerListToggleLabel', '启用「{name}」', { name: item.name }));
+      const text = document.createElement('span');
+      text.textContent = item.line || item.name;
+      label.appendChild(check);
+      label.appendChild(text);
+      li.appendChild(label);
+
+      const exportBtn = document.createElement('button');
+      exportBtn.type = 'button';
+      exportBtn.className = 'btn btn-mini';
+      exportBtn.dataset.listExport = item.id;
+      exportBtn.textContent = tr('settings.dynamic.blockerListExport', '导出');
+      exportBtn.setAttribute('aria-label', tr('settings.dynamic.blockerListExportLabel', '把「{name}」导出成文本文件', { name: item.name }));
+      li.appendChild(exportBtn);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-mini btn-danger';
+      removeBtn.dataset.listRemove = item.id;
+      removeBtn.textContent = tr('settings.dynamic.remove', '移除');
+      removeBtn.setAttribute('aria-label', tr('settings.dynamic.blockerListRemoveLabel', '删掉「{name}」', { name: item.name }));
+      li.appendChild(removeBtn);
+
+      if (Array.isArray(item.badLines) && item.badLines.length > 0) {
+        const bad = document.createElement('ul');
+        bad.className = 'blocker-bad-lines';
+        for (const entry of item.badLines.slice(0, 8)) {
+          const one = document.createElement('li');
+          one.textContent = tr('settings.dynamic.blockerListBadLine', '第 {line} 行：{reason}', {
+            line: Number(entry.lineNumber) || 0,
+            reason: entry.reason || tr('settings.dynamic.unknownReason', '原因未知'),
+          });
+          bad.appendChild(one);
+        }
+        li.appendChild(bad);
+      }
+      box.appendChild(li);
+    }
+    empty.hidden = lists.length > 0;
+  }
+
+  function blockerListsStatus(text, tone) {
+    const el = byId('blocker-lists-status');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-warn', tone === 'warn');
+    el.classList.toggle('is-ok', tone === 'ok');
+  }
+
+  async function saveBlockers(patch, okText) {
+    let res = null;
+    try {
+      res = await window.nyx.blockerLists(patch);
+    } catch (err) {
+      res = { ok: false, error: (err && err.message) || '' };
+    }
+    if (!res || res.ok !== true) {
+      blockerListsStatus(tr('settings.dynamic.blockerListsFailed', '没改成：{reason}', {
+        reason: (res && res.error) || tr('settings.dynamic.unknownReason', '原因未知'),
+      }), 'warn');
+      return false;
+    }
+    renderBlocker(res);
+    blockerListsStatus(okText || tr('settings.dynamic.blockerListsSaved', '已生效。'), 'ok');
+    return true;
   }
 
   async function loadBlocker() {
@@ -7331,6 +7413,53 @@ async function loadFootprint() {
     if (refresh) refresh.addEventListener('click', () => { loadBlockerStats(); });
     const clear = byId('btn-blocker-clear-stats');
     if (clear) clear.addEventListener('click', () => { clearBlockerStats(); });
+
+    const importBtn = byId('btn-blocker-list-import');
+    if (importBtn) {
+      importBtn.addEventListener('click', () => {
+        const nameInput = byId('blocker-list-name');
+        const textInput = byId('blocker-list-text');
+        const text = textInput ? textInput.value : '';
+        if (!text.trim()) {
+          blockerListsStatus(tr('settings.dynamic.blockerListNeedText', '先把列表内容粘进来，再点导入。'), 'warn');
+          return;
+        }
+        saveBlockers({ action: 'import', name: nameInput ? nameInput.value : '', text }, tr('settings.dynamic.blockerListImported', '列表已导入并立刻生效。')).then((ok) => {
+          if (ok && textInput) textInput.value = '';
+          if (ok && nameInput) nameInput.value = '';
+        });
+      });
+    }
+    const listsBox = byId('blocker-lists');
+    if (listsBox) {
+      listsBox.addEventListener('click', (event) => {
+        const exportBtn = event.target.closest('[data-list-export]');
+        if (exportBtn) {
+          window.nyx.blockerLists({ action: 'export', id: exportBtn.dataset.listExport }).then((res) => {
+            if (res && res.ok) {
+              blockerListsStatus(tr('settings.dynamic.blockerListExported', '已导出到 {path}', { path: res.path }), 'ok');
+            } else if (res && res.canceled) {
+              blockerListsStatus(tr('settings.dynamic.blockerListExportCanceled', '你取消了导出。'), 'warn');
+            } else {
+              blockerListsStatus(tr('settings.dynamic.blockerListsFailed', '没改成：{reason}', {
+                reason: (res && res.error) || tr('settings.dynamic.unknownReason', '原因未知'),
+              }), 'warn');
+            }
+          });
+          return;
+        }
+        const removeBtn = event.target.closest('[data-list-remove]');
+        if (removeBtn) {
+          saveBlockers({ action: 'remove', id: removeBtn.dataset.listRemove }, tr('settings.dynamic.blockerListRemoved', '列表已删除，规则立刻失效。'));
+        }
+      });
+      listsBox.addEventListener('change', (event) => {
+        const toggle = event.target.closest('[data-list-toggle]');
+        if (!toggle) return;
+        saveBlockers({ action: 'toggle', id: toggle.dataset.listToggle, enabled: toggle.checked },
+          toggle.checked ? tr('settings.dynamic.blockerListEnabled', '已启用。') : tr('settings.dynamic.blockerListDisabled', '已停用。'));
+      });
+    }
   }
 
   init();

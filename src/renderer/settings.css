@@ -2268,3 +2268,76 @@
 #blocker-stats-line.is-ok {
   color: var(--ok);
 }
+
+/* 自定义列表（T1.5）：一个多行输入 + 每份一行（启停/导出/删除），坏行原样列在下面 */
+.blocker-lists {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.blocker-lists textarea {
+  width: 100%;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 92px;
+}
+
+.blocker-lists textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.blocker-list-rows {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.blocker-list-rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--bg-tab) 55%, transparent);
+}
+
+.blocker-list-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 240px;
+  min-width: 0;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-dim);
+}
+
+.blocker-bad-lines {
+  flex: 1 1 100%;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--danger);
+}
+
+#blocker-lists-status.is-warn {
+  color: var(--danger);
+}
+
+#blocker-lists-status.is-ok {
+  color: var(--ok);
+}

@@ -232,6 +232,7 @@ const { getRiskLog } = riskGuardCore;
 const blocklistCore = require('./core/blocklist');
 const blockerCore = require('./core/blocker');
 const blockerLogCore = require('./core/blocker-log');
+const blockerListsCore = require('./core/blocker-lists');
 // 标签生命周期（清单 G）：休眠阈值与 agent 保持唤醒时长
 const {
   AGENT_KEEP_AWAKE_MS,
@@ -586,6 +587,10 @@ const runtime = {
   blockerPrefs: null,
   /** 拦截明细环形缓冲（内存态，不落盘）：T1.4 只给用户看「刚刚拦了什么」 */
   blockerLog: [],
+  /** 自定义拦截列表（<userData>/blocker-lists.json）：停用也留着，可以再打开 */
+  blockerLists: { version: 1, lists: [] },
+  /** 自定义列表的解析结果与合并后的索引（每次改动重建） */
+  blockerCustom: { parsed: {}, index: null },
   /** 扩展弹窗窗口（E1-2）：同一时刻只留一个，点别的图标先把旧的关掉 */
   extPopupWindow: null,
   /** 「更多」菜单浮层（v1.20.1）：独立无边框窗口，避免把标签页顶下去 */
@@ -1070,6 +1075,41 @@ function hostOfUrl(url) {
  *   2. 列表哈希对不上就不启用，并在诊断里留一条 error（"规则被改过"必须可见）；
  *   3. 隐私分区恒为 strict——隐私优先是产品红线，不跟普通模式的档位走。
  */
+/**
+ * 重建「自定义列表」的解析结果与合并索引（1.22 M1 T1.5）。
+ *
+ * 为什么每次改动都整体重建：自定义列表最多 10 份、单份 512 KB，重建是毫秒级的事；
+ * 而增量更新要维护「这份列表上次解析了什么」的缓存，出错时更难解释。宁可贵一点。
+ * 合并顺序：随包列表在前、自定义按导入顺序在后——后续列表同一条规则以@ @example 例外为准。
+ */
+function rebuildBlockerCustomIndex() {
+  const parsed = {};
+  const indexes = [];
+  for (const list of blockerListsCore.enabledLists(runtime.blockerLists.lists)) {
+    try {
+      const one = blocklistCore.parseList(list.text, { source: 'custom' });
+      parsed[list.id] = one.stats;
+      if (one.index) indexes.push(one.index);
+      if (one.stats.badLines.length > 0) {
+        diagnostics.warn('BLOCKER_CUSTOM_LIST_BAD_LINES', `自定义列表「${list.name}」里有 ${one.stats.badLines.length} 行没认出来`, {
+          listId: list.id,
+          lines: one.stats.badLines.slice(0, 20),
+        });
+      }
+    } catch (err) {
+      parsed[list.id] = { rules: 0, badLines: [] };
+      diagnostics.error('BLOCKER_CUSTOM_LIST_PARSE_FAILED', `自定义列表「${list.name}」解析失败：${(err && err.message) || err}`, {
+        listId: list.id,
+      });
+    }
+  }
+  const bundled = runtime.blocker && runtime.blocker.ok ? runtime.blocker.bundledIndex || null : null;
+  const merged = blocklistCore.mergeIndexes([bundled].concat(indexes).filter(Boolean));
+  runtime.blockerCustom = { parsed, index: merged };
+  // 决策器只读 runtime.blocker.index 这一个字段，换掉它等于让改动立刻生效
+  if (runtime.blocker && runtime.blocker.ok) runtime.blocker.index = merged;
+}
+
 function initBlocker() {
   const prefsFile = userDataFile('blocker.json');
   const prefsRead = blockerCore.readPrefs(fs, prefsFile);
@@ -1092,6 +1132,9 @@ function initBlocker() {
       runtime.blocker = {
         ok: true,
         index: parsed.index,
+        // 原始随包索引单独留一份：合并索引会整体替换 index，
+        // 若下次重建又把它当"随包那份"，自定义规则会被一遍遍叠进去（实测过 51→52 的漂移）。
+        bundledIndex: parsed.index,
         stats: parsed.stats,
         manifest: loaded.manifest,
         sha256: loaded.sha256,
@@ -1114,6 +1157,16 @@ function initBlocker() {
       sha256: loaded.sha256 || '',
     });
   }
+
+  // 自定义列表（T1.5）：读失败按「没有自定义列表」启动，但必须留下痕迹
+  const listsFile = userDataFile('blocker-lists.json');
+  const listsRead = blockerListsCore.readStore(fs, listsFile);
+  runtime.blockerLists = listsRead.store;
+  if (!listsRead.ok) {
+    console.warn('[Nyx] 自定义拦截列表读取失败，按空的启动：', listsRead.error);
+    diagnostics.error('BLOCKER_LISTS_READ_FAILED', '自定义拦截列表没读出来，按空的启动', { file: listsFile, error: listsRead.error });
+  }
+  rebuildBlockerCustomIndex();
 
   sessions.configureRequestDecider((details, mode) => {
     const prefs = runtime.blockerPrefs || blockerCore.sanitizePrefs(null);
@@ -6330,6 +6383,12 @@ function registerIpc() {
         version: loaded.manifest ? loaded.manifest.version : '',
         error: loaded.ok ? '' : loaded.error || '',
       },
+      // 自定义列表（T1.5）：坏行数、启用状态、导出入口都用这份摘要
+      lists: blockerListsCore.storePayload(runtime.blockerLists, runtime.blockerCustom.parsed),
+      custom: {
+        enabled: Object.keys(runtime.blockerCustom.parsed).length,
+        rules: runtime.blockerCustom.index ? runtime.blockerCustom.index.blockHosts.length + runtime.blockerCustom.index.blockPaths.length : 0,
+      },
     };
   };
 
@@ -6346,6 +6405,65 @@ function registerIpc() {
     runtime.blockerLog = [];
     diagnostics.info('BLOCKER_LOG_CLEARED', `拦截明细已清空（${removed} 条）`);
     return { ok: true, removed };
+  });
+
+  /**
+   * 自定义列表（1.22 M1 T1.5）：导入 / 启停 / 删除 / 导出。
+   *
+   * 一次只接受一个 action——导入失败不该顺手动别的列表。
+   * 落盘失败时**不假装成功**：内存里也不改，回 ok:false + 中文原因。
+   */
+  ipcMain.handle('nyx:blocker:lists', (_event, payload) => {
+    const input = payload || {};
+    const action = String(input.action || '');
+    const file = userDataFile('blocker-lists.json');
+    const current = runtime.blockerLists && Array.isArray(runtime.blockerLists.lists)
+      ? runtime.blockerLists.lists
+      : [];
+    let result = null;
+    if (action === 'import') {
+      result = blockerListsCore.addList(current, { name: input.name, text: input.text }, Date.now());
+    } else if (action === 'toggle') {
+      result = blockerListsCore.toggleList(current, input.id, input.enabled);
+    } else if (action === 'remove') {
+      result = blockerListsCore.removeList(current, input.id);
+    } else if (action === 'export') {
+      const target = current.find((list) => list.id === String(input.id || ''));
+      if (!target) return { ok: false, error: `没有这份列表：${input.id || '(空)'}` };
+      const picked = dialog.showSaveDialogSync(dialogParent(), {
+        title: '把这份拦截列表导出到哪里',
+        defaultPath: `nyx-blocker-${target.name.replace(/[\\/:*?"<>|]/g, '-')}.txt`,
+        filters: [{ name: '纯文本列表', extensions: ['txt'] }],
+      });
+      if (!picked) return { ok: false, canceled: true, error: '你取消了导出。' };
+      try {
+        fs.writeFileSync(picked, blockerListsCore.exportText(target), 'utf8');
+        diagnostics.info('BLOCKER_LIST_EXPORTED', `自定义列表「${target.name}」已导出`, { path: picked });
+        return { ok: true, path: picked };
+      } catch (err) {
+        const reason = (err && err.message) || '写不进去';
+        diagnostics.error('BLOCKER_LIST_EXPORT_FAILED', `导出「${target.name}」失败：${reason}`, { path: picked });
+        return { ok: false, error: `导出失败：${reason}` };
+      }
+    } else {
+      return { ok: false, error: `不认识这个操作：${action || '(空)'}` };
+    }
+    if (!result.ok) return { ok: false, error: result.error || '没改成' };
+    const next = { version: blockerListsCore.STORE_VERSION, lists: result.lists };
+    const saved = blockerListsCore.writeStore(fs, file, next);
+    if (!saved.ok) {
+      diagnostics.error('BLOCKER_LISTS_SAVE_FAILED', '自定义拦截列表没能保存到磁盘', { file, error: saved.error });
+      return { ok: false, error: `没能保存到磁盘：${saved.error}` };
+    }
+    runtime.blockerLists = next;
+    rebuildBlockerCustomIndex();
+    const imported = result.list ? 1 : 0;
+    console.log(`[Nyx] 自定义拦截列表：${action}（现在 ${next.lists.length} 份，启用 ${blockerListsCore.enabledLists(next.lists).length} 份）`);
+    diagnostics.info('BLOCKER_LISTS_UPDATED', `自定义拦截列表已更新（${action}）`, {
+      lists: next.lists.length,
+      enabled: blockerListsCore.enabledLists(next.lists).length,
+    });
+    return Object.assign({ ok: true, imported }, blockerState());
   });
 
   /**

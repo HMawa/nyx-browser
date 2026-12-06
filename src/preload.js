@@ -491,6 +491,9 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 清空拦截明细（只清内存里的统计，不改档位与名单） */
   blockerClearStats: () => ipcRenderer.invoke('nyx:blocker:clear-stats'),
 
+  /** 自定义拦截列表（1.22 M1 T1.5）：import / toggle / remove / export，一次一件事 */
+  blockerLists: (payload) => ipcRenderer.invoke('nyx:blocker:lists', payload || {}),
+
   /* ---------------- 主界面加载失败页（A4） ---------------- */
 
   /** 重试当前标签上一次失败的地址 */

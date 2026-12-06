@@ -261,6 +261,81 @@ check('设置页有明细区四件与隐私说明', ['blocker-stats-line', 'btn-
 check('界面载入与清空都走真接口', settingsJs.includes('window.nyx.blockerStats()') && settingsJs.includes('window.nyx.blockerClearStats()'));
 check('preload 暴露 blockerStats / blockerClearStats', preloadText.includes("blockerStats: () => ipcRenderer.invoke('nyx:blocker:stats'") && preloadText.includes("blockerClearStats: () => ipcRenderer.invoke('nyx:blocker:clear-stats'"));
 
+console.log('\n自定义列表（T1.5）');
+
+const listsCore = require(path.join(ROOT, 'src', 'core', 'blocker-lists.js'));
+
+check('导入一份列表：名字兜底、字节数与时间都有', (() => {
+  const res = listsCore.addList([], { text: '||a.example.com^\n||b.example.com^' }, 1700000000000);
+  const one = res.list;
+  return res.ok === true && res.lists.length === 1 && one.name === listsCore.SUGGESTED_NAME
+    && one.enabled === true && one.bytes > 20 && one.addedAt === 1700000000000;
+})(), '导入');
+check('空内容与超 512 KB 都明确拒绝', (() => {
+  const empty = listsCore.addList([], { text: '   ' }, 1);
+  const huge = listsCore.addList([], { text: `||a.example.com^\n${'x'.repeat(listsCore.MAX_TEXT_BYTES)}` }, 1);
+  return empty.ok === false && empty.error.includes('空的') && huge.ok === false && huge.error.includes('512 KB');
+})(), '两条拒绝');
+check('最多 10 份，第 11 份给中文原因', (() => {
+  let lists = [];
+  for (let i = 0; i < listsCore.MAX_LISTS; i += 1) {
+    lists = listsCore.addList(lists, { text: `||h${i}.example.com^` }, 1 + i).lists;
+  }
+  const extra = listsCore.addList(lists, { text: '||x.example.com^' }, 99);
+  return lists.length === 10 && extra.ok === false && extra.error.includes('最多存 10 份');
+})(), '上限');
+check('启停是可逆的，停用不删规则', (() => {
+  const lists = listsCore.addList([], { text: '||a.example.com^' }, 1).lists;
+  const id = lists[0].id;
+  const off = listsCore.toggleList(lists, id, false);
+  const on = listsCore.toggleList(off.lists, id, true);
+  return off.ok && off.lists[0].enabled === false && off.lists[0].text.includes('a.example.com')
+    && on.ok && on.lists[0].enabled === true;
+})(), '可逆');
+check('启停/删除不存在的那份都回具体原因', (() => {
+  const a = listsCore.toggleList([], 'nope', false);
+  const b = listsCore.removeList([], 'nope');
+  return a.ok === false && a.error.includes('nope') && b.ok === false && b.error.includes('nope');
+})(), '两条未知');
+check('只有启用的那份参与合并', (() => {
+  const lists = listsCore.addList([], { text: '||a.example.com^' }, 1).lists;
+  const id = lists[0].id;
+  const off = listsCore.toggleList(lists, id, false).lists;
+  return listsCore.enabledLists(lists).length === 1 && listsCore.enabledLists(off).length === 0;
+})(), '过滤');
+check('导出文本带头注释与正文（来源不丢）', (() => {
+  const lists = listsCore.addList([], { name: '我的列表', text: '||a.example.com^' }, 1).lists;
+  const text = listsCore.exportText(lists[0]);
+  return text.includes('! Nyx 自定义拦截列表：我的列表') && text.trimEnd().endsWith('||a.example.com^');
+})(), '导出');
+check('坏行数进摘要行（界面看得见）', (() => {
+  const lists = listsCore.addList([], { text: '||a.example.com^' }, 1).lists;
+  const payload = listsCore.storePayload({ lists }, { [lists[0].id]: { rules: 3, badLines: [{ lineNumber: 2, reason: '元素隐藏规则不支持' }] } });
+  return payload[0].line.includes('规则 3 条') && payload[0].line.includes('有 1 行没看懂') && payload[0].badLines.length === 1;
+})(), '摘要');
+check('sanitizeStore 丢坏条目、去重 id、截到 10 份', (() => {
+  const store = listsCore.sanitizeStore({
+    lists: [
+      { id: 'a', text: '||a.example.com^' },
+      { id: 'a', text: '||b.example.com^' },
+      { id: 'c', text: '  ' },
+    ],
+  });
+  return store.lists.length === 1 && store.version === listsCore.STORE_VERSION;
+})(), '清洗');
+check('读不到文件按空启动；写盘失败回 ok:false', (() => {
+  const fakeFs = {
+    readFileSync: () => { const err = new Error('no'); err.code = 'ENOENT'; throw err; },
+    writeFileSync: () => { throw new Error('disk full'); },
+  };
+  const read = listsCore.readStore(fakeFs, 'x.json');
+  const write = listsCore.writeStore(fakeFs, 'x.json', { lists: [] });
+  return read.ok === true && read.store.lists.length === 0 && write.ok === false && write.error.includes('disk full');
+})(), '两条失败路径');
+
+check('主进程有列表 IPC 与重建函数，落盘失败有诊断', mainText.includes("ipcMain.handle('nyx:blocker:lists'") && mainText.includes('rebuildBlockerCustomIndex()') && mainText.includes('BLOCKER_LISTS_SAVE_FAILED') && mainText.includes('blockerListsCore.writeStore(fs, file, next)'), 'IPC + 重建');
+check('设置页有导入区五件，界面走真接口', ['blocker-list-name', 'btn-blocker-list-import', 'blocker-list-text', 'blocker-lists', 'blocker-lists-empty'].every((id) => settingsHtml.includes(`id="${id}"`)) && settingsJs.includes('window.nyx.blockerLists(') && preloadText.includes("blockerLists: (payload) => ipcRenderer.invoke('nyx:blocker:lists'"), '五件 + 三个调用');
+
 console.log(`\n结果：${passed} 项通过，${failed} 项失败`);
 if (failures.length) {
   console.log(`  失败项：${failures.join('；')}`);
