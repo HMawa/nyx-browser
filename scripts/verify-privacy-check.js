@@ -293,6 +293,87 @@ ok('报告显式关掉脱敏时才给真实值（--raw 的口径）', () => {
   assert.strictEqual(json.redacted, false, 'JSON 也要标出没脱敏');
 });
 
+/* ---------- 能不能修（1.22 M2 T2.1） ---------- */
+
+ok('每一项都有「能不能修」的说明，可修/不可修各有明确措辞', () => {
+  const ids = Object.keys(check.TITLES);
+  assert.ok(ids.length >= 16, `项目数至少 16，实际 ${ids.length}`);
+  for (const id of ids) {
+    const fix = check.describeFix(id);
+    assert.strictEqual(typeof fix.fixable, 'boolean', `${id} 的 fixable 必须是布尔`);
+    assert.ok(fix.why.length > 6, `${id} 必须有 why 文案`);
+    if (fix.fixable) {
+      assert.ok(fix.why.startsWith('可修'), `${id} 可修时 why 必须说「可修」`);
+      assert.ok(fix.how.length > 6, `${id} 可修时必须写怎么改`);
+    } else {
+      assert.ok(fix.why.startsWith('修不了'), `${id} 不可修时 why 必须说「修不了」`);
+      assert.ok(/^修不了：.{8,}/.test(fix.why), `${id} 的「修不了」后面必须跟一段原因`);
+    }
+  }
+});
+
+ok('可一键修的只有四项，且都是「只改设置状态」那一类', () => {
+  const fixable = Object.keys(check.TITLES).filter((id) => check.describeFix(id).fixable);
+  assert.deepStrictEqual(fixable.sort(), ['A2', 'A4', 'C1', 'C2'], '可修项集合变了就要改计划与文档');
+});
+
+ok('修复说明里不许出现本机真值（这个文件会进仓库与诊断包）', () => {
+  const all = Object.keys(check.FIXES).map((id) => JSON.stringify(check.FIXES[id])).join(' ');
+  assert.ok(!/Mozilla\//.test(all), '不许出现 UA 真值');
+  assert.ok(!/\b(1?\d{2}|2\d{2})\.\d{1,3}\.\d{1,3}\b/.test(all), '不许出现 IP 地址');
+  assert.ok(!/Asia\/[A-Za-z]+|Europe\/[A-Za-z]+|America\/[A-Za-z]+/.test(all), '不许出现时区真值');
+  assert.ok(!/\b\d+\s*核/.test(all), '不许出现核数');
+});
+
+ok('判定结果带着 fixable / fixWhy / fixHow 一起出来', () => {
+  const row = check.judgeItem('C1', { webrtc: 'leak' }, null);
+  assert.strictEqual(row.fixable, true, 'C1 应可修');
+  assert.ok(row.fixWhy.startsWith('可修'), 'C1 的 why 要说可修');
+  assert.ok(row.fixHow.includes('WebRTC'), 'C1 的 how 要指出改哪一项');
+  const row2 = check.judgeItem('A1', { ua: 'Mozilla/5.0 Chrome/156' }, null);
+  assert.strictEqual(row2.fixable, false, 'A1 不可修');
+  assert.ok(row2.fixWhy.startsWith('修不了'), 'A1 的 why 要说修不了');
+});
+
+ok('未知编号不留空，明确说没有修复说明', () => {
+  const fix = check.describeFix('Z9');
+  assert.strictEqual(fix.fixable, false);
+  assert.ok(fix.why.includes('没有这一项'), '未知编号要有兜底文案');
+});
+
+ok('Markdown 报告有「能不能一键修」一节，且只列可修项', () => {
+  const rows = [
+    check.judgeItem('C1', { webrtc: 'leak' }, null),
+    check.judgeItem('A1', { ua: 'Mozilla/5.0 Chrome/156' }, 'Mozilla/5.0 Chrome/156'),
+  ];
+  const text = check.buildReport(rows, { version: '1.22.0' });
+  assert.ok(text.includes('## 能不能一键修'), '要有这一节');
+  assert.ok(text.includes('WebRTC'), '可修项要写怎么改');
+  assert.ok(text.includes('其余项都标了「修不了」'), '要说清其余项为什么不修');
+});
+
+ok('JSON 报告每行带 fixable 布尔与说明（脱敏后仍在）', () => {
+  const rows = [check.judgeItem('C1', { webrtc: 'leak' }, null)];
+  const json = check.buildReportJson(rows, { version: '1.22.0' });
+  const row = json.groups.flatMap((g) => g.rows)[0];
+  assert.strictEqual(row.fixable, true);
+  assert.ok(row.fixWhy.startsWith('可修'));
+  assert.ok(row.fixHow.length > 6);
+});
+
+ok('界面把「能不能修」做成第六列，并把原因挂在 title 上', () => {
+  const full = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'settings.js'), 'utf8');
+  const start = full.indexOf('function renderPrivacyCheck(');
+  const end = full.indexOf('\n  function ', start + 10);
+  assert.ok(start > 0 && end > start, '要能找到 renderPrivacyCheck 的函数体');
+  const src = full.slice(start, end);
+  assert.ok(src.includes("tr('settings.dynamic.fixable', '能不能修')"), '表头要有这一列');
+  assert.ok(src.includes("tr('settings.dynamic.fixableYes', '可修')"), '可修标签');
+  assert.ok(src.includes("tr('settings.dynamic.fixableNo', '修不了')"), '不可修标签');
+  assert.ok(src.includes('fixCell.title ='), '原因要挂在 title 上');
+  assert.ok(!/const tr = document\.createElement\('tr'\)/.test(src), '这一函数里不许拿 tr 当元素变量名（会撞取词函数）');
+});
+
 /* ---------- 汇总 ---------- */
 
 const lines = results.map((item) => `  ${item.ok ? '✔' : '✘'} ${item.name}${item.ok ? '' : `｜${item.error}`}`);

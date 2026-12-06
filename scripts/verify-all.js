@@ -51,7 +51,7 @@
  * 45. scripts/verify-navigate-budget.js（agent 导航预算：默认 15 秒、3–60 秒边界、越界与小数一律拒绝不夹值、按站点的规则解析与最长匹配/子域继承、坏行整条拒收并点行号、动作执行器按目标地址挑预算、应用页 navigate 也按剩余预算等加载并回 tabId、主进程读写与留痕、设置页按秒填并带站点文本框，24 项；纯 Node，不启动 Electron）
  * 46. scripts/verify-font-scale.js（界面字号档位：四档倍率与中文名、未知值回标准档、style/settings/全部 theme-*.css 里字号全部乘 --font-scale 且不留裸 px、主窗口与设置页都会写到根元素、preload 三条同步 API、模块保持纯逻辑，15 项；纯 Node，不启动 Electron）
  * 47. scripts/verify-navigate-budget-e2e.js（应用页导航预算真机：从设置页出发，慢页按 3 秒预算返回 NAVIGATE_TIMEOUT 而不是 14ms 假成功、超时结果带 tabId、新标签确实开了、快页回 tabId/fromAppPage，7 项）
- * 48. scripts/verify-privacy-check.js（隐私自检判定引擎：五档各一例、矛盾即可疑、`truth=null` 一律测不到且不许拿观察值顶替、高熵版本号取不到即测不到、语言归一后比对、时区与地区双向对照、像素比不一致即可疑、报告默认脱敏（真实值与身份面观察值一并隐藏）、泄露与稳定画布的判定、报告里不许出现绝对化措辞与百分制评分、模块保持纯逻辑、报告 JSON 字段固定，29 项；纯 Node，不启动 Electron）
+ * 48. scripts/verify-privacy-check.js（隐私自检判定引擎：五档各一例、矛盾即可疑、`truth=null` 一律测不到且不许拿观察值顶替、高熵版本号取不到即测不到、语言归一后比对、时区与地区双向对照、像素比不一致即可疑、报告默认脱敏（真实值与身份面观察值一并隐藏）、泄露与稳定画布的判定、报告里不许出现绝对化措辞与百分制评分、模块保持纯逻辑、报告 JSON 字段固定，每项都带「能不能修」与原因（可修四项、不可修必须说清为什么），37 项；纯 Node，不启动 Electron）
  * 49. scripts/verify-net-terms.js（接入外壳：词表纯字符串模块与三档身份、auto 推断（老用户 custom / 干净机器 campus）、custom 逐字冻结、校园与单位不许留「代理」等旧术语、**全渲染层语料全集换词零残留**、单位档只是同表的第二个标签（词条不许分叉）、缺词抛错不回退、uiStore 真写读回、两个 IPC 只碰偏好、三段式只在非 custom 生效且可原样搬回、动态句子换词零残留、三处接线齐全、外壳（地址栏/状态条/提示）也换词、关于页事实陈述与 GPL 声明豁免换词，29 项；纯 Node，不启动 Electron）
  * 50. scripts/verify-extensions.js（扩展装载：manifest 解析与 i18n、能力评级、权限按用途分组与装载失败中文化（E1-3）、ZIP/CRX 解包与目录穿越防护、管理器安装/启停/删除/更新复用条目、索引损坏时备份并拒绝覆盖、夹具与产品同用 session.extensions.* 新命名空间，30 项；纯 Node，不启动 Electron）
  * 51. scripts/verify-extensions-wiring.js（扩展接线：分区元素与导航配套、settings.js 调用的 nyx 接口都在 preload、preload 声明的扩展通道都在主进程注册、扩展管理器只面向普通分区，8 项；纯 Node，不启动 Electron）
@@ -420,7 +420,7 @@ const STEPS = [
   {
     label: '隐私自检判定引擎回归',
     script: 'verify-privacy-check.js',
-    items: '29 项',
+    items: '37 项',
     timeoutMs: 60000,
   },
   {

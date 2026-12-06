@@ -34,6 +34,105 @@ const GROUPS = [
   { key: 'behavior', title: '行为约束', about: '录屏检测、agent 限制、权限与缓存加密' },
 ];
 
+/**
+ * 每一项「能不能一键修」以及为什么。
+ *
+ * 三条硬规则（1.22 M2）：
+ * 1. 只有能**只改设置状态**的项才允许说可修——注入脚本改判定、改页面里的返回值，一律不算；
+ * 2. 不可修的项必须写明「修不了」和原因，不许留空、不许假装可修；
+ * 3. 这里只写"改哪一类设置、方向是什么"，**不写本机真值**（这个文件会进仓库与诊断包）。
+ */
+const FIXES = {
+  A1: {
+    fixable: false,
+    why: '修不了：UA 换口径会连带影响 UA-CH、客户端提示与站点兼容性，只能整条换，没法只"修这一项"。',
+    how: '想改就去「主题与显示 → 浏览器标识」整档切换，并接受新档带来的其他差异。',
+  },
+  A2: {
+    fixable: true,
+    why: '可修：UA-CH 与 UA 不自洽，通常是 WebRTC 策略或 UA 档位造成的连带差异。',
+    how: '把 WebRTC 策略调成「只走代理（proxy_only）」并重开一个隐私标签页再测。',
+  },
+  A3: {
+    fixable: false,
+    why: '修不了：语言列表由浏览器启动时的语言档位决定，运行期改不了，改了还得重启。',
+    how: '在「主题与显示 → 界面语言」切换语言后完全退出重开。',
+  },
+  A4: {
+    fixable: true,
+    why: '可修：时区与地区冲突是语言档位和出口地区对不上，属于设置组合问题。',
+    how: '把界面语言换成与出口地区一致的那一档，或把代理出口切到与语言一致的地区，然后重测。',
+  },
+  A5: {
+    fixable: false,
+    why: '修不了：核数是启动期读取的硬指标，运行期改不了，本版本没有做虚拟化。',
+    how: '只能在「启动与主页 → 硬件信息」里整档处理，属后续版本能力。',
+  },
+  A6: {
+    fixable: false,
+    why: '修不了：屏幕与像素比来自真实显示器，改了会与真实窗口尺寸对不上，代价更大。',
+    how: '需要显示器级伪装，本版本不做；这一项只用于判断是否与真实值一致。',
+  },
+  B1: {
+    fixable: false,
+    why: '修不了：显卡型号由真实驱动上报，整体替换会砸掉图形性能与兼容性。',
+    how: '本版本只做「统一口径 + 扩展白名单」，型号本身不伪装。',
+  },
+  B2: {
+    fixable: false,
+    why: '修不了：画布指纹只能保证「每次一样」或「每次不一样」，没有一个正确的固定值可设。',
+    how: '这一项测的是稳定性，属行为口径，不是设置项。',
+  },
+  B3: {
+    fixable: false,
+    why: '修不了：音频指纹同理，没有"应该等于多少"的目标值。',
+    how: '属行为口径，不是设置项。',
+  },
+  C1: {
+    fixable: true,
+    why: '可修：WebRTC 直连候选泄漏是策略选错（默认放行），改设置即可。',
+    how: '把 WebRTC 策略调成「禁用」或「只走代理」，重开标签页再测。',
+  },
+  C2: {
+    fixable: true,
+    why: '可修：出口地址与当前模式不符，通常是隐私模式没走代理或代理未就绪就放行了流量。',
+    how: '把隐私模式的出站方式调成「经代理」，或先确认代理可用；不确定时选「只走代理、失败就停」。',
+  },
+  C3: {
+    fixable: false,
+    why: '修不了：浏览器没有可信途径知道 DNS 走了哪条链路，这一项恒为「测不到」。',
+    how: '要看 DNS 出口只能靠系统级工具，浏览器内无法补救。',
+  },
+  D1: {
+    fixable: false,
+    why: '修不了：检测到录屏/远控时正确的动作是"别进隐私模式"，不是改设置把它变成一个绿勾。',
+    how: '关掉录屏/远控软件再进隐私模式。',
+  },
+  D2: {
+    fixable: false,
+    why: '修不了：隐私模式下 agent 能不能读页面是产品红线，不提供放宽开关。',
+    how: '要在隐私模式下用 agent 就只能接受它读不到页面。',
+  },
+  D3: {
+    fixable: false,
+    why: '修不了：权限默认是编译期与启动期定的，运行期不提供"全放开"的捷径。',
+    how: '逐站点在权限提示里授权。',
+  },
+  D4: {
+    fixable: false,
+    why: '修不了：快照加密依赖系统密钥环，密钥不可用时正确做法是"不存"，不是降级存明文。',
+    how: '确认系统密钥环可用（同账户登录），本版本不提供明文回退。',
+  },
+};
+
+/** 某项的修复说明；未知编号回"没有这一项"。 */
+function describeFix(id) {
+  const key = str(id).toUpperCase();
+  const fix = FIXES[key];
+  if (!fix) return { fixable: false, why: '没有这一项的修复说明。', how: '' };
+  return { fixable: fix.fixable === true, why: fix.why, how: fix.how };
+}
+
 const TITLES = {
   A1: 'User-Agent',
   A2: '客户端提示（UA-CH）与 UA 是否自洽',
@@ -100,6 +199,7 @@ function sameText(left, right) {
 }
 
 function result(id, level, observed, truth, reason) {
+  const fix = describeFix(id);
   return {
     id,
     level,
@@ -108,6 +208,9 @@ function result(id, level, observed, truth, reason) {
     observed,
     truth: truth === undefined ? null : truth,
     reason,
+    fixable: fix.fixable,
+    fixWhy: fix.why,
+    fixHow: fix.how,
   };
 }
 
@@ -674,6 +777,29 @@ function buildReport(rows, meta, options) {
     lines.push('');
   }
   lines.push('这只是一次自检：它只证明它测到的面。TLS 指纹、HTTP/2 帧序、字体全量枚举都不在范围内。');
+  // 「能不能修」单独一节：可修的写怎么改，不可修的也要写明原因——不许让读者以为
+  // 那些红项只是还没做（1.22 M2 T2.1：不可修项必须说出「修不了」和为什么）。
+  const fixableRows = [];
+  for (const group of groupRows(rows)) {
+    for (const row of group.rows) {
+      if (row && row.fixable === true) fixableRows.push(row);
+    }
+  }
+  lines.push('');
+  lines.push('## 能不能一键修');
+  lines.push('');
+  if (fixableRows.length) {
+    lines.push('| 项 | 怎么改 |');
+    lines.push('| --- | --- |');
+    for (const row of fixableRows) {
+      const how = redact ? scrub(row.fixHow || '', secrets) : row.fixHow || '';
+      lines.push(`| ${row.title || row.id} | ${how} |`);
+    }
+  } else {
+    lines.push('这次没有可一键修的项（每一项都只能靠改设置后完全重开浏览器，或本版本不提供修复）。');
+  }
+  lines.push('');
+  lines.push('其余项都标了「修不了」和原因：不是没做完，是这个版本不打算靠改设置把红项变成绿项。');
   return lines.join('\n');
 }
 
@@ -718,6 +844,9 @@ function buildReportJson(rows, meta, options) {
               : row.observed,
           truth: redact ? '—（已隐藏）' : row.truth === undefined ? null : row.truth,
           reason: redact ? scrub(row.reason, secrets) : row.reason,
+          fixable: row.fixable === true,
+          fixWhy: row.fixWhy || '',
+          fixHow: row.fixHow || '',
         };
       }),
     })),
@@ -897,6 +1026,7 @@ function buildObserverScript() {
 
 module.exports = {
   BANNED_PHRASES,
+  FIXES,
   GROUPS,
   ITEM_GROUPS,
   LEVELS,
@@ -907,6 +1037,7 @@ module.exports = {
   canonicalLanguage,
   countLevels,
   describeLevel,
+  describeFix,
   diffReports,
   groupRows,
   judgeItem,

@@ -6909,7 +6909,7 @@ async function loadFootprint() {
 
       const table = document.createElement('table');
       const head = document.createElement('tr');
-      for (const label of [tr('settings.dynamic.items', '项'), tr('settings.dynamic.result', '结果'), tr('settings.dynamic.observed', '观察值'), tr('settings.dynamic.realValue', '真实值'), tr('settings.dynamic.note', '说明')]) {
+      for (const label of [tr('settings.dynamic.items', '项'), tr('settings.dynamic.result', '结果'), tr('settings.dynamic.observed', '观察值'), tr('settings.dynamic.realValue', '真实值'), tr('settings.dynamic.note', '说明'), tr('settings.dynamic.fixable', '能不能修')]) {
         const th = document.createElement('th');
         th.textContent = label;
         head.appendChild(th);
@@ -6917,25 +6917,35 @@ async function loadFootprint() {
       table.appendChild(head);
 
       if (!items.length) {
-        const tr = document.createElement('tr');
+        // 注意：这里的变量不能叫 tr —— 外层 `tr()` 是取词函数，重名会把这一分支变成
+        // 「调用元素当函数」的 TypeError（组内一项都没有时才会走到）。
+        const emptyRow = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 5;
+        td.colSpan = 6;
         td.className = 'pc-reason';
         td.textContent = tr('settings.dynamic.groupNoVerdict', '这一组这次没有可判的项。');
-        tr.appendChild(td);
-        table.appendChild(tr);
+        emptyRow.appendChild(td);
+        table.appendChild(emptyRow);
       }
 
       for (const row of items) {
-        const tr = document.createElement('tr');
+        const rowEl = document.createElement('tr');
         const idCell = pcCell(`${row.id} ${row.title || ''}`, 'pc-id');
-        tr.appendChild(idCell);
+        rowEl.appendChild(idCell);
         const levelCell = pcCell(PC_LEVEL_LABEL[row.level] || tr('settings.dynamic.cannotAssess', '测不到'), `pc-level ${PC_LEVEL_CLASS[row.level] || 'is-neutral'}`);
-        tr.appendChild(levelCell);
-        tr.appendChild(pcCell(privacyCheckValueText(row.observed)));
-        tr.appendChild(pcCell(privacyCheckValueText(row.truth)));
-        tr.appendChild(pcCell(row.reason, 'pc-reason'));
-        table.appendChild(tr);
+        rowEl.appendChild(levelCell);
+        rowEl.appendChild(pcCell(privacyCheckValueText(row.observed)));
+        rowEl.appendChild(pcCell(privacyCheckValueText(row.truth)));
+        rowEl.appendChild(pcCell(row.reason, 'pc-reason'));
+        // 「能不能修」：可修的写「可修」并把怎么改放进 title；不可修的必须写「修不了」，
+        // 原因同样放 title —— 不许空着让人以为只是还没做（1.22 M2 T2.1）。
+        const fixCell = pcCell(
+          row.fixable === true ? tr('settings.dynamic.fixableYes', '可修') : tr('settings.dynamic.fixableNo', '修不了'),
+          `pc-level ${row.fixable === true ? 'is-pass' : 'is-neutral'}`,
+        );
+        fixCell.title = (row.fixable === true ? row.fixHow : row.fixWhy) || '';
+        rowEl.appendChild(fixCell);
+        table.appendChild(rowEl);
       }
 
       box.appendChild(table);
