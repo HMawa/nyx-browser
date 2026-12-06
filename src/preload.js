@@ -206,6 +206,7 @@ contextBridge.exposeInMainWorld('nyx', {
    * 主进程侧带 3 秒硬上限，页面观测卡住也不会把设置页拖死。
    */
   privacyCheck: () => ipcRenderer.invoke('nyx:privacy:check'),
+  privacyFix: (payload) => ipcRenderer.invoke('nyx:privacy:fix', payload || {}),
 
   /**
    * 对照基准（任务卡 T2）：读最近一份基准并跟这次自检的结论比。

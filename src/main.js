@@ -69,6 +69,7 @@ const sessions = require('./core/sessions');
 const nodeOs = require('node:os');
 // 隐私自检的判定引擎（纯逻辑）：主进程只负责把观测值和真实值喂给它
 const privacyCheck = require('./core/privacy-check');
+const privacyFix = require('./core/privacy-fix');
 const privacyBaseline = require('./core/privacy-baseline');
 const mediaCollector = require('./core/media-collector');
 // 媒体下载三层（1.21.0 P0）：清单解析、调度、落盘，加上取数规则，全部纯逻辑
@@ -7165,6 +7166,100 @@ function registerPrivacyIpc() {
   /* ---------------- 状态与审计（只读） ---------------- */
 
   ipcMain.handle('nyx:privacy:status', () => buildPrivacyStatus());
+
+  /**
+   * 一键修复（1.22 M2 T2.2）：只改设置状态，绝不注入脚本改页面判定。
+   *
+   * 执行层做三件事：
+   * 1. 用**当下**的状态重新规划一次（规划器在纯函数里，界面拿到的旧计划可能已过期）；
+   * 2. 只认三种动作：切模式 / 换界面语言 / 把隐私出站改成经代理；
+   * 3. 失败就把原因原样带回去，并在诊断里留一条——不许"看起来修好了"。
+   */
+  ipcMain.handle('nyx:privacy:fix', async (_event, payload) => {
+    const id = String((payload && payload.id) || '').toUpperCase();
+    const status = runtime.hardening ? runtime.hardening.status() : null;
+    const active = (status && (status.active || status.last)) || {};
+    const context = {
+      mode: sessions.getMode() === 'private' ? 'private' : 'normal',
+      language: (runtime.uiStore && runtime.uiStore.get().language) || 'zh-CN',
+      timeZone: active.timezone && active.timezone !== '(未对齐)' ? active.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+      privacyLink: (runtime.uiStore && runtime.uiStore.get().privacyLink) || 'proxy',
+    };
+    const plan = privacyFix.planFix(id, context);
+    if (!plan.ok) return { ok: false, id: plan.id, error: plan.reason };
+    // 切模式会重开所有标签页，属于"会打断你手上事情"的改动：先要一次明确确认，
+    // 不带 ack 就把计划原样退回去让界面问。
+    if (plan.kind === 'mode' && !(payload && payload.ack === true)) {
+      return {
+        ok: false,
+        needAck: true,
+        id: plan.id,
+        why: plan.why,
+        steps: plan.steps || [],
+        note: plan.note || '',
+        error: '这一步会重开所有标签页，需要你确认后才会执行。',
+      };
+    }
+
+    let applied = '';
+    if (plan.kind === 'mode') {
+      const switched = await switchModeTracked(plan.value);
+      if (!switched || switched.ok !== true) {
+        const reason = (switched && switched.error) || '切换模式失败';
+        diagnostics.error('PRIVACY_FIX_FAILED', `一键修复没能切换模式：${reason}`, { id, kind: plan.kind });
+        return { ok: false, id: plan.id, error: `一键修复没生效：${reason}` };
+      }
+      applied = `已切到${plan.value === 'private' ? '隐私模式' : '普通模式'}`;
+    } else if (plan.kind === 'language') {
+      if (!runtime.uiStore) return { ok: false, id: plan.id, error: '界面偏好存储未就绪' };
+      const saved = runtime.uiStore.set('language', plan.value);
+      if (!saved || saved.ok === false) {
+        const reason = (saved && saved.error) || '语言偏好没能保存';
+        diagnostics.error('PRIVACY_FIX_FAILED', `一键修复没能保存语言：${reason}`, { id, kind: plan.kind });
+        return { ok: false, id: plan.id, error: `一键修复没生效：${reason}` };
+      }
+      applied = `界面语言已改成 ${plan.value}（要完全退出浏览器再打开才全生效）`;
+    } else if (plan.kind === 'privacy-link') {
+      if (!runtime.uiStore) return { ok: false, id: plan.id, error: '界面偏好存储未就绪' };
+      const saved = runtime.uiStore.set('privacyLink', plan.value);
+      if (!saved || saved.ok === false) {
+        const reason = (saved && saved.error) || '出站方式没能保存';
+        diagnostics.error('PRIVACY_FIX_FAILED', `一键修复没能保存出站方式：${reason}`, { id, kind: plan.kind });
+        return { ok: false, id: plan.id, error: `一键修复没生效：${reason}` };
+      }
+      if (sessions.getMode() === 'private') {
+        try {
+          sessions.setLink('private', plan.value, { allowRealIp: false });
+          await sessions.whenSessionReady('private');
+          applied = '隐私模式的出站方式已改成经代理';
+        } catch (err) {
+          diagnostics.error('PRIVACY_FIX_FAILED', `一键修复没能立刻改出站方式：${err.message}`, { id, kind: plan.kind });
+          return {
+            ok: false,
+            id: plan.id,
+            error: `设置已保存，但隐私分区没有接受新的出站方式（${err.message}）。下次进入隐私模式会再试。`,
+          };
+        }
+      } else {
+        applied = '设置已保存：下次进入隐私模式走经代理';
+      }
+    } else {
+      return { ok: false, id: plan.id, error: `不认识的修复动作：${String(plan.kind)}` };
+    }
+
+    diagnostics.info('PRIVACY_FIX_APPLIED', `一键修复已执行：${id}（${plan.kind}）`, { id, kind: plan.kind, value: plan.value });
+    return {
+      ok: true,
+      id: plan.id,
+      kind: plan.kind,
+      value: plan.value,
+      applied,
+      why: plan.why,
+      steps: plan.steps || [],
+      note: plan.note || '',
+      context,
+    };
+  });
 
   /* ---------------- 隐私自检（1.18.0，本地判定，不联网） ---------------- */
 

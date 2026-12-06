@@ -6879,6 +6879,44 @@ async function loadFootprint() {
    * 把一次自检画成四张表。
    * 只读文本、不用 innerHTML 拼字符串：观察值里可能带用户页面的内容，拼 HTML 就是自找注入。
    */
+  /**
+   * 一键修一项自检（1.22 M2 T2.2）。
+   *
+   * 规矩：只调 `privacyFix` 让主进程改设置；改完不自动重跑自检（那属于 T2.3），
+   * 只把结果写在摘要行，并提示"重跑一次才算数"。要重开标签页的动作由主进程回
+   * `needAck`，这里再问一次——不许点了按钮就悄悄换掉用户的页面。
+   */
+  async function runPrivacyFix(id, button, summaryEl) {
+    if (!button || button.disabled) return;
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = tr('settings.dynamic.fixApplying', '正在改…');
+    try {
+      let res = await window.nyx.privacyFix({ id });
+      if (res && res.needAck === true) {
+        const lines = [res.why || '', ...(res.steps || []), res.note || ''].filter(Boolean).join('\n');
+        const ok = window.confirm(`${lines}\n\n${tr('settings.dynamic.fixConfirm', '现在执行吗？')}`);
+        if (!ok) {
+          if (summaryEl) summaryEl.textContent = tr('settings.dynamic.fixCancelled', '没有改：你取消了。');
+          return;
+        }
+        res = await window.nyx.privacyFix({ id, ack: true });
+      }
+      if (!res || res.ok !== true) {
+        const reason = (res && res.error) || tr('settings.dynamic.fixUnknownError', '没有拿到原因');
+        if (summaryEl) summaryEl.textContent = tr('settings.dynamic.fixFailed', '没能修好：{reason}', { reason });
+        toast(tr('settings.dynamic.fixFailed', '没能修好：{reason}', { reason }), 'err');
+        return;
+      }
+      const doneText = res.applied || tr('settings.dynamic.fixApplied', '已按设置改好');
+      if (summaryEl) summaryEl.textContent = tr('settings.dynamic.fixDone', '{applied}。重跑一次自检才算数。', { applied: doneText });
+      toast(doneText, 'ok');
+    } finally {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
   function renderPrivacyCheck(res) {
     const badge = byId('privacy-check-badge');
     const summaryEl = byId('privacy-check-summary');
@@ -6939,11 +6977,22 @@ async function loadFootprint() {
         rowEl.appendChild(pcCell(row.reason, 'pc-reason'));
         // 「能不能修」：可修的写「可修」并把怎么改放进 title；不可修的必须写「修不了」，
         // 原因同样放 title —— 不许空着让人以为只是还没做（1.22 M2 T2.1）。
+        // 可修项额外给一个「一键修」按钮：它只改设置状态，改完要用户自己重跑自检（T2.2）。
         const fixCell = pcCell(
           row.fixable === true ? tr('settings.dynamic.fixableYes', '可修') : tr('settings.dynamic.fixableNo', '修不了'),
           `pc-level ${row.fixable === true ? 'is-pass' : 'is-neutral'}`,
         );
         fixCell.title = (row.fixable === true ? row.fixHow : row.fixWhy) || '';
+        if (row.fixable === true) {
+          const fixBtn = document.createElement('button');
+          fixBtn.type = 'button';
+          fixBtn.className = 'btn btn-small';
+          fixBtn.textContent = tr('settings.dynamic.fixIt', '一键修');
+          fixBtn.setAttribute('aria-label', tr('settings.dynamic.fixItAria', '一键修：{item}', { item: row.title || row.id }));
+          fixBtn.title = row.fixHow || '';
+          fixBtn.addEventListener('click', () => runPrivacyFix(row.id, fixBtn, summaryEl));
+          fixCell.appendChild(fixBtn);
+        }
         rowEl.appendChild(fixCell);
         table.appendChild(rowEl);
       }

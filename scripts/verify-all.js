@@ -82,6 +82,7 @@
  * 76. scripts/verify-risk-chain.js（风险组合链：协议白名单与拦截列表合成一个决策，优先级为 协议 > 站点放行 > 拦截列表，且全仓只有一个 onBeforeRequest，13 项；纯 Node）
  * 77. scripts/verify-blocklist.js（拦截列表：ABP 子集与 hosts 的解析、$ 选项与坏行必须报出、域名与子域匹配、路径通配、@@ 例外优先、合并去重、中文结论，设置页档位与站点放行的接线与落盘失败分支，拦截明细的脱敏与聚合，自定义列表的导入/启停/删除/导出与落盘失败，判定快路径，96 项；纯 Node）
  * 78. scripts/verify-blocker-e2e.js（拦截引擎真机：起 Electron 开一个真标签发一次真实广告域请求，用 CDP 的 Network.loadingFailed 证明「标准档被取消且原因是 ERR_BLOCKED_BY_CLIENT」、放行后立刻不再被取消、移除放行又恢复拦截、明细记下主机且不含查询串、清空后归零、自定义列表导入后进合并索引且停用即退出，26 项；起 Electron，断网也不会假红）
+ * 79. scripts/verify-privacy-fix.js（自检一键修复：可修项与自检声明一致、规划器只产出三种动作且都带步骤、已是目标状态时拒绝乱改、不可修项统一拒绝、主进程切模式必过 ack 闸门、失败回中文原因并落诊断、界面只在可修项上放按钮且不自动重跑自检，19 项；纯 Node，不启动 Electron）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -629,6 +630,12 @@ const STEPS = [
     script: 'verify-blocker-e2e.js',
     items: '26 项',
     timeoutMs: 180000,
+  },
+  {
+    label: '自检一键修复（只改设置 + 切模式要确认）',
+    script: 'verify-privacy-fix.js',
+    items: '19 项',
+    timeoutMs: 60000,
   },
 ];
 
