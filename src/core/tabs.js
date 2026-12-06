@@ -406,6 +406,24 @@ class TabManager {
   }
 
   /**
+   * 用 webContentsId 反查标签 id（1.22 M1 T1.4）。
+   *
+   * 为什么要这个：webRequest 的 details 里只给 webContentsId，而拦截明细与工具箱
+   * 都按标签 id 说话。查不到（比如请求来自浮层或已销毁的标签）就回 null，
+   * 让调用方自己决定要不要记——不要瞎猜一个 tabId。
+   */
+  idByWebContentsId(webContentsId) {
+    if (!Number.isInteger(webContentsId)) return null;
+    for (const tab of this.tabs) {
+      if (!tab || !tab.view) continue;
+      const wc = tab.view.webContents;
+      if (!wc || wc.isDestroyed()) continue;
+      if (wc.id === webContentsId) return tab.id;
+    }
+    return null;
+  }
+
+  /**
    * 判定某个地址在当前脚本策略下是否允许执行脚本（清单 §7）。
    *
    * 判定交给 `src/core/script-policy.js`（纯逻辑、可单测），这里只做两件事：

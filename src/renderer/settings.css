@@ -2189,3 +2189,82 @@
     transition: none;
   }
 }
+
+/* 拦截引擎（1.22 M1 T1.3 / T1.4）：放行名单与最近记录。只用既有令牌，不新增颜色值 */
+.blocker-allow,
+.blocker-stats {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.blocker-allow .row-inline,
+.blocker-stats .row-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+.blocker-allow .row-inline input[type='text'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: calc(13px * var(--font-scale));
+}
+
+.blocker-allow .row-inline input[type='text']:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.blocker-allow-list,
+.blocker-recent {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.blocker-allow-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.blocker-allow-list .site-host {
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-dim);
+}
+
+.blocker-recent li {
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--bg-tab) 60%, transparent);
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-dim);
+  word-break: break-all;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+#blocker-status.is-warn,
+#blocker-stats-line.is-warn,
+#blocker-list-facts.is-warn {
+  color: var(--danger);
+}
+
+#blocker-status.is-ok,
+#blocker-stats-line.is-ok {
+  color: var(--ok);
+}

@@ -589,6 +589,17 @@
                   <p class="hint" id="blocker-allow-empty" data-i18n="settings.body.blockerAllowEmpty">还没有放行任何站点。</p>
                   <p class="hint" id="blocker-status" role="status" aria-live="polite"></p>
                 </div>
+
+                <div class="blocker-stats">
+                  <p class="hint" id="blocker-stats-line" role="status" aria-live="polite" data-i18n="settings.body.blockerStatsReading">还在读拦截记录…</p>
+                  <div class="row-inline">
+                    <button type="button" class="btn btn-mini" id="btn-blocker-stats-refresh" data-i18n="settings.body.blockerStatsRefresh">刷新记录</button>
+                    <button type="button" class="btn btn-mini btn-danger" id="btn-blocker-clear-stats" data-i18n="settings.body.blockerStatsClear">清空记录</button>
+                  </div>
+                  <ul class="blocker-recent" id="blocker-recent"></ul>
+                  <p class="hint" id="blocker-recent-empty" data-i18n="settings.body.blockerRecentEmpty">还没有拦下任何请求。</p>
+                  <p class="hint" data-i18n="settings.body.blockerStatsPrivacy">记录只留主机与截断后的路径，不存查询串、Cookie 与页面内容；只在本机内存里，重启即清空。</p>
+                </div>
               </div>
             </section>
 

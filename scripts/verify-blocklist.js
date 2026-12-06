@@ -215,6 +215,52 @@ check('界面文案里的动态句子全走 tr()（不写死中文赋值）', ((
 
 
 
+console.log('\n拦截明细（T1.4）');
+
+const blockerLog = require(path.join(ROOT, 'src', 'core', 'blocker-log.js'));
+
+check('scrubUrl 丢掉查询串与哈希（只留主机与截断路径）', (() => {
+  const one = blockerLog.scrubUrl('https://ads.example.com/report.js?token=secret&u=1#frag');
+  return one.host === 'ads.example.com' && one.path === '/report.js' && !/token|secret|#/.test(one.path);
+})(), '查询串已削');
+check('scrubUrl 对非标准地址只留主机、不抛错', (() => {
+  const one = blockerLog.scrubUrl('not a url');
+  return one.host === '' && one.path === '';
+})(), '空值兜底');
+check('长路径会被截断（不打满界面）', blockerLog.scrubUrl(`https://a.example.com/${'x'.repeat(400)}`).path.length <= blockerLog.MAX_PATH_LEN, `<= ${blockerLog.MAX_PATH_LEN}`);
+check('normalizeEntry 没有主机就丢（不记空条目）', blockerLog.normalizeEntry({ path: '/x.js' }, 1) === null, 'null');
+check('appendEntry 超上限时丢最旧的一条', (() => {
+  let list = [];
+  for (let i = 0; i < blockerLog.MAX_ENTRIES + 3; i += 1) {
+    list = blockerLog.appendEntry(list, { url: `https://h${i}.example.com/a.js`, reason: '测试' }, 1000 + i).list;
+  }
+  return list.length === blockerLog.MAX_ENTRIES && list[list.length - 1].host === `h${blockerLog.MAX_ENTRIES + 2}.example.com`;
+})(), `上限 ${blockerLog.MAX_ENTRIES}`);
+check('summarizeLog 按主机聚合、最近记录是新到旧', (() => {
+  const list = [
+    blockerLog.normalizeEntry({ url: 'https://a.example.com/1.js', reason: 'r' }, 1000),
+    blockerLog.normalizeEntry({ url: 'https://a.example.com/2.js', reason: 'r' }, 2000),
+    blockerLog.normalizeEntry({ url: 'https://b.example.com/3.js', reason: 'r' }, 3000),
+  ];
+  const summary = blockerLog.summarizeLog(list, { recentLimit: 2 });
+  return summary.total === 3 && summary.hosts[0].host === 'a.example.com' && summary.hosts[0].count === 2
+    && summary.recent.length === 2 && summary.recent[0].host === 'b.example.com';
+})(), '聚合 + 顺序');
+check('describeSummary 空态与非空态都是中文整句', (() => {
+  const empty = blockerLog.describeSummary(blockerLog.summarizeLog([], {}));
+  const one = blockerLog.describeSummary(blockerLog.summarizeLog([blockerLog.normalizeEntry({ url: 'https://a.example.com/x.js', reason: 'r' }, 1)], {}));
+  return empty.includes('没有拦到') && one.includes('共拦下') && one.includes('a.example.com');
+})(), '两句话');
+
+check('主进程记账两条 IPC，并用 webContentsId 反查标签', mainText.includes("ipcMain.handle('nyx:blocker:stats'") && mainText.includes("ipcMain.handle('nyx:blocker:clear-stats'") && mainText.includes('idByWebContentsId(details.webContentsId)') && mainText.includes('blockerLogCore.appendEntry(runtime.blockerLog'), 'IPC + 记账');
+check('tabs.js 有 idByWebContentsId，查不到回 null', (() => {
+  const tabsText = fs.readFileSync(path.join(ROOT, 'src', 'core', 'tabs.js'), 'utf8');
+  return tabsText.includes('idByWebContentsId(webContentsId)') && tabsText.includes('return null;');
+})(), '反查');
+check('设置页有明细区四件与隐私说明', ['blocker-stats-line', 'btn-blocker-stats-refresh', 'btn-blocker-clear-stats', 'blocker-recent', 'blocker-recent-empty'].every((id) => settingsHtml.includes(`id="${id}"`)) && settingsHtml.includes('不存查询串、Cookie 与页面内容'), '五件 + 说明');
+check('界面载入与清空都走真接口', settingsJs.includes('window.nyx.blockerStats()') && settingsJs.includes('window.nyx.blockerClearStats()'));
+check('preload 暴露 blockerStats / blockerClearStats', preloadText.includes("blockerStats: () => ipcRenderer.invoke('nyx:blocker:stats'") && preloadText.includes("blockerClearStats: () => ipcRenderer.invoke('nyx:blocker:clear-stats'"));
+
 console.log(`\n结果：${passed} 项通过，${failed} 项失败`);
 if (failures.length) {
   console.log(`  失败项：${failures.join('；')}`);

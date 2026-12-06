@@ -7212,6 +7212,61 @@ async function loadFootprint() {
         reason: (err && err.message) || tr('settings.dynamic.unknownReason', '原因未知'),
       }), 'warn');
     }
+    // 明细与档位一起刷：用户点进这一页，最想看到的往往是「刚刚拦了什么」
+    await loadBlockerStats();
+  }
+
+  async function loadBlockerStats() {
+    const line = byId('blocker-stats-line');
+    const list = byId('blocker-recent');
+    const empty = byId('blocker-recent-empty');
+    let res = null;
+    try {
+      res = await window.nyx.blockerStats();
+    } catch (err) {
+      res = { ok: false, error: (err && err.message) || '' };
+    }
+    if (!res || res.ok !== true) {
+      if (line) {
+        line.textContent = tr('settings.dynamic.blockerStatsReadFailed', '读不到拦截记录：{reason}', {
+          reason: (res && res.error) || tr('settings.dynamic.unknownReason', '原因未知'),
+        });
+        line.classList.add('is-warn');
+      }
+      return;
+    }
+    if (line) {
+      line.textContent = res.line || tr('settings.dynamic.blockerStatsNone', '这一段时间没有拦到任何请求。');
+      line.classList.remove('is-warn');
+    }
+    if (list && empty) {
+      list.textContent = '';
+      for (const entry of res.recent || []) {
+        const li = document.createElement('li');
+        li.textContent = entry.line;
+        list.appendChild(li);
+      }
+      empty.hidden = (res.recent || []).length > 0;
+    }
+  }
+
+  async function clearBlockerStats() {
+    let res = null;
+    try {
+      res = await window.nyx.blockerClearStats();
+    } catch (err) {
+      res = { ok: false, error: (err && err.message) || '' };
+    }
+    if (!res || res.ok !== true) {
+      blockerStatus(tr('settings.dynamic.blockerStatsClearFailed', '没能清空记录：{reason}', {
+        reason: (res && res.error) || tr('settings.dynamic.unknownReason', '原因未知'),
+      }), 'warn');
+      return;
+    }
+    blockerStatus(tr('settings.dynamic.blockerStatsCleared', '已清空 {n} 条记录（档位与放行名单没变）。', {
+      n: Number(res.removed) || 0,
+    }), 'ok');
+    await loadBlockerStats();
   }
 
   async function saveBlocker(patch) {
@@ -7272,6 +7327,10 @@ async function loadFootprint() {
         saveBlocker({ removeAllow: btn.dataset.allow });
       });
     }
+    const refresh = byId('btn-blocker-stats-refresh');
+    if (refresh) refresh.addEventListener('click', () => { loadBlockerStats(); });
+    const clear = byId('btn-blocker-clear-stats');
+    if (clear) clear.addEventListener('click', () => { clearBlockerStats(); });
   }
 
   init();

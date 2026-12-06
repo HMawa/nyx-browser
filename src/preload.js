@@ -485,6 +485,12 @@ contextBridge.exposeInMainWorld('nyx', {
   /** 改拦截档位 / 站点放行（1.22 M1）：一次只改一件事，失败回中文原因 */
   blockerSet: (payload) => ipcRenderer.invoke('nyx:blocker:set', payload || {}),
 
+  /** 拦截明细（1.22 M1 T1.4）：总数、按主机、按标签、最近 50 条 */
+  blockerStats: () => ipcRenderer.invoke('nyx:blocker:stats'),
+
+  /** 清空拦截明细（只清内存里的统计，不改档位与名单） */
+  blockerClearStats: () => ipcRenderer.invoke('nyx:blocker:clear-stats'),
+
   /* ---------------- 主界面加载失败页（A4） ---------------- */
 
   /** 重试当前标签上一次失败的地址 */

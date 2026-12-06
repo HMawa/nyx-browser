@@ -155,11 +155,11 @@ function check(name, pass, detail) {
  * 在页面里发一次请求，同时用 CDP 的 Network 域记下这次加载的结局。
  * 返回 { errorText, blocked } —— blocked 为真当且仅当 errorText 是 ERR_BLOCKED_BY_CLIENT。
  */
-async function probeFetch(cdp) {
+async function probeFetch(cdp, url = TARGET_URL) {
   const before = cdp.events.length;
   // 页面里用 no-cors 的 fetch：被取消时只会 reject，错误类型拿不到原因，
   // 所以真正的判据在下面从 CDP 事件里读——页面这边的 reject 只是顺带等它结束。
-  const pageResult = await cdp.eval(`fetch(${JSON.stringify(TARGET_URL)}, { mode: 'no-cors', cache: 'no-store' })
+  const pageResult = await cdp.eval(`fetch(${JSON.stringify(url)}, { mode: 'no-cors', cache: 'no-store' })
     .then(() => 'ok').catch((err) => 'rejected:' + String(err && err.message || err))`);
   if (process.env.NYX_E2E_DEBUG === '1') console.log(`    [debug] 页面侧结果：${pageResult}`);
   // 等 Network.loadingFailed 落进事件队列（失败事件通常在 fetch reject 前后就到）
@@ -277,6 +277,26 @@ async function main() {
     check('移除站点放行后名单变空', !!(allowRemove && allowRemove.ok && allowRemove.allow.length === 0), JSON.stringify(allowRemove && allowRemove.allow));
     const reblocked = await probeFetch(tab);
     check('移除放行后又开始拦（不是只生效一次）', reblocked.blocked === true, JSON.stringify(reblocked));
+
+    // ---- 明细（T1.4）：带查询串的请求也要被拦，且明细里不许留查询串 ----
+    const withQuery = await probeFetch(tab, `${TARGET_URL}?token=secret-token&u=123`);
+    check('带查询串的请求同样被拦（不是只认裸地址）', withQuery.blocked === true, JSON.stringify(withQuery));
+    const stats = await shell.eval('window.nyx.blockerStats()');
+    check('拦截明细记下了刚才那几条', !!(stats && stats.ok && stats.total >= 2), JSON.stringify({ total: stats && stats.total, hosts: stats && stats.hosts }));
+    check('明细按主机聚合，主机名是 doubleclick', !!(stats && stats.hosts && stats.hosts[0]
+      && stats.hosts[0].host === 'ad.doubleclick.net' && stats.hosts[0].count >= 2), JSON.stringify(stats && stats.hosts && stats.hosts[0]));
+    check('明细里没有查询串、令牌与 Cookie（隐私边界）', (() => {
+      const text = JSON.stringify(stats && stats.recent) || '';
+      return text.length > 0 && !/token|secret|\?|cookie/i.test(text);
+    })(), (stats && stats.recent && stats.recent[0] && stats.recent[0].line) || '');
+    check('明细里带标签 id（能对上「哪个标签被拦了」）', !!(stats && stats.recent && stats.recent[0]
+      && Number.isInteger(stats.recent[0].tabId) && stats.recent[0].tabId === created.id), JSON.stringify({ tabId: stats && stats.recent && stats.recent[0] && stats.recent[0].tabId, created: created && created.id }));
+    const cleared = await shell.eval('window.nyx.blockerClearStats()');
+    const afterClear = await shell.eval('window.nyx.blockerStats()');
+    const modeAfterClear = await shell.eval('window.nyx.blockerState()');
+    check('清空明细：回报条数、再读归零、档位不变', !!(cleared && cleared.ok && cleared.removed >= 2)
+      && !!(afterClear && afterClear.ok && afterClear.total === 0)
+      && !!(modeAfterClear && modeAfterClear.mode === 'standard'), JSON.stringify({ cleared, total: afterClear && afterClear.total, mode: modeAfterClear && modeAfterClear.mode }));
 
     const backOff = await shell.eval("window.nyx.blockerSet({ mode: 'off' })");
     check('切回 off 成功', !!(backOff && backOff.ok && backOff.mode === 'off'), JSON.stringify(backOff && { ok: backOff.ok, mode: backOff.mode }));

@@ -231,6 +231,7 @@ const { getRiskLog } = riskGuardCore;
 // 拦截引擎（1.22 M1）：列表解析是纯函数，档位与站点放行在 blocker.js
 const blocklistCore = require('./core/blocklist');
 const blockerCore = require('./core/blocker');
+const blockerLogCore = require('./core/blocker-log');
 // 标签生命周期（清单 G）：休眠阈值与 agent 保持唤醒时长
 const {
   AGENT_KEEP_AWAKE_MS,
@@ -583,6 +584,8 @@ const runtime = {
   blocker: null,
   /** 拦截档位与站点放行（<userData>/blocker.json，默认 off） */
   blockerPrefs: null,
+  /** 拦截明细环形缓冲（内存态，不落盘）：T1.4 只给用户看「刚刚拦了什么」 */
+  blockerLog: [],
   /** 扩展弹窗窗口（E1-2）：同一时刻只留一个，点别的图标先把旧的关掉 */
   extPopupWindow: null,
   /** 「更多」菜单浮层（v1.20.1）：独立无边框窗口，避免把标签页顶下去 */
@@ -1125,6 +1128,20 @@ function initBlocker() {
       blocklistCore.matchRequest,
     );
     if (verdict.allow) return null; // 放行走原有判定（含站点放行的记录口径）
+    // 记一条明细（T1.4）：只留主机与截断后的路径，查询串与哈希在 blocker-log 里就被丢掉。
+    // tabId 用 webContentsId 反查：webRequest 的 details 里只带 webContentsId。
+    const tabId = runtime.tabManager && typeof runtime.tabManager.idByWebContentsId === 'function'
+      ? runtime.tabManager.idByWebContentsId(details.webContentsId)
+      : null;
+    const appended = blockerLogCore.appendEntry(runtime.blockerLog, {
+      url: details.url,
+      reason: verdict.reason,
+      resourceType: details.resourceType,
+      blockedBy: 'list',
+      mode,
+      tabId,
+    }, Date.now());
+    runtime.blockerLog = appended.list;
     return { allow: false, blockedBy: 'list', reason: verdict.reason };
   });
 }
@@ -6317,6 +6334,19 @@ function registerIpc() {
   };
 
   ipcMain.handle('nyx:blocker:state', () => blockerState());
+
+  // 拦截明细（T1.4）：内存态环形缓冲，最近 50 条给界面看；查询串在写入时就被削掉了。
+  ipcMain.handle('nyx:blocker:stats', () => {
+    const summary = blockerLogCore.summarizeLog(runtime.blockerLog, { recentLimit: 50 });
+    return { ok: true, ...summary, line: blockerLogCore.describeSummary(summary) };
+  });
+
+  ipcMain.handle('nyx:blocker:clear-stats', () => {
+    const removed = Array.isArray(runtime.blockerLog) ? runtime.blockerLog.length : 0;
+    runtime.blockerLog = [];
+    diagnostics.info('BLOCKER_LOG_CLEARED', `拦截明细已清空（${removed} 条）`);
+    return { ok: true, removed };
+  });
 
   /**
    * 改档位 / 改站点放行（1.22 M1 T1.3）。
