@@ -225,6 +225,21 @@ async function main() {
 
   fs.mkdirSync(userData, { recursive: true });
   fs.writeFileSync(path.join(userData, 'ui-preferences.json'), JSON.stringify({ downloadAsk: false }, null, 2), 'utf8');
+  // 拦截档位可以预设（1.22 M1 出口）：同一台机器上量 off / standard / strict 的差别，
+  // 不预设就等于永远量默认值，拦截链路的开销永远是个说法而不是数字。
+  const blockerMode = readArg('blocker', '');
+  if (blockerMode) {
+    if (!['off', 'standard', 'strict'].includes(blockerMode)) {
+      console.error(`--blocker 只接受 off / standard / strict，收到：${blockerMode}`);
+      process.exitCode = 1;
+      return;
+    }
+    fs.writeFileSync(path.join(userData, 'blocker.json'), JSON.stringify({
+      mode: blockerMode,
+      allow: [],
+      updatedAt: Date.now(),
+    }, null, 2), 'utf8');
+  }
 
   PORT = await pickFreePort();
   const webServer = await startWebServer();
@@ -240,6 +255,7 @@ async function main() {
   const result = {
     exe,
     packaged: exe !== DEFAULT_EXE,
+    blockerMode: blockerMode || 'default',
     coldStartMs: null,
     preloadReadyMs: null,
     oneTab: null,

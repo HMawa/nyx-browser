@@ -336,6 +336,20 @@ check('读不到文件按空启动；写盘失败回 ok:false', (() => {
 check('主进程有列表 IPC 与重建函数，落盘失败有诊断', mainText.includes("ipcMain.handle('nyx:blocker:lists'") && mainText.includes('rebuildBlockerCustomIndex()') && mainText.includes('BLOCKER_LISTS_SAVE_FAILED') && mainText.includes('blockerListsCore.writeStore(fs, file, next)'), 'IPC + 重建');
 check('设置页有导入区五件，界面走真接口', ['blocker-list-name', 'btn-blocker-list-import', 'blocker-list-text', 'blocker-lists', 'blocker-lists-empty'].every((id) => settingsHtml.includes(`id="${id}"`)) && settingsJs.includes('window.nyx.blockerLists(') && preloadText.includes("blockerLists: (payload) => ipcRenderer.invoke('nyx:blocker:lists'"), '五件 + 三个调用');
 
+console.log('\n判定快路径（M1 出口，2026-12-06）');
+check('matchRequest 支持 host + pathAndQuery 快路径，也保留按 URL 的入口', (() => {
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'core', 'blocklist.js'), 'utf8');
+  return src.includes("typeof input.host === 'string' && input.host && typeof input.pathAndQuery === 'string'")
+    && src.includes('new URL(input.url ? input.url : \'\')');
+})(), '快路径 + 回退');
+check('主进程决策器只解析一次并把 host 与 path+query 一起交下去', (() => {
+  const slice = mainText.slice(mainText.indexOf('const verdict = blockerCore.decide(') - 900, mainText.indexOf('const verdict = blockerCore.decide(') + 400);
+  return slice.includes('const parsedTarget = new URL(details.url);')
+    && slice.includes('host: targetHost')
+    && slice.includes('pathAndQuery: targetPath')
+    && !slice.includes('host: hostOfUrl(');
+})(), '一次解析');
+
 console.log(`\n结果：${passed} 项通过，${failed} 项失败`);
 if (failures.length) {
   console.log(`  失败项：${failures.join('；')}`);
