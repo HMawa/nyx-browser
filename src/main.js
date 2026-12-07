@@ -69,6 +69,8 @@ const sessions = require('./core/sessions');
 const nodeOs = require('node:os');
 // 隐私自检的判定引擎（纯逻辑）：主进程只负责把观测值和真实值喂给它
 const privacyCheck = require('./core/privacy-check');
+// 剪贴板里那条链接能不能开：托盘菜单 / 粘贴即开 / nyx://open 三个入口共用一套判定
+const clipboardLink = require('./core/clipboard-link');
 const privacyFixLog = require('./core/privacy-fix-log');
 const privacyFix = require('./core/privacy-fix');
 const privacyBaseline = require('./core/privacy-baseline');
@@ -4901,6 +4903,17 @@ function createMainWindow() {
   win.loadURL(shellUrl);
   win.once('ready-to-show', () => win.show());
 
+  // 关窗行为（1.22 M3）：默认留在托盘（窗口销毁、进程常驻，双击托盘回来）。
+  // 用户在设置里关掉「关闭窗口后留在托盘」就真退出——退出走 before-quit 的隐私分区清理与内核收尾，
+  // 不是把窗口藏起来骗人。每次现读偏好：改完立刻生效，不用重启。
+  win.on('close', (event) => {
+    if (runtime.quitting || runtime.panicking) return;
+    const stay = !runtime.uiStore || runtime.uiStore.get().closeToTray !== false;
+    if (stay) return;
+    event.preventDefault();
+    app.quit();
+  });
+
   // 外壳页面就绪：从此提示可以直接推送，同时把加载期间攒下的提示一次补发
   win.webContents.on('did-finish-load', () => {
     runtime.shellReady = true;
@@ -6716,6 +6729,11 @@ function registerIpc() {
     if (!runtime.tabManager) return { ok: false, error: '窗口尚未就绪' };
     return runtime.tabManager.navigate(url);
   });
+
+  // 1.22 M3「按需打开」：外壳（粘贴即开）与托盘共用同一个执行点。
+  // 注意它**不接受**渲染层传进来的地址：链接一律从系统剪贴板现读，
+  // 这样"渲染层塞一条任意地址让我开"这条路根本不存在。
+  ipcMain.handle('nyx:clipboard:open-link', () => openClipboardLink());
 
   // ---------------- 书签栏浮层 / 书签管理窗口（独立 BrowserWindow） ----------------
   // 背景：标签视图是 WebContentsView 原生子视图，DOM 浮层会被它整体盖住，
@@ -12985,6 +13003,49 @@ async function showAboutDialog() {
   });
 }
 
+/**
+ * 托盘「打开剪贴板里的链接」（1.22 M3「按需打开」第一项）。
+ *
+ * 为什么要它：有人接到一条链接，只想"开一下、看完就关"，不打算把浏览器当常驻应用。
+ * 从托盘点这一下，不用先把窗口叫出来、再点地址栏、再粘贴。
+ *
+ * 红线（判定在 src/core/clipboard-link.js，这里是唯一执行点）：
+ *   - 只开 http / https；本机文件、脚本地址、多行文本一律不开；
+ *   - 开不了必须**当面说原因**（托盘菜单点了没反应是最糟的体验），失败也留诊断。
+ */
+async function openClipboardLink() {
+  let text = '';
+  try {
+    text = await readClipboardText();
+  } catch (err) {
+    const message = `系统剪贴板这次没读到内容：${err && err.message ? err.message : '未知原因'}`;
+    diagnostics.warn('CLIPBOARD_LINK_READ_FAILED', message);
+    notifyNotice({ level: 'warn', code: 'CLIPBOARD_LINK_READ_FAILED', title: '剪贴板读不出来', message });
+    return { ok: false, code: 'READ_FAILED', reason: message };
+  }
+
+  const parsed = clipboardLink.parseClipboardLink(text);
+  if (!parsed.ok) {
+    notifyNotice({
+      level: 'warn',
+      code: `CLIPBOARD_LINK_${parsed.code}`,
+      title: '剪贴板里没有能打开的链接',
+      message: parsed.reason,
+    });
+    return parsed;
+  }
+
+  showMainWindow();
+  openInNewTab(parsed.url);
+  notifyNotice({
+    level: 'info',
+    code: 'CLIPBOARD_LINK_OPENED',
+    title: '已从剪贴板打开',
+    message: parsed.guessedScheme ? `原文没写协议，按 https 打开：${parsed.url}` : parsed.url,
+  });
+  return parsed;
+}
+
 /* ------------------------------------------------------------------ */
 /* 托盘常驻                                                            */
 /* ------------------------------------------------------------------ */
@@ -12999,6 +13060,9 @@ function createTray() {
 
   const menu = Menu.buildFromTemplate([
     { label: '显示 / 隐藏窗口', click: toggleMainWindow },
+    // 1.22 M3「按需打开」：从托盘把剪贴板里那条链接直接开成标签页。
+    // 判定与提示全在 openClipboardLink 里，托盘只负责触发。
+    { label: '打开剪贴板里的链接', click: () => void openClipboardLink() },
     { type: 'separator' },
     {
       label: '切换到 普通模式',

@@ -1192,5 +1192,15 @@
   "settings.dynamic.whyLike": "为什么这样",
   "settings.dynamic.windowsChecked": "已核对窗口",
   "settings.dynamic.yes": "是",
-  "settings.dynamic.yourConfirmationRecorded": "已记录你的确认：10 分钟内允许进入隐私模式（期间仍会重新检测）"
+  "settings.dynamic.yourConfirmationRecorded": "已记录你的确认：10 分钟内允许进入隐私模式（期间仍会重新检测）",
+  "settings.card.trayWindow": "窗口与托盘",
+  "settings.badge.trayStay": "留在托盘",
+  "settings.badge.trayQuit": "关闭即退出",
+  "settings.body.trayHeadTitle": "窗口与托盘：点击铺开或收回",
+  "settings.body.trayIntro": "托盘菜单里有一条「打开剪贴板里的链接」：复制好链接，点一下就直接开成标签页，不用先把窗口叫出来。",
+  "settings.body.closeToTrayTitle": "关闭窗口后留在托盘",
+  "settings.body.closeToTrayDesc": "默认开启：关掉窗口只是把窗口收起来，进程留在托盘，双击图标回来。关掉它则「关闭即退出」，会照常清理隐私分区与内置代理内核（下载中请先等下载完）。",
+  "settings.body.closeToTraySwitch": "留在托盘",
+  "settings.dynamic.closeToTrayOn": "已改回「关闭窗口后留在托盘」：关窗口只是收起来，双击托盘图标回来。",
+  "settings.dynamic.closeToTrayOff": "已改成「关闭即退出」：下次关窗口会真正退出，并照常清理隐私分区。"
 }

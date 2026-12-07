@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把八十个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把八十一个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -643,6 +643,14 @@ const STEPS = [
     script: 'verify-privacy-fix-e2e.js',
     items: '25 项',
     timeoutMs: 240000,
+  },
+  // 2026-12-07（1.22 M3「按需打开」第一项）：剪贴板里那条链接能不能开。
+  // 判定是纯函数（19 项），另外 7 项静态锁住"三个入口共用一套判定、关窗行为可关"。
+  {
+    label: '剪贴板链接（托盘打开 / 粘贴即开共用判定）',
+    script: 'verify-clipboard-link.js',
+    items: '26 项',
+    timeoutMs: 60000,
   },
 ];
 

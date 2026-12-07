@@ -1192,5 +1192,15 @@
   "settings.dynamic.whyLike": "Why it is like this",
   "settings.dynamic.windowsChecked": "Windows checked",
   "settings.dynamic.yes": "Yes",
-  "settings.dynamic.yourConfirmationRecorded": "Your confirmation is recorded: private mode is allowed for 10 minutes (it is re-checked during that time)"
+  "settings.dynamic.yourConfirmationRecorded": "Your confirmation is recorded: private mode is allowed for 10 minutes (it is re-checked during that time)",
+  "settings.card.trayWindow": "Window & tray",
+  "settings.badge.trayStay": "Stays in tray",
+  "settings.badge.trayQuit": "Quits on close",
+  "settings.body.trayHeadTitle": "Window & tray: click to expand or collapse",
+  "settings.body.trayIntro": "The tray menu has “Open link from clipboard”: copy a link, click once, and it opens as a tab without bringing the window up first.",
+  "settings.body.closeToTrayTitle": "Stay in the tray after closing the window",
+  "settings.body.closeToTrayDesc": "On by default: closing the window only hides it, the process stays in the tray and a double-click brings it back. Turn it off to quit on close; private partitions and the built-in proxy core are still cleaned up as usual (wait for downloads to finish first).",
+  "settings.body.closeToTraySwitch": "Stay in tray",
+  "settings.dynamic.closeToTrayOn": "Back to “stay in tray”: closing the window only hides it, double-click the tray icon to return.",
+  "settings.dynamic.closeToTrayOff": "Now set to “quit on close”: the next window close really exits and still cleans up private partitions."
 }

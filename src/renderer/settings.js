@@ -1952,7 +1952,22 @@ function wireNetIdentity() {
     byId('pref-theme').value = uiPrefs.theme || 'ink';
     document.documentElement.dataset.theme = uiPrefs.theme || 'ink';
     renderDisplayBadges(uiPrefs);
+    if (byId('pref-close-to-tray')) byId('pref-close-to-tray').checked = uiPrefs.closeToTray !== false;
+    applyTrayState(uiPrefs);
     byId('appearance-state').textContent = tr('settings.dynamic.applied', '已生效');
+  }
+
+  /**
+   * 「窗口与托盘」这张卡的徽标：当前关窗到底会怎样（1.22 M3）。
+   * 徽标必须跟着实际偏好走——用户改完只看到一句"保存成功"是看不出行为变了的。
+   */
+  function applyTrayState(prefs) {
+    const badge = byId('tray-state');
+    if (!badge) return;
+    const stay = !prefs || prefs.closeToTray !== false;
+    badge.textContent = stay
+      ? tr('settings.badge.trayStay', '留在托盘')
+      : tr('settings.badge.trayQuit', '关闭即退出');
   }
 
   /** 「主题与显示」三个徽标（清单 D3）：当前主题 / 动效档位 / 顶栏小字，一眼看到改了没有 */
@@ -2028,6 +2043,15 @@ function wireNetIdentity() {
       return;
     }
     uiPrefs = res.ui;
+    if (key === 'closeToTray') {
+      applyTrayState(res.ui);
+      setStatus(
+        res.ui && res.ui.closeToTray !== false
+          ? tr('settings.dynamic.closeToTrayOn', '已改回「关闭窗口后留在托盘」：关窗口只是收起来，双击托盘图标回来。')
+          : tr('settings.dynamic.closeToTrayOff', '已改成「关闭即退出」：下次关窗口会真正退出，并照常清理隐私分区。'),
+      );
+      return;
+    }
     if (key === 'motionLevel') {
       applySettingsMotion(res.ui);
       const motionLabel = res.ui && res.ui.motionLevel === 'lively' ? tr('settings.dynamic.lively', '活泼') : tr('settings.dynamic.restrained', '克制');
@@ -2052,6 +2076,12 @@ function wireNetIdentity() {
   byId('pref-show-mode-switch').addEventListener('change', (event) => {
     saveUiPref('showModeSwitch', event.target.checked);
   });
+
+  if (byId('pref-close-to-tray')) {
+    byId('pref-close-to-tray').addEventListener('change', (event) => {
+      saveUiPref('closeToTray', event.target.checked);
+    });
+  }
 
   if (byId('pref-toolbar-labels')) {
     byId('pref-toolbar-labels').addEventListener('change', (event) => {

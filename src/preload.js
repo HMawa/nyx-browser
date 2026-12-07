@@ -338,6 +338,8 @@ contextBridge.exposeInMainWorld('nyx', {
   digestSet: (payload) => ipcRenderer.invoke('nyx:digest:set', payload || {}),
   digestRun: (payload) => ipcRenderer.invoke('nyx:digest:run', payload || {}),
   digestCopy: (text) => ipcRenderer.invoke('nyx:digest:copy', { text: String(text || '') }),
+  // 1.22 M3「按需打开」：外壳只发"开剪贴板里那条链接"这个意图，读剪贴板与判定都在主进程
+  clipboardOpenLink: () => ipcRenderer.invoke('nyx:clipboard:open-link'),
   digestExport: (result, format, options) =>
     ipcRenderer.invoke('nyx:digest:export', {
       result: result || null,
