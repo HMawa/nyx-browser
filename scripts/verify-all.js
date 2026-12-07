@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把八十二个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把八十三个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -658,6 +658,14 @@ const STEPS = [
     label: '快捷键可绑（格式校验 + 实际生效的键要说出来）',
     script: 'verify-shortcuts.js',
     items: '26 项',
+    timeoutMs: 60000,
+  },
+  // 2026-12-07（1.22 M3 第三项）：系统递过来的 nyx://open 只认一个动作，目标只许 http/https。
+  // 入口是系统级的（任何程序都能弹一条过来），所以"认什么"必须钉在纯函数里测。
+  {
+    label: 'nyx:// 协议入口（只认 open，目标只许 http/https）',
+    script: 'verify-protocol-open.js',
+    items: '18 项',
     timeoutMs: 60000,
   },
 ];

@@ -71,6 +71,8 @@ const nodeOs = require('node:os');
 const privacyCheck = require('./core/privacy-check');
 // 剪贴板里那条链接能不能开：托盘菜单 / 粘贴即开 / nyx://open 三个入口共用一套判定
 const clipboardLink = require('./core/clipboard-link');
+// 1.22 M3：系统递过来的 nyx:// 请求只认 open 一个动作，目标走同一套链接判定
+const protocolOpen = require('./core/protocol-open');
 const privacyFixLog = require('./core/privacy-fix-log');
 const privacyFix = require('./core/privacy-fix');
 const privacyBaseline = require('./core/privacy-baseline');
@@ -1047,8 +1049,11 @@ if (process.argv.includes(VERIFY_INTEGRITY_FLAG)) {
 } else if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
     showMainWindow();
+    // 第二个实例也可能是一条 nyx://open（1.22 M3）：系统把协议地址塞在 argv 里
+    const protocolUrl = protocolOpen.findProtocolArg(argv);
+    if (protocolUrl) void handleProtocolUrl(protocolUrl);
   });
 
   app.whenReady().then(bootstrap).catch((err) => {
@@ -1404,6 +1409,11 @@ async function bootstrap() {
 
   // 桌面快捷方式兜底：静默安装（自动升级）时安装器不会建桌面图标，应用侧自查自补
   ensureDesktopShortcut();
+
+  // 1.22 M3：把 nyx:// 交给本应用（只对打包版注册），再处理"这次启动就是被协议拉起来的"那种
+  registerProtocolClient();
+  const coldProtocolUrl = protocolOpen.findProtocolArg(process.argv);
+  if (coldProtocolUrl) void handleProtocolUrl(coldProtocolUrl);
 
   console.log(
     `[Nyx] 就绪｜模式：${sessions.getMode()}｜出站链路：${sessions.getLink()}｜` +
@@ -13089,6 +13099,65 @@ async function openClipboardLink() {
     message: parsed.guessedScheme ? `原文没写协议，按 https 打开：${parsed.url}` : parsed.url,
   });
   return parsed;
+}
+
+/**
+ * 处理一条系统递过来的 `nyx://open?url=…`（1.22 M3）。
+ *
+ * 白名单在 src/core/protocol-open.js：只认 open 动作 + http/https 目标。
+ * 拒绝也要当面说——外部程序能触发这个入口，用户看到"点了没反应"只会以为浏览器坏了。
+ */
+async function handleProtocolUrl(raw) {
+  const parsed = protocolOpen.parseProtocolUrl(raw);
+  if (!parsed.ok) {
+    // 诊断里只留原因码，不留原文：协议地址的查询串里可能带一次性 token
+    diagnostics.warn('PROTOCOL_OPEN_REJECTED', '收到一条不认识的 nyx:// 请求，已拒绝', {
+      code: parsed.code,
+    });
+    showMainWindow();
+    notifyNotice({
+      level: 'warn',
+      code: `PROTOCOL_${parsed.code}`,
+      title: '这条 nyx:// 链接没打开',
+      message: `${parsed.reason}（只认 nyx://open?url=…，且目标只能是 http / https）`,
+    });
+    return { ok: false, code: parsed.code, reason: parsed.reason };
+  }
+
+  showMainWindow();
+  openInNewTab(parsed.url);
+  notifyNotice({
+    level: 'info',
+    code: 'PROTOCOL_OPENED',
+    title: '已从外部链接打开',
+    message: parsed.guessedScheme
+      ? `nyx://open 打开的地址没写协议，按 https 打开：${parsed.url}`
+      : `nyx://open 打开了：${parsed.url}`,
+  });
+  return { ok: true, url: parsed.url, guessedScheme: parsed.guessedScheme };
+}
+
+/**
+ * 把 nyx:// 注册成系统默认协议（只对打包版做）。
+ *
+ * 开发态不注册：那会把协议指向 electron.exe + 源码目录，用户点一次就能拉起一个开发实例，
+ * 既没有意义也容易留下指向旧路径的注册表垃圾。开发态的判定与执行仍可用命令行 argv 验证。
+ */
+function registerProtocolClient() {
+  if (!app.isPackaged) {
+    console.log('[Nyx] 开发态跳过 nyx:// 协议注册（判定与执行仍可用命令行验证）');
+    return;
+  }
+  try {
+    const ok = app.setAsDefaultProtocolClient(protocolOpen.PROTOCOL);
+    if (!ok) {
+      diagnostics.warn('PROTOCOL_REGISTER_FAILED', 'nyx:// 没能注册成默认协议（可能被别的程序占着）', {});
+    }
+  } catch (err) {
+    diagnostics.warn('PROTOCOL_REGISTER_FAILED', '注册 nyx:// 协议时抛错', {
+      error: err && err.message,
+    });
+  }
 }
 
 /* ------------------------------------------------------------------ */
