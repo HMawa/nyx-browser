@@ -162,7 +162,10 @@ async function main() {
   const errFd = fs.openSync(errPath, 'a');
 
   // 本机环境可能带 ELECTRON_RUN_AS_NODE=1：不清掉，Electron 会退化成纯 Node、main.js 起来就崩
-  const env = { ...process.env, NYX_USER_DATA: userData };
+  // NYX_VERIFY=1 不能省：打包版默认不认任何 NYX_* 旋钮，没有它这个 NYX_USER_DATA 会被忽略，
+  // 冒烟实际读写的是真实 %APPDATA%\Nyx，还会被任何正在运行的 Nyx 的单实例锁挡掉
+  // （2026-12-07 实测：残留的解包版进程让「外壳页面」永远不出现）。
+  const env = { ...process.env, NYX_USER_DATA: userData, NYX_VERIFY: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
 
   console.log(`[冒烟] 可执行文件：${EXE}`);

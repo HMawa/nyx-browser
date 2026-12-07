@@ -69,6 +69,7 @@ const sessions = require('./core/sessions');
 const nodeOs = require('node:os');
 // 隐私自检的判定引擎（纯逻辑）：主进程只负责把观测值和真实值喂给它
 const privacyCheck = require('./core/privacy-check');
+const privacyFixLog = require('./core/privacy-fix-log');
 const privacyFix = require('./core/privacy-fix');
 const privacyBaseline = require('./core/privacy-baseline');
 const mediaCollector = require('./core/media-collector');
@@ -7175,6 +7176,90 @@ function registerPrivacyIpc() {
    * 2. 只认三种动作：切模式 / 换界面语言 / 把隐私出站改成经代理；
    * 3. 失败就把原因原样带回去，并在诊断里留一条——不许"看起来修好了"。
    */
+  /**
+   * 修复历史：只记「哪项、哪类动作、成没成」，不记真值（T2.3）。
+   *
+   * 落盘失败不许静默：写不进去就记诊断，界面那边会看到"还没有记录"——
+   * 宁可看起来空，也不能让人以为记下了其实没落盘。
+   */
+  function privacyFixLogPath() {
+    return userDataFile('privacy-fix-log.json');
+  }
+
+  function readPrivacyFixLog() {
+    try {
+      const raw = fs.readFileSync(privacyFixLogPath(), 'utf8');
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map((entry) => privacyFixLog.normalizeEntry(entry, Date.now())).filter(Boolean).slice(0, privacyFixLog.MAX_ENTRIES);
+    } catch (err) {
+      if (err && err.code !== 'ENOENT') {
+        diagnostics.warn('PRIVACY_FIX_LOG_READ_FAILED', '修复历史读不出来，按空历史继续', { error: err.message });
+        console.warn('[Nyx] 修复历史读取失败：', err.message);
+      }
+      return [];
+    }
+  }
+
+  function writePrivacyFixLog(list) {
+    try {
+      fs.writeFileSync(privacyFixLogPath(), `${JSON.stringify(list, null, 2)}\n`, 'utf8');
+      return { ok: true };
+    } catch (err) {
+      diagnostics.error('PRIVACY_FIX_LOG_SAVE_FAILED', '修复历史没能保存到磁盘', { error: err.message });
+      console.error('[Nyx] 修复历史保存失败：', err.message);
+      return { ok: false, error: err.message };
+    }
+  }
+
+  /** 记一条修复历史；失败也不影响修复本身（修复已成事实，历史只是记录）。 */
+  function notePrivacyFix(plan, ok) {
+    if (!plan || !plan.id) return;
+    const appended = privacyFixLog.appendEntry(readPrivacyFixLog(), {
+      id: plan.id,
+      kind: plan.kind,
+      target: plan.value,
+      ok,
+    }, Date.now());
+    if (!appended.added) return;
+    writePrivacyFixLog(appended.list);
+  }
+
+  ipcMain.handle('nyx:privacy:fix-log', () => {
+    const list = readPrivacyFixLog();
+    return { ok: true, ...privacyFixLog.summarizeLog(list), entries: list };
+  });
+
+  /**
+   * 导出修复历史（Markdown）。
+   *
+   * 落点有两处来源：正常的「另存为」对话框，或者验收旋钮 `NYX_PRIVACY_FIX_LOG_PATH`
+   * （自动验收点不了模态框，沿用 NYX_MEDIA_SAVE_DIR 那种做法；打包版这枚旋钮被环境门控挡住）。
+   */
+  ipcMain.handle('nyx:privacy:fix-log-export', async () => {
+    const list = readPrivacyFixLog();
+    const text = privacyFixLog.exportMarkdown(list, { at: new Date().toISOString(), version: app.getVersion() });
+    const forced = String(knobs.read('NYX_PRIVACY_FIX_LOG_PATH') || '');
+    let target = forced;
+    if (!target) {
+      const picked = dialog.showSaveDialogSync(dialogParent(), {
+        title: '把修复历史存到哪里',
+        defaultPath: `Nyx-修复历史-${new Date().toISOString().slice(0, 10)}.md`,
+        filters: [{ name: 'Markdown', extensions: ['md'] }],
+      });
+      if (!picked) return { ok: false, cancelled: true, error: '你取消了保存。' };
+      target = picked;
+    }
+    try {
+      fs.writeFileSync(target, text, 'utf8');
+      diagnostics.info('PRIVACY_FIX_LOG_EXPORTED', `修复历史已导出（${list.length} 条）`);
+      return { ok: true, path: target, count: list.length };
+    } catch (err) {
+      diagnostics.error('PRIVACY_FIX_LOG_EXPORT_FAILED', '修复历史没能导出', { error: err.message });
+      return { ok: false, error: `写不进去：${err.message}` };
+    }
+  });
+
   ipcMain.handle('nyx:privacy:fix', async (_event, payload) => {
     const id = String((payload && payload.id) || '').toUpperCase();
     const status = runtime.hardening ? runtime.hardening.status() : null;
@@ -7207,6 +7292,7 @@ function registerPrivacyIpc() {
       if (!switched || switched.ok !== true) {
         const reason = (switched && switched.error) || '切换模式失败';
         diagnostics.error('PRIVACY_FIX_FAILED', `一键修复没能切换模式：${reason}`, { id, kind: plan.kind });
+        notePrivacyFix(plan, false);
         return { ok: false, id: plan.id, error: `一键修复没生效：${reason}` };
       }
       applied = `已切到${plan.value === 'private' ? '隐私模式' : '普通模式'}`;
@@ -7216,6 +7302,7 @@ function registerPrivacyIpc() {
       if (!saved || saved.ok === false) {
         const reason = (saved && saved.error) || '语言偏好没能保存';
         diagnostics.error('PRIVACY_FIX_FAILED', `一键修复没能保存语言：${reason}`, { id, kind: plan.kind });
+        notePrivacyFix(plan, false);
         return { ok: false, id: plan.id, error: `一键修复没生效：${reason}` };
       }
       applied = `界面语言已改成 ${plan.value}（要完全退出浏览器再打开才全生效）`;
@@ -7225,6 +7312,7 @@ function registerPrivacyIpc() {
       if (!saved || saved.ok === false) {
         const reason = (saved && saved.error) || '出站方式没能保存';
         diagnostics.error('PRIVACY_FIX_FAILED', `一键修复没能保存出站方式：${reason}`, { id, kind: plan.kind });
+        notePrivacyFix(plan, false);
         return { ok: false, id: plan.id, error: `一键修复没生效：${reason}` };
       }
       if (sessions.getMode() === 'private') {
@@ -7234,6 +7322,7 @@ function registerPrivacyIpc() {
           applied = '隐私模式的出站方式已改成经代理';
         } catch (err) {
           diagnostics.error('PRIVACY_FIX_FAILED', `一键修复没能立刻改出站方式：${err.message}`, { id, kind: plan.kind });
+          notePrivacyFix(plan, false);
           return {
             ok: false,
             id: plan.id,
@@ -7248,6 +7337,7 @@ function registerPrivacyIpc() {
     }
 
     diagnostics.info('PRIVACY_FIX_APPLIED', `一键修复已执行：${id}（${plan.kind}）`, { id, kind: plan.kind, value: plan.value });
+    notePrivacyFix(plan, true);
     return {
       ok: true,
       id: plan.id,
@@ -7270,14 +7360,30 @@ function registerPrivacyIpc() {
    * 页面自己报的值只能当观察值，**永远不许拿来当真实值**——那等于自问自答，
    * 报告会漂亮得像"全部已伪装"，实际什么也没证明。
    */
-  ipcMain.handle('nyx:privacy:check', async () => {
+  ipcMain.handle('nyx:privacy:check', async (_event, payload) => {
     const startedAt = Date.now();
     const notes = [];
     const rows = [];
+    // 分组重跑（T2.3）：观测脚本仍是一次性采集（分两次采会得出不同的结论，那才是骗人），
+    // 分组只决定**判哪些项**。只跑一组时返回值里 `groupsRun` 只有那一组，界面据此说明"其它组这次没跑"。
+    const input = payload && typeof payload === 'object' ? payload : {};
+    const allGroups = privacyCheck.GROUPS.map((group) => group.key);
+    let selected = null;
+    if (Array.isArray(input.groups) && input.groups.length > 0) {
+      const asked = input.groups.map((key) => String(key));
+      const unknown = asked.filter((key) => !allGroups.includes(key));
+      if (unknown.length > 0) {
+        return { ok: false, error: `没有这组：${unknown.join('、')}`, validGroups: allGroups };
+      }
+      selected = asked;
+    }
     // `ctx.mode` 传下去：同样的差异在两种模式下含义相反（普通模式下不一致 = 泄漏，
     // 隐私模式下不一致 = 已伪装），判定函数需要知道自己在哪个模式里。
     const ctx = { mode: sessions.getMode() === 'private' ? 'private' : 'normal' };
-    const push = (id, observedValue, truth) => rows.push(privacyCheck.judgeItem(id, observedValue, truth, ctx));
+    const push = (id, observedValue, truth) => {
+      if (selected && !selected.includes(privacyCheck.ITEM_GROUPS[id] || 'identity')) return;
+      rows.push(privacyCheck.judgeItem(id, observedValue, truth, ctx));
+    };
 
     const tab = runtime.tabManager ? runtime.tabManager.active : null;
     const webContents = tab && tab.view ? tab.view.webContents : null;
@@ -7384,6 +7490,10 @@ function registerPrivacyIpc() {
       kernelRunning: Boolean(runtime.proxyKernel && runtime.proxyKernel.running),
     };
     const summary = privacyCheck.summarize(rows);
+    if (selected) {
+      const labels = privacyCheck.GROUPS.filter((group) => selected.includes(group.key)).map((group) => group.title).join('、');
+      notes.push(`这次只跑了「${labels}」：其它组的结果不是这次跑的，别把两份当一份看。`);
+    }
     const report = privacyCheck.buildReport(rows, meta);
     const reportJson = privacyCheck.buildReportJson(rows, meta);
     const elapsedMs = Date.now() - startedAt;
@@ -7394,6 +7504,7 @@ function registerPrivacyIpc() {
       mode: sessions.getMode(),
       rows,
       groups: privacyCheck.GROUPS,
+      groupsRun: selected || allGroups,
       summary,
       meta,
       report,

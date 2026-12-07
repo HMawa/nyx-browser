@@ -2080,12 +2080,25 @@
   background: color-mix(in srgb, var(--bg-input) 60%, transparent);
 }
 
-.privacy-check-group > h4 {
+.privacy-check-group > h4,
+.privacy-check-group .privacy-group-head h4 {
   margin: 0 0 6px;
   font-size: calc(11.5px * var(--font-scale));
   font-weight: 600;
   letter-spacing: .04em;
   color: var(--text-dim);
+}
+
+/* 分组标题行：组名在左、「重跑这组」在右；按钮比组名矮，别把标题撑高 */
+.privacy-check-group .privacy-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.privacy-check-group .privacy-group-head h4 {
+  margin: 0;
 }
 
 .privacy-check-group table {

@@ -38,6 +38,7 @@ const KNOBS = Object.freeze([
   { name: 'NYX_ONBOARD', scope: 'app', what: '强制重跑首装引导' },
   { name: 'NYX_VERIFY', scope: 'app', what: '声明这次运行是验收运行（本身是闸门开关）' },
   { name: 'NYX_FULLSHOT_PATH', scope: 'app', what: '整页长截图的落点（免弹保存框）' },
+  { name: 'NYX_PRIVACY_FIX_LOG_PATH', scope: 'app', what: '修复历史的导出落点（免弹保存框）' },
   { name: 'NYX_API_PORT', scope: 'app', alsoMcp: true, what: '本地接口首选端口' },
   { name: 'NYX_TOKEN', scope: 'mcp', what: 'MCP 客户端连本地接口时用的 token' },
   { name: 'NYX_API_HOST', scope: 'mcp', what: 'MCP 客户端连的 host（服务端始终只绑回环）' },

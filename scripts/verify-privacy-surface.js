@@ -462,7 +462,7 @@ check(
 );
 check(
   '复制走主进程剪贴板（渲染层的 navigator.clipboard 在文件页里不可靠）',
-  /privacyCheck: \(\) => ipcRenderer\.invoke\('nyx:privacy:check'\)/.test(preloadSource) &&
+  /privacyCheck: \(payload\) => ipcRenderer\.invoke\('nyx:privacy:check', payload \|\| \{\}\)/.test(preloadSource) &&
     /window\.nyx\.digestCopy\(privacyCheckReport\)/.test(settingsJs),
 );
 check(

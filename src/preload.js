@@ -205,8 +205,10 @@ contextBridge.exposeInMainWorld('nyx', {
    * 判定与报告都在主进程的纯逻辑模块里算，这里只把结果搬给界面；
    * 主进程侧带 3 秒硬上限，页面观测卡住也不会把设置页拖死。
    */
-  privacyCheck: () => ipcRenderer.invoke('nyx:privacy:check'),
+  privacyCheck: (payload) => ipcRenderer.invoke('nyx:privacy:check', payload || {}),
   privacyFix: (payload) => ipcRenderer.invoke('nyx:privacy:fix', payload || {}),
+  privacyFixLog: () => ipcRenderer.invoke('nyx:privacy:fix-log'),
+  privacyFixLogExport: () => ipcRenderer.invoke('nyx:privacy:fix-log-export'),
 
   /**
    * 对照基准（任务卡 T2）：读最近一份基准并跟这次自检的结论比。

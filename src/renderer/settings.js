@@ -1306,6 +1306,9 @@ function wireNetIdentity() {
       loadOfflineCache();
       // 隐私自检（1.18.0）：只绑一次按钮，结果不主动跑（跑一次要观测页面，别偷偷跑）
       wirePrivacyCheck();
+      // 修复历史（T2.3）：只读本地记录，进分区回读一次不会打扰任何人
+      wireFixLogExport();
+      loadPrivacyFixLog();
       // 脚本执行策略（清单 §7）：档位与例外名单都是随时可改的，进分区回读
       wireScriptPolicy();
       loadScriptPolicy();
@@ -6861,6 +6864,7 @@ async function loadFootprint() {
   /* ------------------------------------------------------------------ */
 
   let privacyCheckWired = false;
+  let privacyFixLogWired = false;
   let privacyCheckReport = '';
   /** 基准那一行的状态：idle / loading / ready / error。只有 idle 时才允许被语言切换改写。 */
   let privacyBaselineState = 'idle';
@@ -6905,12 +6909,12 @@ async function loadFootprint() {
       if (!res || res.ok !== true) {
         const reason = (res && res.error) || tr('settings.dynamic.fixUnknownError', '没有拿到原因');
         if (summaryEl) summaryEl.textContent = tr('settings.dynamic.fixFailed', '没能修好：{reason}', { reason });
-        toast(tr('settings.dynamic.fixFailed', '没能修好：{reason}', { reason }), 'err');
+        setStatus(tr('settings.dynamic.fixFailed', '没能修好：{reason}', { reason }), true);
         return;
       }
       const doneText = res.applied || tr('settings.dynamic.fixApplied', '已按设置改好');
       if (summaryEl) summaryEl.textContent = tr('settings.dynamic.fixDone', '{applied}。重跑一次自检才算数。', { applied: doneText });
-      toast(doneText, 'ok');
+      setStatus(doneText);
     } finally {
       button.disabled = false;
       button.textContent = original;
@@ -6938,12 +6942,30 @@ async function loadFootprint() {
     const groups = (res && res.groups) || [];
     const rows = (res && res.rows) || [];
     for (const group of groups) {
-      const items = rows.filter((row) => row.group === group.id);
+      // 主进程给的是 `{key, title, about}`（`privacy-check.js` 的 GROUPS），不是 `{id, label}`。
+      // 这里必须两个名字都认：写死一个名字的话，字段一改就会变成"每组都说没有可判的项"——
+      // 表面上不报错，实际整张表是空的（2026-12-06 修的就是这个）。
+      const groupKey = group.key || group.id || '';
+      const groupLabel = group.title || group.label || groupKey;
+      const items = rows.filter((row) => row.group === groupKey);
       const box = document.createElement('div');
       box.className = 'privacy-check-group';
+      const titleRow = document.createElement('div');
+      titleRow.className = 'privacy-group-head';
       const title = document.createElement('h4');
-      title.textContent = group.label;
-      box.appendChild(title);
+      title.textContent = groupLabel;
+      titleRow.appendChild(title);
+      // 分组重跑：只判这一组（观测仍是一次采集），跑完表格只剩这一组并在摘要里说明。
+      const rerun = document.createElement('button');
+      rerun.type = 'button';
+      rerun.className = 'btn btn-small';
+      rerun.textContent = tr('settings.dynamic.rerunGroup', '重跑这组');
+      rerun.setAttribute('aria-label', tr('settings.dynamic.rerunGroupAria', '只重跑「{group}」这一组', { group: groupLabel }));
+      rerun.addEventListener('click', () => {
+        runPrivacyCheck({ groups: [groupKey] }).catch((err) => setStatus(tr('settings.dynamic.selfCheckError', '自检出错：{message}', { message: err.message }), true));
+      });
+      titleRow.appendChild(rerun);
+      box.appendChild(titleRow);
 
       const table = document.createElement('table');
       const head = document.createElement('tr');
@@ -7100,22 +7122,26 @@ async function loadFootprint() {
     return String(value);
   }
 
-  async function runPrivacyCheck() {
+  async function runPrivacyCheck(options) {
     if (!window.nyx || !window.nyx.privacyCheck) {
       setStatus(tr('settings.dynamic.thisBuildCannotRun', '当前内核不支持隐私自检（缺少主进程接口）。'), true);
       return;
     }
+    const opts = options && typeof options === 'object' ? options : {};
+    const groups = Array.isArray(opts.groups) && opts.groups.length ? opts.groups.slice() : null;
     const summaryEl = byId('privacy-check-summary');
     const btn = byId('btn-privacy-check');
     if (summaryEl) {
-      summaryEl.textContent = tr('settings.dynamic.runningProbe', '正在跑（约一秒）…');
+      summaryEl.textContent = groups
+        ? tr('settings.dynamic.runningGroupProbe', '正在补跑这一组…')
+        : tr('settings.dynamic.runningProbe', '正在跑（约一秒）…');
       summaryEl.className = 'hint';
     }
     if (btn) btn.disabled = true;
     try {
       // 主进程里有 3 秒硬上限；这里再兜一道，防止 IPC 本身没回来把界面挂住
       const res = await Promise.race([
-        window.nyx.privacyCheck(),
+        window.nyx.privacyCheck(groups ? { groups } : {}),
         new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: tr('settings.dynamic.theSelfCheckTimed', '自检超时（4 秒没有回结果）') }), 4000)),
       ]);
       if (!res || res.ok === false) {
@@ -7140,9 +7166,81 @@ async function loadFootprint() {
         }
       });
       setStatus(tr('settings.dynamic.privacySelfCheckComplete', '隐私自检完成：{headline}', { headline: (res.summary && res.summary.headline) || tr('settings.dynamic.resultRefreshed', '结果已更新') }));
+      if (groups && summaryEl) {
+        // 只跑一组时，摘要必须写明"其它组这次没跑"，否则这张表会被当成完整结论。
+        summaryEl.textContent = tr('settings.dynamic.onlyGroupRan', '{headline}（这次只跑了这一组，其它组的结果不是这次跑的）', { headline: (res.summary && res.summary.headline) || tr('settings.dynamic.resultRefreshed', '结果已更新') });
+      }
+      loadPrivacyFixLog();
     } finally {
       if (btn) btn.disabled = false;
     }
+  }
+
+  /**
+   * 修复历史（T2.3）：只显示"哪项、哪类动作、成没成"。
+   *
+   * 这里没有任何观察值/真实值可显示——不是靠前端自觉，而是记录时就没存（见 `privacy-fix-log.js`）。
+   */
+  async function loadPrivacyFixLog() {
+    const lineEl = byId('privacy-fix-log-line');
+    const exportBtn = byId('btn-privacy-fix-log-export');
+    if (!lineEl) return;
+    if (!window.nyx || !window.nyx.privacyFixLog) {
+      lineEl.textContent = tr('settings.dynamic.fixLogUnsupported', '修复历史：当前内核没有这个接口。');
+      lineEl.className = 'hint is-warn';
+      if (exportBtn) exportBtn.disabled = true;
+      return;
+    }
+    let res = null;
+    try {
+      res = await window.nyx.privacyFixLog();
+    } catch (err) {
+      lineEl.textContent = tr('settings.dynamic.fixLogReadFailed', '修复历史：读不到（{detail}）', { detail: err.message });
+      lineEl.className = 'hint is-warn';
+      if (exportBtn) exportBtn.disabled = true;
+      return;
+    }
+    if (!res || res.ok === false) {
+      lineEl.textContent = tr('settings.dynamic.fixLogReadFailed', '修复历史：读不到（{detail}）', { detail: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因') });
+      lineEl.className = 'hint is-warn';
+      if (exportBtn) exportBtn.disabled = true;
+      return;
+    }
+    if (!res.total) {
+      lineEl.textContent = tr('settings.dynamic.fixLogEmpty', '修复历史：还没有修复记录。');
+      lineEl.className = 'hint';
+      if (exportBtn) exportBtn.disabled = true;
+      return;
+    }
+    const latest = res.recent && res.recent[0] && res.recent[0].line ? res.recent[0].line : '';
+    lineEl.textContent = tr('settings.dynamic.fixLogSummary', '修复历史：{n} 条（最多留 {cap} 条）。最近一次：{line}', { n: res.total, cap: res.cap, line: latest });
+    lineEl.className = 'hint';
+    if (exportBtn) exportBtn.disabled = false;
+  }
+
+  function wireFixLogExport() {
+    if (privacyFixLogWired) return;
+    const exportBtn = byId('btn-privacy-fix-log-export');
+    if (!exportBtn) return;
+    privacyFixLogWired = true;
+    exportBtn.addEventListener('click', async () => {
+      exportBtn.disabled = true;
+      try {
+        const res = await window.nyx.privacyFixLogExport();
+        if (!res || res.ok !== true) {
+          if (res && res.cancelled === true) {
+            setStatus(tr('settings.dynamic.fixLogExportCancelled', '没有导出：你取消了。'));
+            return;
+          }
+          const reason = (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因');
+          setStatus(tr('settings.dynamic.fixLogExportFailed', '没能导出修复历史：{reason}', { reason }), true);
+          return;
+        }
+        setStatus(tr('settings.dynamic.fixLogExported', '已导出 {n} 条记录：{path}', { n: res.count, path: res.path }));
+      } finally {
+        exportBtn.disabled = false;
+      }
+    });
   }
 
   function wirePrivacyCheck() {
