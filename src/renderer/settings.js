@@ -1970,6 +1970,95 @@ function wireNetIdentity() {
       : tr('settings.badge.trayQuit', '关闭即退出');
   }
 
+  /* ---------------- 快捷键（1.22 M3） ---------------- */
+
+  /** 最近一次从主进程读到的快捷键状态（偏好值 / 实际生效 / 默认值） */
+  let shortcutState = null;
+
+  /** CommandOrControl → Ctrl，并给加号加空格：这块要给人看，不是给 Electron 看 */
+  function prettyAccelerator(text) {
+    return String(text || '').replace(/CommandOrControl/g, 'Ctrl').replace(/\+/g, ' + ');
+  }
+
+  /**
+   * 显示"想要的"和"实际占上的"两件事。
+   * 两者不一致时必须写出来：全局快捷键被别的程序占用时注册是静默失败的，
+   * 只显示用户填的键＝让他在一个按下去没反应的键上等死。
+   */
+  function renderShortcuts() {
+    if (!shortcutState) return;
+    const panicInput = byId('pref-panic-shortcut');
+    const stopInput = byId('pref-agent-stop-shortcut');
+    if (panicInput) panicInput.value = prettyAccelerator(shortcutState.panic.pref);
+    if (stopInput) stopInput.value = prettyAccelerator(shortcutState.agentStop.pref);
+
+    const custom = Boolean(shortcutState.panic.pref || shortcutState.agentStop.pref);
+    const badge = byId('shortcuts-state');
+    if (badge) {
+      badge.textContent = custom
+        ? tr('settings.badge.shortcutsCustom', '已自定义')
+        : tr('settings.badge.shortcutsDefault', '默认组合');
+    }
+
+    const hint = byId('shortcuts-hint');
+    if (!hint) return;
+    const panic = shortcutState.panic;
+    const stop = shortcutState.agentStop;
+    if (!panic.effective && !stop.effective) {
+      hint.textContent = tr(
+        'settings.dynamic.shortcutsUnavailable',
+        '两个快捷键都没能注册上（被别的程序占着）：清场与急停只能用托盘菜单和工具栏按钮。',
+      );
+      return;
+    }
+    const none = tr('settings.dynamic.shortcutsNone', '无');
+    hint.textContent = [
+      tr('settings.dynamic.shortcutsPanicEffective', '清场实际：{key}', {
+        key: prettyAccelerator(panic.effective) || none,
+      }),
+      tr('settings.dynamic.shortcutsStopEffective', '急停实际：{key}', {
+        key: prettyAccelerator(stop.effective) || none,
+      }),
+    ].join('　·　');
+  }
+
+  async function loadShortcuts() {
+    const res = await window.nyx.shortcutsGet();
+    if (!res || !res.ok) {
+      const hint = byId('shortcuts-hint');
+      if (hint) {
+        hint.textContent = tr('settings.dynamic.shortcutsReadFailed', '快捷键状态没读出来：{reason}', {
+          reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因'),
+        });
+      }
+      return;
+    }
+    shortcutState = res.state;
+    renderShortcuts();
+  }
+
+  async function saveShortcuts(payload) {
+    const res = await window.nyx.shortcutsSet(payload);
+    if (!res || !res.ok) {
+      const fieldLabel =
+        res && res.field === 'agentStop'
+          ? tr('settings.body.agentStopShortcutTitle', 'agent 急停')
+          : tr('settings.body.panicShortcutTitle', '恐慌清场');
+      setStatus(
+        tr('settings.dynamic.shortcutsRejected', '{field}没保存：{reason}', {
+          field: fieldLabel,
+          reason: (res && res.error) || tr('settings.dynamic.unknownReason', '未知原因'),
+        }),
+        true,
+      );
+      return false;
+    }
+    shortcutState = res.state;
+    renderShortcuts();
+    setStatus(tr('settings.dynamic.shortcutsSaved', '快捷键已更新，立即生效。'));
+    return true;
+  }
+
   /** 「主题与显示」三个徽标（清单 D3）：当前主题 / 动效档位 / 顶栏小字，一眼看到改了没有 */
   const DISPLAY_THEME_LABELS = {
     ink: '墨夜',
@@ -2080,6 +2169,25 @@ function wireNetIdentity() {
   if (byId('pref-close-to-tray')) {
     byId('pref-close-to-tray').addEventListener('change', (event) => {
       saveUiPref('closeToTray', event.target.checked);
+    });
+  }
+
+  // 快捷键（1.22 M3）：保存 = 提交"想要的组合"，主进程校验+注册后把"实际生效的"回给我们
+  if (byId('btn-shortcuts-save')) {
+    byId('btn-shortcuts-save').addEventListener('click', () => {
+      void saveShortcuts({
+        panic: (byId('pref-panic-shortcut') || {}).value || '',
+        agentStop: (byId('pref-agent-stop-shortcut') || {}).value || '',
+      });
+    });
+  }
+
+  if (byId('btn-shortcuts-reset')) {
+    byId('btn-shortcuts-reset').addEventListener('click', async () => {
+      const ok = await saveShortcuts({ panic: '', agentStop: '' });
+      if (ok) {
+        setStatus(tr('settings.dynamic.shortcutsRestored', '已恢复默认快捷键。'));
+      }
     });
   }
 
@@ -5755,6 +5863,8 @@ async function loadFootprint() {
     await settleInit('界面偏好', 8000, loadUiPrefs);
     // 接入方式（清单 B2）：与界面偏好同批，失败不挡住折叠增强——词条没到手就还是 HTML 里的兜底中文
     settleInit('接入方式', 8000, loadNetIdentity);
+    // 快捷键（1.22 M3）：单独一份状态，读不到只影响这张卡自己的提示
+    settleInit('快捷键', 8000, loadShortcuts);
     wireNetIdentity();
     auditPanels();
     setupCardFolding();

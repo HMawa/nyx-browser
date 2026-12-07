@@ -161,6 +161,44 @@
                 </div>
               </div>
             </section><section class="info-card fx-reveal">
+              <div class="info-head" role="button" tabindex="0" title="快捷键：点击铺开或收回" data-i18n-title="settings.body.shortcutsHeadTitle">
+                <h3 data-i18n="settings.card.shortcuts">快捷键</h3>
+                <span class="badge" id="shortcuts-state" data-i18n="settings.badge.shortcutsDefault">默认组合</span>
+              </div>
+              <div class="info-body">
+                <p class="hint" data-i18n="settings.body.shortcutsIntro">
+                  留空就用默认组合。格式是「修饰键 + 主键」，例如 Ctrl+Shift+X；全局快捷键被别的程序占用时，
+                  这里会标出真正生效的是哪一个（换了键一定说，不能让你按一个没反应的键）。
+                </p>
+                <div class="set-row">
+                  <div class="set-row-main">
+                    <div class="set-row-title" data-i18n="settings.body.panicShortcutTitle">恐慌清场</div>
+                    <div class="set-row-desc" data-i18n="settings.body.panicShortcutDesc">
+                      按下立刻关窗并清场。默认 Ctrl+Shift+X，备用键在主键被占用时自动生效。
+                    </div>
+                  </div>
+                  <div class="set-row-ctl">
+                    <input class="text-input shortcut-input" id="pref-panic-shortcut" type="text" spellcheck="false" placeholder="Ctrl+Shift+X" aria-label="恐慌清场快捷键">
+                  </div>
+                </div>
+                <div class="set-row">
+                  <div class="set-row-main">
+                    <div class="set-row-title" data-i18n="settings.body.agentStopShortcutTitle">agent 急停</div>
+                    <div class="set-row-desc" data-i18n="settings.body.agentStopShortcutDesc">
+                      按下立刻停掉正在执行的 agent 动作。默认 Ctrl+Alt+X。
+                    </div>
+                  </div>
+                  <div class="set-row-ctl">
+                    <input class="text-input shortcut-input" id="pref-agent-stop-shortcut" type="text" spellcheck="false" placeholder="Ctrl+Alt+X" aria-label="agent 急停快捷键">
+                  </div>
+                </div>
+                <div class="sec-actions">
+                  <button class="btn btn-mini" type="button" id="btn-shortcuts-save" data-i18n="settings.common.save">保存</button>
+                  <button class="btn btn-mini" type="button" id="btn-shortcuts-reset" data-i18n="settings.common.reset">恢复默认</button>
+                  <span class="hint" id="shortcuts-hint"></span>
+                </div>
+              </div>
+            </section><section class="info-card fx-reveal">
               <div class="info-head" role="button" tabindex="0" title="地址栏置顶：点击铺开或收回">
                 <h3 data-i18n="settings.card.addressPins">地址栏置顶</h3>
                 <span class="badge" id="pinned-count">0 / 15</span>

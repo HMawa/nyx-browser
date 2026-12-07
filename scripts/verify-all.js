@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把八十一个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把八十二个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -649,6 +649,14 @@ const STEPS = [
   {
     label: '剪贴板链接（托盘打开 / 粘贴即开共用判定）',
     script: 'verify-clipboard-link.js',
+    items: '26 项',
+    timeoutMs: 60000,
+  },
+  // 2026-12-07（1.22 M3 第二项）：快捷键能不能改成自己的。
+  // 19 项纯函数（格式/保留组合）+ 7 项静态接线（校验→落盘→重注册→托盘文案跟着变）。
+  {
+    label: '快捷键可绑（格式校验 + 实际生效的键要说出来）',
+    script: 'verify-shortcuts.js',
     items: '26 项',
     timeoutMs: 60000,
   },

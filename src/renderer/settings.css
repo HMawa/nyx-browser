@@ -2354,3 +2354,10 @@
 #blocker-lists-status.is-ok {
   color: var(--ok);
 }
+
+/* 快捷键输入框（1.22 M3）：等宽字体让 Ctrl + Shift + X 这种串看起来像组合键，而不是一句话 */
+.shortcut-input {
+  width: 148px;
+  font-family: ui-monospace, Consolas, 'Courier New', monospace;
+  letter-spacing: 0.02em;
+}

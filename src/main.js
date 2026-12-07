@@ -130,7 +130,9 @@ const { createActionRunner, setNavigateBudgetProvider } = require('./core/action
 // 统一动作通道（清单 C）：所有 agent 动作唯一入口，权限/确认/留痕/急停都从这里过
 const { createDispatcher } = require('./core/agent-dispatch');
 const { AgentAudit, toCsv } = require('./core/agent-audit');
-const { describeShortcutResult, shortcutCandidates } = require('./core/agent-shortcut');
+const { describeShortcutResult, shortcutCandidates, FALLBACK_SHORTCUTS } = require('./core/agent-shortcut');
+// 用户自定义快捷键的格式校验（1.22 M3）：纯函数，主进程只负责保存与注册
+const shortcutPrefs = require('./core/shortcut-prefs');
 // 站点三层授权（清单 E）：屏蔽优先、白名单免进站确认、未命中问一次、全局关着一律不动
 const {
   addRule: addSiteRule,
@@ -6735,6 +6737,28 @@ function registerIpc() {
   // 这样"渲染层塞一条任意地址让我开"这条路根本不存在。
   ipcMain.handle('nyx:clipboard:open-link', () => openClipboardLink());
 
+  // 1.22 M3 快捷键可绑：先按纯函数校验格式，再落偏好、立刻重注册，最后回"实际占上的键"。
+  // 注册被别的程序占用不会让 set 失败——那是运行时的现实，不是格式错；但要把实际键回给界面。
+  ipcMain.handle('nyx:shortcuts:get', () => ({ ok: true, state: shortcutState() }));
+  ipcMain.handle('nyx:shortcuts:set', (_event, payload) => {
+    const body = payload && typeof payload === 'object' ? payload : {};
+    const next = {};
+    for (const [field, key] of [
+      ['panic', 'panicShortcut'],
+      ['agentStop', 'agentStopShortcut'],
+    ]) {
+      const parsed = shortcutPrefs.normalizeAccelerator(body[field]);
+      if (!parsed.ok) return { ok: false, field, error: parsed.reason };
+      next[key] = parsed.accelerator;
+    }
+    if (!runtime.uiStore) return { ok: false, error: '界面偏好还没就绪，稍等再试' };
+    for (const [key, value] of Object.entries(next)) {
+      const saved = runtime.uiStore.set(key, value);
+      if (!saved.ok) return { ok: false, error: saved.error };
+    }
+    return { ok: true, state: applyShortcutPrefs(), ui: runtime.uiStore.get() };
+  });
+
   // ---------------- 书签栏浮层 / 书签管理窗口（独立 BrowserWindow） ----------------
   // 背景：标签视图是 WebContentsView 原生子视图，DOM 浮层会被它整体盖住，
   // 因此书签下拉浮层必须用独立无边框 BrowserWindow（见 openBookmarkMenu）。
@@ -13050,15 +13074,9 @@ async function openClipboardLink() {
 /* 托盘常驻                                                            */
 /* ------------------------------------------------------------------ */
 
-function createTray() {
-  const icon = fs.existsSync(TRAY_ICON)
-    ? nativeImage.createFromPath(TRAY_ICON)
-    : nativeImage.createEmpty();
-
-  runtime.tray = new Tray(icon);
-  runtime.tray.setToolTip('Nyx 隐私浏览器');
-
-  const menu = Menu.buildFromTemplate([
+/** 托盘菜单模板：单独一层是为了「快捷键改了之后重画一次」（1.22 M3 快捷键可绑） */
+function trayMenuTemplate() {
+  return [
     { label: '显示 / 隐藏窗口', click: toggleMainWindow },
     // 1.22 M3「按需打开」：从托盘把剪贴板里那条链接直接开成标签页。
     // 判定与提示全在 openClipboardLink 里，托盘只负责触发。
@@ -13091,9 +13109,30 @@ function createTray() {
     { label: `恐慌清场（${runtime.panicShortcut || PANIC_SHORTCUT}）`, click: () => panic() },
     { type: 'separator' },
     { label: '退出', click: () => app.quit() },
-  ]);
+  ];
+}
 
-  runtime.tray.setContextMenu(menu);
+/** 重画托盘菜单（快捷键换了之后，菜单里写的那串键必须跟着变，否则它就是在骗人） */
+function refreshTrayMenu() {
+  if (!runtime.tray) return;
+  try {
+    if (typeof runtime.tray.isDestroyed === 'function' && runtime.tray.isDestroyed()) return;
+    runtime.tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate()));
+  } catch (err) {
+    diagnostics.warn('TRAY_MENU_REFRESH_FAILED', '托盘菜单重画失败（快捷键文案可能没跟上）', {
+      error: err && err.message,
+    });
+  }
+}
+
+function createTray() {
+  const icon = fs.existsSync(TRAY_ICON)
+    ? nativeImage.createFromPath(TRAY_ICON)
+    : nativeImage.createEmpty();
+
+  runtime.tray = new Tray(icon);
+  runtime.tray.setToolTip('Nyx 隐私浏览器');
+  refreshTrayMenu();
   runtime.tray.on('double-click', toggleMainWindow);
 }
 
@@ -13101,10 +13140,29 @@ function createTray() {
 /* 恐慌快捷键：一键关闭窗口并清场                                        */
 /* ------------------------------------------------------------------ */
 
+/**
+ * 用户自定义的全局快捷键（1.22 M3）。空串＝用默认。
+ * 保存时已经过校验；这里再兜一次，坏值只会退回默认，不会让整个注册流程抛错。
+ * @param {'panicShortcut'|'agentStopShortcut'} name
+ * @returns {{accelerator:string, isDefault:boolean}}
+ */
+function customShortcutAccelerator(name) {
+  const raw = runtime.uiStore ? runtime.uiStore.get()[name] : '';
+  const parsed = shortcutPrefs.normalizeAccelerator(raw);
+  if (!parsed.ok || !parsed.accelerator) return { accelerator: '', isDefault: true };
+  return { accelerator: parsed.accelerator, isDefault: false };
+}
+
 function registerPanicShortcut() {
   // 与 agent 急停同一套口径：首选被占用就依次试备用键，换了谁就说谁。
   // 恐慌清场是"出事时唯一还来得及的那一下"，默默失效比没有更危险。
-  const candidates = shortcutCandidates(PANIC_SHORTCUT, PANIC_FALLBACKS);
+  // 用户自定义过就先试他的键，再退回默认键（自定义键被占用时不能变成"没有快捷键"）。
+  const custom = customShortcutAccelerator('panicShortcut');
+  const preferred = custom.accelerator || PANIC_SHORTCUT;
+  const candidates = shortcutCandidates(
+    preferred,
+    custom.isDefault ? PANIC_FALLBACKS : [PANIC_SHORTCUT, ...PANIC_FALLBACKS],
+  );
   const tried = [];
   let effective = '';
 
@@ -13124,20 +13182,20 @@ function registerPanicShortcut() {
   }
 
   runtime.panicShortcut = effective;
-  const verdict = describeShortcutResult({ preferred: PANIC_SHORTCUT, effective, tried });
+  const verdict = describeShortcutResult({ preferred, effective, tried });
   if (verdict.code === 'PREFERRED') {
     console.log(`[Nyx] ${verdict.message}`);
   } else if (verdict.code === 'FALLBACK') {
-    console.warn(`[Nyx] 恐慌快捷键换了（首选 ${PANIC_SHORTCUT} 被占用）：${effective}`);
+    console.warn(`[Nyx] 恐慌快捷键换了（首选 ${preferred} 被占用）：${effective}`);
     diagnostics.warn('PANIC_SHORTCUT_FALLBACK', '首选恐慌快捷键被占用，已换成备用键', {
-      preferred: PANIC_SHORTCUT,
+      preferred,
       effective,
     });
     notifyNotice({
       level: 'warn',
       code: 'PANIC_SHORTCUT_FALLBACK',
       title: `恐慌清场改用 ${effective}`,
-      message: `首选键 ${PANIC_SHORTCUT} 已被其他程序占用，所以换成了 ${effective}。这个键按下会立刻关窗并清场。`,
+      message: `首选键 ${preferred} 已被其他程序占用，所以换成了 ${effective}。这个键按下会立刻关窗并清场。`,
     });
   } else {
     console.warn(`[Nyx] ${verdict.message}`);
@@ -13159,7 +13217,12 @@ function registerPanicShortcut() {
  * 一个都注册不上才退到"只有工具栏按钮"，同样当面告知。
  */
 function registerAgentStopShortcut() {
-  const candidates = shortcutCandidates(AGENT_STOP_SHORTCUT);
+  const custom = customShortcutAccelerator('agentStopShortcut');
+  const preferred = custom.accelerator || AGENT_STOP_SHORTCUT;
+  const candidates = shortcutCandidates(
+    preferred,
+    custom.isDefault ? undefined : [AGENT_STOP_SHORTCUT, ...FALLBACK_SHORTCUTS],
+  );
   const tried = [];
   let effective = '';
 
@@ -13180,15 +13243,15 @@ function registerAgentStopShortcut() {
     }
   }
 
-  const verdict = describeShortcutResult({ preferred: AGENT_STOP_SHORTCUT, effective, tried });
+  const verdict = describeShortcutResult({ preferred, effective, tried });
   runtime.agentStopShortcut = effective;
   runtime.agentStopShortcutOk = Boolean(effective);
 
   console.log(`[Nyx] ${verdict.message}`);
   if (verdict.code === 'FALLBACK') {
-    console.warn(`[Nyx] agent 急停快捷键换了（首选 ${AGENT_STOP_SHORTCUT} 被占用）：${effective}`);
+    console.warn(`[Nyx] agent 急停快捷键换了（首选 ${preferred} 被占用）：${effective}`);
     diagnostics.warn('AGENT_STOP_SHORTCUT_FALLBACK', '首选急停快捷键被占用，已换成备用键', {
-      preferred: AGENT_STOP_SHORTCUT,
+      preferred,
       effective,
     });
   } else if (verdict.code === 'NONE') {
@@ -13199,6 +13262,36 @@ function registerAgentStopShortcut() {
     notifyNotice({ level: verdict.ok ? 'warn' : 'error', code: 'AGENT_STOP_SHORTCUT_' + verdict.code, ...verdict.notice });
   }
   return Boolean(effective);
+}
+
+/**
+ * 快捷键当前状态：偏好值、实际注册上的键、各自的默认键（1.22 M3）。
+ * 设置页要靠它区分"你以为的键"和"真正占上的键"——两者不一致必须看得见。
+ */
+function shortcutState() {
+  const read = (name) => (runtime.uiStore ? runtime.uiStore.get()[name] : '') || '';
+  return {
+    panic: { pref: read('panicShortcut'), effective: runtime.panicShortcut || '', default: PANIC_SHORTCUT },
+    agentStop: { pref: read('agentStopShortcut'), effective: runtime.agentStopShortcut || '', default: AGENT_STOP_SHORTCUT },
+  };
+}
+
+/**
+ * 应用自定义快捷键：先全部注销，再按"自定义优先、默认兜底"重注册一次，最后重画托盘菜单。
+ * 注册失败的提示由 registerPanicShortcut / registerAgentStopShortcut 各自负责（不在这里吞）。
+ */
+function applyShortcutPrefs() {
+  try {
+    globalShortcut.unregisterAll();
+  } catch (err) {
+    diagnostics.warn('SHORTCUT_UNREGISTER_FAILED', '改快捷键时注销旧键失败（可能残留一个旧热键）', {
+      error: err && err.message,
+    });
+  }
+  registerPanicShortcut();
+  registerAgentStopShortcut();
+  refreshTrayMenu();
+  return shortcutState();
 }
 
 /**

@@ -24,6 +24,12 @@ const UI_PREF_DEFAULTS = {
    */
   closeToTray: true,
   /**
+   * 自定义全局快捷键（1.22 M3）。空串＝用默认：恐慌清场 Ctrl+Shift+X、agent 急停 Ctrl+Alt+X。
+   * 存的是规范化后的 Electron Accelerator；格式校验在 src/core/shortcut-prefs.js（纯函数）。
+   */
+  panicShortcut: '',
+  agentStopShortcut: '',
+  /**
    * 顶栏按钮是否带小字标签（清单 B1）。
    * 默认开：图标认不出来的时候，一行小字比 tooltip 更救急；认得出的人可以在外观里关掉。
    */
