@@ -340,6 +340,8 @@ contextBridge.exposeInMainWorld('nyx', {
   digestCopy: (text) => ipcRenderer.invoke('nyx:digest:copy', { text: String(text || '') }),
   // 1.22 M3「按需打开」：外壳只发"开剪贴板里那条链接"这个意图，读剪贴板与判定都在主进程
   clipboardOpenLink: () => ipcRenderer.invoke('nyx:clipboard:open-link'),
+  // 1.22 M3 粘贴即开：地址栏空着时粘贴，链接直接开；不是链接就回原文
+  clipboardPasteOpen: () => ipcRenderer.invoke('nyx:clipboard:paste-open'),
   // 1.22 M3 快捷键可绑：设置页只提交"想要的组合"，校验/落盘/注册都在主进程
   shortcutsGet: () => ipcRenderer.invoke('nyx:shortcuts:get'),
   shortcutsSet: (payload) => ipcRenderer.invoke('nyx:shortcuts:set', payload || {}),

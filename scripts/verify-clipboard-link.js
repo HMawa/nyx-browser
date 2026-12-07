@@ -225,6 +225,58 @@ check('26. 两个语言包都有这批新键（各 10 条），键集合一致',
   return { ok: !missingZh.length && !missingEn.length, detail: { missingZh, missingEn } };
 });
 
+check('粘贴即开：地址栏空着、剪贴板是链接 → 打开', () => {
+  const out = decidePasteOpen({ text: 'https://example.org/a', addressBarValue: '' });
+  return { ok: out.ok === true && out.url === 'https://example.org/a', detail: out };
+});
+
+check('粘贴即开：地址栏有字就不抢（粘贴是编辑动作，不能被猜链接打断）', () => {
+  const out = decidePasteOpen({ text: 'https://example.org/a', addressBarValue: 'nyx' });
+  return { ok: out.ok === false && out.code === 'ADDRESS_BUSY', detail: out };
+});
+
+check('粘贴即开：不是链接时把原文回给渲染层，不许吞', () => {
+  const text = '这是一段普通文字';
+  const out = decidePasteOpen({ text, addressBarValue: '' });
+  return { ok: out.ok === false && out.code === 'NOT_A_LINK', detail: out };
+});
+
+check('主进程：粘贴即开的 IPC 复用 decidePasteOpen，失败时把 text 原样回传', () => {
+  const main = read('src/main.js');
+  const start = main.indexOf("ipcMain.handle('nyx:clipboard:paste-open'");
+  if (start < 0) return { ok: false, detail: '没找到 IPC' };
+  const body = main.slice(start, start + 1400);
+  return {
+    ok:
+      /clipboardLink\.decidePasteOpen\(\{ text, addressBarValue: '' \}\)/.test(body) &&
+      /opened: false[\s\S]{0,120}text: typeof text === 'string' \? text : ''/.test(body) &&
+      body.includes('openInNewTab(decision.url)'),
+    detail: { hasDecide: /decidePasteOpen/.test(body), hasText: /text: typeof text/.test(body) },
+  };
+});
+
+check('preload：粘贴即开接口在，且不带任何地址参数', () => {
+  const preload = read('src/preload.js');
+  return {
+    ok: /clipboardPasteOpen: \(\) => ipcRenderer\.invoke\('nyx:clipboard:paste-open'\)/.test(preload),
+  };
+});
+
+check('渲染层：只在地址栏空且无选区时接管粘贴，非链接用 insertText 放回', () => {
+  const js = read('src/renderer/renderer.js');
+  const start = js.indexOf("els.address.addEventListener('paste'");
+  if (start < 0) return { ok: false, detail: '没找到 paste 监听' };
+  const body = js.slice(start, start + 900);
+  return {
+    ok:
+      /String\(els\.address\.value \|\| ''\)\.trim\(\)\) return/.test(body) &&
+      /selectionStart !== els\.address\.selectionEnd\) return/.test(body) &&
+      body.includes('event.preventDefault()') &&
+      body.includes("document.execCommand('insertText', false, text)"),
+    detail: { body: body.slice(0, 200) },
+  };
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log('');
 console.log(`[剪贴板链接] 共 ${results.length} 项：通过 ${results.length - failed.length}，失败 ${failed.length}`);

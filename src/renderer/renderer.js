@@ -816,6 +816,24 @@ async function querySuggest() {
   window.nyx.addressSuggestQuery({ text, ...geo });
 }
 
+// 粘贴即开（1.22 M3）：地址栏空着时，粘进来的是一条链接就直接开成新标签。
+// 两个底线：① 地址栏已经有字 / 正在选一段 → 完全不插手（粘贴是编辑动作，不能被"猜链接"打断）；
+//          ② 粘进来的不是链接 → 原文照常落回输入框，绝不吞掉用户的东西。
+els.address.addEventListener('paste', (event) => {
+  if (String(els.address.value || '').trim()) return;
+  if (els.address.selectionStart !== els.address.selectionEnd) return;
+  if (!window.nyx || typeof window.nyx.clipboardPasteOpen !== 'function') return;
+  event.preventDefault();
+  void (async () => {
+    const res = await window.nyx.clipboardPasteOpen();
+    if (!res || res.opened) return;
+    const text = typeof res.text === 'string' ? res.text : '';
+    if (!text) return;
+    // 不是链接：把剪贴板原文放回输入框（等价于用户自己粘贴）
+    document.execCommand('insertText', false, text);
+  })();
+});
+
 // 输入 → 防抖查询
 els.address.addEventListener('input', (event) => {
   // 输入法组合中（中文拼音/日文假名尚未上屏）不查询：

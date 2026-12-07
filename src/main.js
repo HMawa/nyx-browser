@@ -6737,6 +6737,27 @@ function registerIpc() {
   // 这样"渲染层塞一条任意地址让我开"这条路根本不存在。
   ipcMain.handle('nyx:clipboard:open-link', () => openClipboardLink());
 
+  // 1.22 M3 粘贴即开：地址栏空着时把剪贴板里那条链接直接开成标签。
+  // 判定与托盘/外壳共用 decidePasteOpen；不是链接就把原文回给渲染层（让人正常粘进去，不吞）。
+  ipcMain.handle('nyx:clipboard:paste-open', async () => {
+    const text = await readClipboardText();
+    const decision = clipboardLink.decidePasteOpen({ text, addressBarValue: '' });
+    if (!decision.ok) {
+      return { opened: false, code: decision.code, reason: decision.reason, text: typeof text === 'string' ? text : '' };
+    }
+    showMainWindow();
+    openInNewTab(decision.url);
+    notifyNotice({
+      level: 'info',
+      code: 'CLIPBOARD_PASTE_OPENED',
+      title: '粘贴的链接已打开',
+      message: decision.guessedScheme
+        ? `剪贴板里的 ${decision.url} 原文没写协议，按 https 打开成了新标签。`
+        : `剪贴板里的 ${decision.url} 已经打开成新标签。`,
+    });
+    return { opened: true, url: decision.url, guessedScheme: Boolean(decision.guessedScheme) };
+  });
+
   // 1.22 M3 快捷键可绑：先按纯函数校验格式，再落偏好、立刻重注册，最后回"实际占上的键"。
   // 注册被别的程序占用不会让 set 失败——那是运行时的现实，不是格式错；但要把实际键回给界面。
   ipcMain.handle('nyx:shortcuts:get', () => ({ ok: true, state: shortcutState() }));
