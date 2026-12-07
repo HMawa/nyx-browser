@@ -368,17 +368,37 @@ async function runOnDemandPhase() {
           let wheelDispatched = 0;
           try {
             await page.connect();
+            // 标签刚激活时不一定立刻出帧，CDP 输入会一直等（实测超时 60s 起）。
+            // 打开焦点模拟让隐藏/未聚焦的页面也按"活跃"处理，这是 Chromium 给自动化留的开关。
+            try {
+              await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+            } catch {
+              /* 老版本不支持就算了，后面的重试兜底 */
+            }
             // 页内也挂一个计数器：证明滚轮确实进了页面，而不是"没关"另有原因。
             await page.eval("window.__nyxWheelSeen = 0; window.addEventListener('wheel', () => { window.__nyxWheelSeen += 1; });");
             for (let i = 0; i < 10; i += 1) {
-              await page.send('Input.dispatchMouseEvent', {
-                type: 'mouseWheel',
-                x: 200,
-                y: 200,
-                deltaX: 0,
-                deltaY: 120,
-              });
-              wheelDispatched += 1;
+              try {
+                await page.send('Input.dispatchMouseEvent', {
+                  type: 'mouseWheel',
+                  x: 200,
+                  y: 200,
+                  deltaX: 0,
+                  deltaY: 120,
+                });
+                wheelDispatched += 1;
+              } catch {
+                // 偶发一次不出帧不算产品问题：等一拍重试一次，仍失败就如实记在证据里。
+                await sleep(500);
+                await page.send('Input.dispatchMouseEvent', {
+                  type: 'mouseWheel',
+                  x: 200,
+                  y: 200,
+                  deltaX: 0,
+                  deltaY: 120,
+                });
+                wheelDispatched += 1;
+              }
               await sleep(2000);
             }
             const seen = await page.eval('window.__nyxWheelSeen || 0');

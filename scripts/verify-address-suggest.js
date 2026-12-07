@@ -1174,11 +1174,21 @@ async function main() {
       addr.value = 'exam';
       addr.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: false, data: 'm' }));
       addr.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'exam' }));
-      await wait(700);
+      await wait(300);
       return true;
     })()`);
-    const afterIme = (await listTargets()).some((t) => t.url.includes('addr-suggest.html'));
-    check('输入法上屏后补查询并弹窗', afterIme, afterIme ? '组合结束后浮层已出现' : '组合结束后没有浮层');
+    // 浮层是独立无边框窗口，机器忙时「建窗口 + 加载页面」可能超过 1 秒。
+    // 断言只要求「最终一定会弹」，所以这里轮询等待，不把等待时间写死成"必须 700ms 就绪"。
+    let afterIme = false;
+    let imeWaited = 300;
+    for (let i = 0; i < 20 && !afterIme; i += 1) {
+      afterIme = (await listTargets()).some((t) => t.url.includes('addr-suggest.html'));
+      if (!afterIme) {
+        await sleep(200);
+        imeWaited += 200;
+      }
+    }
+    check('输入法上屏后补查询并弹窗', afterIme, afterIme ? `组合结束后 ${imeWaited}ms 内弹窗` : '组合结束后没有浮层');
   } catch (err) {
     check('验证流程未中断', false, err && err.message);
   } finally {

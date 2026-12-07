@@ -89,7 +89,7 @@
  * 83. scripts/verify-protocol-open.js（nyx:// 协议：只认 open，目标只许 http/https，坏参数一律拒并给中文原因，18 项；纯 Node）
  * 84. scripts/verify-idle-close.js（隐私闲置自动关闭：到点才关、下载中不关、放声音不关、有人操作就续命，19 项；纯 Node）
  * 85. scripts/verify-open-on-demand-e2e.js（按需打开真机：改快捷键真的重注册、剪贴板里是链接才开新标签、页面拿不到原生入口，19 项；自起 Electron）
- * 86. scripts/verify-accept-e2e.js（验收级真机：冷启动与二次实例递 nyx://、隐私闲置到点关闭且有人操作不关、关窗留托盘 / 关窗即退出、真按一次恐慌清场键看进程退出，24 项；自起 Electron，需单实例锁空闲）
+ * 86. scripts/verify-accept-e2e.js（验收级真机：冷启动与二次实例递 nyx://、隐私闲置到点关闭且有人操作不关、关窗留托盘 / 关窗即退出、真按一次恐慌清场键看进程退出；关窗行为与真实滚轮，34 项；自起 Electron，需单实例锁空闲）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -698,8 +698,8 @@ const STEPS = [
   {
     label: '验收级真机（协议 / 隐私闲置与滚轮 / 关窗行为 / 按一次清场键）',
     script: 'verify-accept-e2e.js',
-    items: '27 项',
-    timeoutMs: 300000,
+    items: '34 项',
+    timeoutMs: 420000,
   },
 ];
 
