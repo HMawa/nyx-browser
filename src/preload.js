@@ -345,6 +345,12 @@ contextBridge.exposeInMainWorld('nyx', {
   // 1.22 M3 快捷键可绑：设置页只提交"想要的组合"，校验/落盘/注册都在主进程
   shortcutsGet: () => ipcRenderer.invoke('nyx:shortcuts:get'),
   shortcutsSet: (payload) => ipcRenderer.invoke('nyx:shortcuts:set', payload || {}),
+  /**
+   * 「我现在在用 Nyx」的心跳（1.22 M3 T3.5）。
+   * 隐私模式闲置自动关闭只看这个时间戳，所以外壳里的点击/按键/滚动都要报一次；
+   * 只是 send，不要回值——主进程只记时间，不需要同步等待。
+   */
+  activityPing: () => ipcRenderer.send('nyx:activity-ping'),
   digestExport: (result, format, options) =>
     ipcRenderer.invoke('nyx:digest:export', {
       result: result || null,

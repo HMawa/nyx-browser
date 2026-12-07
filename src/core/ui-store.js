@@ -30,6 +30,12 @@ const UI_PREF_DEFAULTS = {
   panicShortcut: '',
   agentStopShortcut: '',
   /**
+   * 隐私模式闲置多久自动关闭（1.22 M3 T3.5），单位分钟：'0' = 不自动关闭。
+   * 存字符串是因为 `nyx:ui:prefs-set` 只放行布尔与字符串（刻意的白名单），
+   * 数字档位没必要为它开一个口子。判定见 src/core/idle-close.js。
+   */
+  privacyIdleCloseMinutes: '15',
+  /**
    * 顶栏按钮是否带小字标签（清单 B1）。
    * 默认开：图标认不出来的时候，一行小字比 tooltip 更救急；认得出的人可以在外观里关掉。
    */
@@ -206,6 +212,8 @@ const UI_PREF_ENUMS = {
   netIdentityResolved: ['', 'campus', 'enterprise', 'custom'],
   /** 界面语言（i18n）：只这两种，缺省简体中文 */
   language: ['zh-CN', 'en-US'],
+  /** 隐私模式闲置自动关闭档位（分钟，'0' = 不自动关闭）；判定见 src/core/idle-close.js */
+  privacyIdleCloseMinutes: ['0', '5', '15', '30', '60'],
 };
 
 class UiStore {

@@ -1220,5 +1220,18 @@
   "settings.dynamic.shortcutsPanicEffective": "Wipe actually: {key}",
   "settings.dynamic.shortcutsStopEffective": "Stop actually: {key}",
   "settings.dynamic.shortcutsNone": "none",
-  "settings.common.save": "Save"
+  "settings.common.save": "Save",
+  "settings.card.idleClose": "Idle auto-close",
+  "settings.body.idleCloseHead": "Idle auto-close: click to expand or collapse",
+  "settings.body.idleCloseIntro": "After a while with no activity in private mode, Nyx closes the private window and returns to normal mode — as if you pressed “leave private mode”. It will not close while a download is running or a page is playing audio.",
+  "settings.body.idleCloseLabel": "How long counts as idle",
+  "settings.body.idleCloseSelect": "How long counts as idle (dropdown)",
+  "settings.body.idleCloseMinutes": "{n} minutes",
+  "settings.body.idleCloseOff": "Never close automatically",
+  "settings.dynamic.idleCloseOff": "Off",
+  "settings.dynamic.idleCloseStatusOff": "Auto-close is off: private mode stays on until you leave it yourself.",
+  "settings.dynamic.idleCloseStatus": "Private mode exits after {n} minutes without activity; it stays open while downloading or playing audio.",
+  "settings.dynamic.idleCloseSavedOff": "Saved: it will never close automatically.",
+  "settings.dynamic.idleCloseSaved": "Saved: private mode exits after {n} minutes of inactivity.",
+  "settings.dynamic.idleCloseReadFailed": "Could not read the idle auto-close setting: {reason}"
 }

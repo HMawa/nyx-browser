@@ -94,12 +94,14 @@ function main() {
 
   // ---- 主进程接线（静态守卫）----
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  // 1.22 M3 T3.2 起，首选键可以是用户自定义的：候选列表 = 自定义键优先，
+  // 自定义键被占用时退回「默认键 + 备用键」，所以这里匹配的是带 preferred 的写法。
   check(
     '主进程按候选列表逐个尝试注册，不是只试一个',
-    /const candidates = shortcutCandidates\(AGENT_STOP_SHORTCUT\);/.test(mainSrc) &&
+    /const candidates = shortcutCandidates\(\s*preferred,\s*custom\.isDefault \? undefined : \[AGENT_STOP_SHORTCUT, \.\.\.FALLBACK_SHORTCUTS\],\s*\);/.test(mainSrc) &&
       /for \(const candidate of candidates\) \{/.test(mainSrc) &&
       /globalShortcut\.register\(candidate,/.test(mainSrc),
-    'main.js 里应有 candidates 循环',
+    'main.js 里应有带 preferred 的 candidates 循环',
   );
   check(
     '注册成功的那个会被记下来，三处状态都读它',
@@ -120,7 +122,7 @@ function main() {
   check(
     '恐慌清场快捷键也按候选列表尝试，备用键与 agent 急停错开',
     /const PANIC_FALLBACKS = \[/.test(mainSrc) &&
-      /const candidates = shortcutCandidates\(PANIC_SHORTCUT, PANIC_FALLBACKS\);/.test(mainSrc) &&
+      /const candidates = shortcutCandidates\(\s*preferred,\s*custom\.isDefault \? PANIC_FALLBACKS : \[PANIC_SHORTCUT, \.\.\.PANIC_FALLBACKS\],\s*\);/.test(mainSrc) &&
       /globalShortcut\.register\(candidate, \(\) => panic\(\)\);/.test(mainSrc) &&
       /PANIC_SHORTCUT_FALLBACK/.test(mainSrc) &&
       /PANIC_SHORTCUT_FAILED/.test(mainSrc),

@@ -182,6 +182,27 @@ function check(name, pass, detail) {
   console.log(`  ${pass ? '✔' : '✘'} ${name}${detail ? `｜${detail}` : ''}`);
 }
 
+/**
+ * 语言切换这几组 eval 里有 `setLanguage` + 多次 `sleep`：设置页被其它标签挡到后台时
+ * Chromium 会降频，全量回归（84 个脚本连续压测）下偶发「CDP 调用超时：Runtime.evaluate」，
+ * 单跑 150 项从来没复现过。这里在**这一组**上加"超时重试一次"：
+ * 断言一条不改，第一次超时就等 3 秒重来，第二次还超时照常判失败。
+ */
+async function evalRetry(cdp, expression, attempts = 2) {
+  let lastError = null;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await cdp.eval(expression);
+    } catch (err) {
+      lastError = err;
+      if (!/CDP 调用超时/.test(String(err && err.message))) throw err;
+      console.log(`  · 语言切换这组 eval 超时，${i + 1 < attempts ? '3 秒后重试一次' : '重试后仍超时'}（${err.message}）`);
+      await sleep(3000);
+    }
+  }
+  throw lastError;
+}
+
 /* ---------------- 主流程 ---------------- */
 
 async function main() {
@@ -4539,7 +4560,7 @@ async function main() {
          * 语言是外层、身份是里层。切到英文后校园/单位那两档**不许露出 proxy 一类旧词**
          * （合规要求不随语言变），切回中文要逐字还原，custom 在两种语言下都不换词。
          */
-        const bilingual = await settings.eval(`(async () => {
+        const bilingual = await evalRetry(settings, `(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const nav = document.querySelector('.nav-item[data-sec="network"]');
           if (nav) nav.click();
@@ -4626,7 +4647,7 @@ async function main() {
        * 下拉控件本身绑定什么，由 verify-i18n 的静态断言负责。
        */
       try {
-        const languageFlow = await settings.eval(`(async () => {
+        const languageFlow = await evalRetry(settings, `(async () => {
           const select = document.getElementById('pref-language');
           const before = select ? { value: select.value, options: select.options.length } : null;
           const res = await window.nyx.setLanguage('en-US');
@@ -4678,7 +4699,7 @@ async function main() {
           };
         })()`);
 
-        const restoreFlow = await settings.eval(`(async () => {
+        const restoreFlow = await evalRetry(settings, `(async () => {
           const res = await window.nyx.setLanguage('zh-CN');
           const select = document.getElementById('pref-language');
           const badge = document.getElementById('lang-state');

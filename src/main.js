@@ -348,6 +348,7 @@ const { canEnterPrivate, describeScreenWatch, screenWatchPayload } = require('./
 // 于是"打包后还能不能改行为"这件事本身可以直接断言，不用起 Electron。
 const envKnobs = require('./core/env-knobs');
 const knobs = envKnobs.createKnobs({ isPackaged: app.isPackaged, env: process.env });
+const idleClose = require('./core/idle-close');
 if (!knobs.allowed) {
   console.log('[Nyx] 打包版运行：NYX_* 调试旋钮一律不生效（验收需显式 NYX_VERIFY=1）。');
 }
@@ -589,6 +590,10 @@ app.commandLine.appendSwitch('unsafely-treat-insecure-origin-as-secure', 'file:/
 const runtime = {
   mainWindow: null,
   onboardWindow: null,
+  /** 隐私闲置自动关闭（1.22 M3 T3.5）：最后一次"有人在用 Nyx"的时间戳 */
+  lastActivityAt: Date.now(),
+  /** 闲置采样定时器（20 秒一跳） */
+  idleWatchTimer: null,
   /** 拦截引擎（1.22 M1）：已载入的列表索引与统计；ok=false 表示没载入成功 */
   blocker: null,
   /** 拦截档位与站点放行（<userData>/blocker.json，默认 off） */
@@ -1397,6 +1402,8 @@ async function bootstrap() {
   createTray();
   registerPanicShortcut();
   registerAgentStopShortcut();
+  startPrivacyIdleWatch();
+  watchTabActivity();
 
   await startLocalApi();
 
@@ -5127,8 +5134,130 @@ function createMainWindow() {
   if (opened.length > 1 && opened[0].id) runtime.tabManager.activate(opened[0].id);
 }
 
+/* 隐私模式闲置自动关闭（1.22 M3 T3.5）                                    */
+
+/**
+ * 记一次"有人在用 Nyx"。
+ *
+ * 只看 Nyx 自己的活动，不读系统闲置：人在别的程序里打字时 Nyx 仍然该关。
+ * 来源有三处——外壳里的点击/按键（渲染层 ping）、页面里的按键（before-input-event）、
+ * 以及标签切换/新开标签/协议入口这些主进程动作。
+ */
+function markActivity() {
+  runtime.lastActivityAt = Date.now();
+}
+
+/**
+ * 阈值：验收运行可以用 NYX_IDLE_CLOSE_MS 直接指毫秒（`0` = 关掉），
+ * 普通运行读设置页的分钟档（默认 15 分钟）。
+ */
+function idleCloseThresholdMs() {
+  const raw = knobs.read('NYX_IDLE_CLOSE_MS');
+  if (raw !== undefined && raw !== null && String(raw) !== '') {
+    const ms = Number(raw);
+    if (Number.isFinite(ms) && ms >= 0) return ms;
+  }
+  const prefs = runtime.uiStore ? runtime.uiStore.get() : null;
+  return idleClose.idleCloseMsFromPref(prefs && prefs.privacyIdleCloseMinutes);
+}
+
+/** 当前隐私模式下还开着的标签（含休眠中的，休眠的也算"还没关"） */
+function privacyTabsSnapshot() {
+  if (!runtime.tabManager) return [];
+  const snap = runtime.tabManager.snapshot();
+  return Array.isArray(snap && snap.tabs) ? snap.tabs : [];
+}
+
+/** 有页面正在出声吗（视频/音乐看到一半不该被打断） */
+function hasAudibleTab() {
+  if (!runtime.tabManager || !Array.isArray(runtime.tabManager.tabs)) return false;
+  return runtime.tabManager.tabs.some((tab) => {
+    try {
+      return Boolean(tab.view && tab.view.webContents && !tab.view.webContents.isDestroyed() && tab.view.webContents.isCurrentlyAudible());
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * 跑一次判定；真的该关就切回普通模式（切换本身会拆掉隐私分区）。
+ * 返回判定结果，便于验收脚本与诊断看到"这次为什么没关"。
+ */
+async function checkPrivacyIdleClose() {
+  if (!runtime.tabManager || runtime.panicking) return { close: false, code: 'NOT_READY', reason: '还没就绪' };
+
+  const idleMs = Date.now() - (Number(runtime.lastActivityAt) || 0);
+  const summary = runtime.downloads ? runtime.downloads.summary() : null;
+  const decision = idleClose.decideIdleClose({
+    mode: sessions.getMode(),
+    idleMs,
+    thresholdMs: idleCloseThresholdMs(),
+    downloadsActive: Boolean(summary && summary.active > 0),
+    audibleTabs: hasAudibleTab(),
+    tabCount: privacyTabsSnapshot().length,
+  });
+
+  if (!decision.close) return decision;
+
+  // 切之前先把"为什么关"记下来：切完当前模式就不是 privacy 了，事后才看得懂
+  diagnostics.info('PRIVACY_IDLE_CLOSED', {
+    idleMinutes: decision.idleMinutes,
+    thresholdMinutes: Math.round(idleCloseThresholdMs() / 60000),
+  });
+
+  const result = await switchModeTracked('normal');
+  if (!result || result.ok === false) {
+    notifyNotice({
+      level: 'error',
+      code: 'PRIVACY_IDLE_CLOSE_FAILED',
+      title: '闲置自动关闭没成功',
+      message: `该关的时候没能切回普通模式：${(result && result.error) || '原因未知'}`,
+    });
+    return { close: false, code: 'SWITCH_FAILED', reason: '切回普通模式失败' };
+  }
+
+  notifyNotice({
+    code: 'PRIVACY_IDLE_CLOSED',
+    title: '隐私模式已自动关闭',
+    message: decision.reason,
+  });
+  return decision;
+}
+
+/** 每 20 秒看一次；阈值本身可以很长，定时器只是采样频率 */
+const IDLE_CLOSE_TICK_MS = 20 * 1000;
+
+/**
+ * 页面里的按键也算"有人在用"。
+ * 外壳的点击有自己的心跳，但用户可能一直待在页面里打字/滚动——那种情况外壳
+ * 收不到事件，只有 webContents 的 before-input-event 能看到。
+ */
+function watchTabActivity() {
+  app.on('web-contents-created', (_event, contents) => {
+    try {
+      contents.on('before-input-event', () => markActivity());
+    } catch {
+      /* 有的内嵌 webContents 挂不上，不影响主流程 */
+    }
+  });
+}
+
+function startPrivacyIdleWatch() {
+  if (runtime.idleWatchTimer) return;
+  runtime.lastActivityAt = Date.now();
+  const timer = setInterval(() => {
+    void checkPrivacyIdleClose().catch((err) => {
+      diagnostics.warn('PRIVACY_IDLE_CHECK_FAILED', { error: err && err.message });
+    });
+  }, IDLE_CLOSE_TICK_MS);
+  if (typeof timer.unref === 'function') timer.unref();
+  runtime.idleWatchTimer = timer;
+}
+
 function showMainWindow() {
   const win = runtime.mainWindow;
+  markActivity();
   if (runtime.panicking) return;
 
   if (!win || win.isDestroyed()) {
@@ -5309,6 +5438,7 @@ function pushState(snapshot) {
 }
 
 function openInNewTab(url) {
+  markActivity();
   if (runtime.tabManager) runtime.tabManager.create(url);
 }
 
@@ -9661,6 +9791,8 @@ function registerSettingsIpc() {
   );
 
   ipcMain.handle('nyx:ui:prefs', () => ({ ok: true, ui: currentUiPrefs() }));
+
+  ipcMain.on('nyx:activity-ping', () => markActivity());
 
   ipcMain.handle('nyx:ui:prefs-set', (_event, payload) => {
     if (!runtime.uiStore) return { ok: false, error: '界面偏好存储未就绪' };

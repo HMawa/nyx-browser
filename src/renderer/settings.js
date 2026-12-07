@@ -5856,6 +5856,83 @@ async function loadFootprint() {
     return stray;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* 隐私闲置自动关闭（1.22 M3 T3.5）                                     */
+  /* ------------------------------------------------------------------ */
+
+  /** 是否已经绑过事件（切分区只渲染不重复绑） */
+  let privacyIdleWired = false;
+
+  /** 选项与状态文案都跟着语言走：数字档位没必要在 HTML 里写死两份文案 */
+  function idleCloseOptionLabel(minutes) {
+    return minutes === '0'
+      ? tr('settings.body.idleCloseOff', '不自动关闭')
+      : tr('settings.body.idleCloseMinutes', '{n} 分钟', { n: minutes });
+  }
+
+  function renderPrivacyIdleClose(prefs) {
+    const select = byId('privacy-idle-close');
+    const badge = byId('privacy-idle-badge');
+    const status = byId('privacy-idle-status');
+
+    const raw = prefs && prefs.privacyIdleCloseMinutes;
+    const minutes = ['0', '5', '15', '30', '60'].includes(String(raw)) ? String(raw) : '15';
+    if (select) select.value = minutes;
+
+    if (badge) {
+      badge.textContent = minutes === '0'
+        ? tr('settings.dynamic.idleCloseOff', '已关闭')
+        : tr('settings.body.idleCloseMinutes', '{n} 分钟', { n: minutes });
+    }
+
+    if (status) {
+      status.textContent = minutes === '0'
+        ? tr('settings.dynamic.idleCloseStatusOff', '不会自动关闭：隐私模式会一直开到你手动退出。')
+        : tr('settings.dynamic.idleCloseStatus', '隐私模式闲置 {n} 分钟没有任何操作就自动退出；正在下载或页面正在放声音时不会关。', { n: minutes });
+      status.classList.toggle('is-ok', minutes !== '0');
+    }
+  }
+
+  async function loadPrivacyIdleClose() {
+    const select = byId('privacy-idle-close');
+    if (!select || !window.nyx.getUiPrefs) return;
+
+    for (const option of select.querySelectorAll('option[data-idle-min]')) {
+      option.textContent = idleCloseOptionLabel(option.getAttribute('data-idle-min'));
+    }
+
+    try {
+      const res = await window.nyx.getUiPrefs();
+      uiPrefs = res && res.ui ? res.ui : uiPrefs;
+      renderPrivacyIdleClose(uiPrefs);
+    } catch (err) {
+      const status = byId('privacy-idle-status');
+      if (status) status.textContent = tr('settings.dynamic.idleCloseReadFailed', '读取闲置关闭设置失败：{reason}', { reason: err.message });
+    }
+
+    if (!privacyIdleWired) wirePrivacyIdleClose();
+  }
+
+  function wirePrivacyIdleClose() {
+    const select = byId('privacy-idle-close');
+    if (!select) return;
+    privacyIdleWired = true;
+
+    select.addEventListener('change', async () => {
+      const value = String(select.value);
+      // 复用统一的保存通道：失败时它自己会把真实值拉回来并给出原因
+      await saveUiPref('privacyIdleCloseMinutes', value);
+      renderPrivacyIdleClose(uiPrefs);
+
+      const status = byId('privacy-idle-status');
+      const stored = uiPrefs && String(uiPrefs.privacyIdleCloseMinutes);
+      if (!status || stored !== value) return;
+      status.textContent = value === '0'
+        ? tr('settings.dynamic.idleCloseSavedOff', '已保存：不会自动关闭。')
+        : tr('settings.dynamic.idleCloseSaved', '已保存：隐私模式闲置 {n} 分钟没操作就自动退出。', { n: value });
+    });
+  }
+
   async function init() {
     bindScrollMemory();
     // 折叠只依赖界面偏好，所以先把偏好等到手、立刻增强卡片，再让另外两件慢慢来。
@@ -5865,6 +5942,8 @@ async function loadFootprint() {
     settleInit('接入方式', 8000, loadNetIdentity);
     // 快捷键（1.22 M3）：单独一份状态，读不到只影响这张卡自己的提示
     settleInit('快捷键', 8000, loadShortcuts);
+    // 隐私闲置自动关闭（1.22 M3 T3.5）：一张卡自己的状态，读不到只影响它的提示
+    settleInit('闲置自动关闭', 8000, loadPrivacyIdleClose);
     wireNetIdentity();
     auditPanels();
     setupCardFolding();

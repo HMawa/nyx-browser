@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把八十三个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把八十五个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -667,6 +667,23 @@ const STEPS = [
     script: 'verify-protocol-open.js',
     items: '18 项',
     timeoutMs: 60000,
+  },
+  // 2026-12-07（1.22 M3 第四项）：隐私模式闲置太久自动关；下载中/放声音时不关。
+  // 判定是纯函数，七种情形逐个钉死，另一半点检查主进程接线与文案。
+  {
+    label: '隐私闲置自动关闭（下载中与放声音时不关）',
+    script: 'verify-idle-close.js',
+    items: '19 项',
+    timeoutMs: 60000,
+  },
+  // 2026-12-07（1.22 M3 收尾）：真机点一遍「按需打开」——改快捷键真的重注册、剪贴板里有链接才开新标签。
+  // 托盘菜单项点不了（Tray 不走 CDP）、nyx:// 冷启动要打包版、隐私闲置要真进隐私模式，
+  // 这三条在脚本头部的「边界」里写明，由对应纯函数脚本覆盖。
+  {
+    label: '按需打开真机（改快捷键 / 粘贴即开 / 接口不外露）',
+    script: 'verify-open-on-demand-e2e.js',
+    items: '19 项',
+    timeoutMs: 180000,
   },
 ];
 

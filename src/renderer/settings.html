@@ -605,6 +605,30 @@
               </div>
             </section>
 
+            <section class="info-card card-wide fx-reveal" id="privacy-idle-card" style="--fx-delay: 0.02s;">
+              <div class="info-head" role="button" tabindex="0" title="隐私闲置自动关闭：点击铺开或收回" data-i18n-title="settings.body.idleCloseHead">
+                <h3 data-i18n="settings.card.idleClose">隐私闲置自动关闭</h3>
+                <span class="badge" id="privacy-idle-badge">—</span>
+              </div>
+              <div class="info-body">
+                <p class="hint" data-i18n="settings.body.idleCloseIntro">
+                  隐私模式下一段时间没有任何操作，就自动关掉隐私窗口、回到普通模式——等于替你按下「退出隐私模式」。
+                  正在下载、或页面正在放声音时不关。
+                </p>
+                <div class="field-row">
+                  <span data-i18n="settings.body.idleCloseLabel">闲置多久算没操作</span>
+                  <select id="privacy-idle-close" class="set-select" aria-label="闲置多久算没操作" data-i18n-aria-label="settings.body.idleCloseSelect">
+                    <option value="0" data-idle-min="0"></option>
+                    <option value="5" data-idle-min="5"></option>
+                    <option value="15" data-idle-min="15"></option>
+                    <option value="30" data-idle-min="30"></option>
+                    <option value="60" data-idle-min="60"></option>
+                  </select>
+                </div>
+                <p class="hint" id="privacy-idle-status" role="status" aria-live="polite"></p>
+              </div>
+            </section>
+
             <section class="info-card card-wide fx-reveal" id="blocker-card" style="--fx-delay: 0.03s;">
               <div class="info-head" role="button" tabindex="0" title="拦截引擎：点击铺开或收回" data-i18n-title="settings.body.blockerHead">
                 <h3 data-i18n="settings.card.blocker">拦截引擎</h3>

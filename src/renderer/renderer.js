@@ -1048,6 +1048,30 @@ function cancelLongPress() {
   if (els.bookmark) els.bookmark.classList.remove('is-pressed');
 }
 
+/* 隐私模式闲置自动关闭（1.22 M3 T3.5）                                     */
+/*
+ * 主进程只看「最后一次有人在动 Nyx」的时间戳，隐私模式闲置够久就自己关。
+ * 外壳里的点击 / 按键 / 滚动都要报一次，但节流到 10 秒——闲置判定要的是分钟级
+ * 精度，10 秒的粒度足够，也省得 IPC 排队。
+ */
+const ACTIVITY_PING_GAP_MS = 10 * 1000;
+let lastActivityPingAt = 0;
+
+function pingActivity() {
+  const now = Date.now();
+  if (now - lastActivityPingAt < ACTIVITY_PING_GAP_MS) return;
+  lastActivityPingAt = now;
+  try {
+    window.nyx.activityPing();
+  } catch {
+    /* 主进程没起来就不报——不该因为一个心跳把界面搞崩 */
+  }
+}
+
+for (const activityType of ['pointerdown', 'keydown', 'wheel']) {
+  document.addEventListener(activityType, pingActivity, { passive: true, capture: true });
+}
+
 if (els.bookmark) {
   // 右键：立即弹出文件夹选择
   els.bookmark.addEventListener('contextmenu', (event) => {

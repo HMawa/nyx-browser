@@ -53,12 +53,12 @@ check('未打包时放行：read 返回真实值，has 为真', () => {
   assert.strictEqual(knobs.has('NYX_MEDIA_SAVE_DIR'), true);
 });
 
-check('打包后一个都不认：21 个名字 read 全为空串、has 全为 false', () => {
+check('打包后一个都不认：22 个名字 read 全为空串、has 全为 false', () => {
   const env = fullEnv();
   const knobs = knobsLib.createKnobs({ isPackaged: true, env });
   assert.strictEqual(knobs.allowed, false);
   assert.strictEqual(knobs.reason, 'packaged-blocked');
-  assert.strictEqual(ALL_NAMES.length, 21, `旋钮表应恰好 21 项，实际 ${ALL_NAMES.length}`);
+  assert.strictEqual(ALL_NAMES.length, 22, `旋钮表应恰好 22 项，实际 ${ALL_NAMES.length}`);
   for (const name of ALL_NAMES) {
     assert.strictEqual(knobs.read(name), '', `${name} 在打包版里必须读到空串`);
     assert.strictEqual(knobs.has(name), false, `${name} 在打包版里必须视为未设置`);
@@ -125,7 +125,7 @@ check('敏感项脱敏：NYX_TOKEN 的值不出现在 active / describe 里', ()
 check('describe() 计数与 mcpOnly 名单对得上', () => {
   const knobs = knobsLib.createKnobs({ isPackaged: false, env: { NYX_MAX_TABS: '5', NYX_HOME_URL: 'https://example.com' } });
   const payload = knobs.describe();
-  assert.strictEqual(payload.total, 21);
+  assert.strictEqual(payload.total, 22);
   assert.strictEqual(payload.activeCount, 2);
   assert.strictEqual(payload.entries.length, 2);
   assert.deepStrictEqual(payload.mcpOnly.map((item) => item.name), ['NYX_TOKEN', 'NYX_API_HOST']);
@@ -144,7 +144,7 @@ check('listKnobs 是副本：改它不影响下一次读取', () => {
   first[0].what = '被改坏了';
   first.push({ name: 'NYX_FAKE', scope: 'app', what: '假的' });
   const second = knobsLib.listKnobs();
-  assert.strictEqual(second.length, 21);
+  assert.strictEqual(second.length, 22);
   assert.notStrictEqual(second[0].what, '被改坏了');
 });
 

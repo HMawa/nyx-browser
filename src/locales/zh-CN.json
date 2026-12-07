@@ -1220,5 +1220,18 @@
   "settings.dynamic.shortcutsPanicEffective": "清场实际：{key}",
   "settings.dynamic.shortcutsStopEffective": "急停实际：{key}",
   "settings.dynamic.shortcutsNone": "无",
-  "settings.common.save": "保存"
+  "settings.common.save": "保存",
+  "settings.card.idleClose": "隐私闲置自动关闭",
+  "settings.body.idleCloseHead": "隐私闲置自动关闭：点击铺开或收回",
+  "settings.body.idleCloseIntro": "隐私模式下一段时间没有任何操作，就自动关掉隐私窗口、回到普通模式——等于替你按下「退出隐私模式」。正在下载、或页面正在放声音时不关。",
+  "settings.body.idleCloseLabel": "闲置多久算没操作",
+  "settings.body.idleCloseSelect": "闲置多久算没操作（下拉选择）",
+  "settings.body.idleCloseMinutes": "{n} 分钟",
+  "settings.body.idleCloseOff": "不自动关闭",
+  "settings.dynamic.idleCloseOff": "已关闭",
+  "settings.dynamic.idleCloseStatusOff": "不会自动关闭：隐私模式会一直开到你手动退出。",
+  "settings.dynamic.idleCloseStatus": "隐私模式闲置 {n} 分钟没有任何操作就自动退出；正在下载或页面正在放声音时不会关。",
+  "settings.dynamic.idleCloseSavedOff": "已保存：不会自动关闭。",
+  "settings.dynamic.idleCloseSaved": "已保存：隐私模式闲置 {n} 分钟没操作就自动退出。",
+  "settings.dynamic.idleCloseReadFailed": "读取闲置关闭设置失败：{reason}"
 }
