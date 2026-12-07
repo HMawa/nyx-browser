@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Nyx 一键回归：把八十五个验证脚本串成一条命令（npm run verify）。
+ * Nyx 一键回归：把八十六个验证脚本串成一条命令（npm run verify）。
  *
  * 依次执行：
  *  1. scripts/verify-address-suggest.js（地址栏建议，68 项）
@@ -84,6 +84,12 @@
  * 78. scripts/verify-blocker-e2e.js（拦截引擎真机：起 Electron 开一个真标签发一次真实广告域请求，用 CDP 的 Network.loadingFailed 证明「标准档被取消且原因是 ERR_BLOCKED_BY_CLIENT」、放行后立刻不再被取消、移除放行又恢复拦截、明细记下主机且不含查询串、清空后归零、自定义列表导入后进合并索引且停用即退出，26 项；起 Electron，断网也不会假红）
  * 79. scripts/verify-privacy-fix.js（自检一键修复：可修项与自检声明一致、规划器只产出三种动作且都带步骤、已是目标状态时拒绝乱改、不可修项统一拒绝、主进程切模式必过 ack 闸门、失败回中文原因并落诊断、界面只在可修项上放按钮且不自动重跑自检；分组重跑只判一组、修复历史只留五字段且导出不含真值、界面不许调用不存在的 toast()，27 项；纯 Node，不启动 Electron）
  * 80. scripts/verify-privacy-fix-e2e.js（一键修真机：真起 Electron 打开设置页跑完整自检、C1 确认后没有代理内核时如实失败且历史记 ok:false、取消则什么都不改、A4 改语言成功、分组重跑只判一组、导出文件不含真值与 UA/IP，25 项；自起 Electron，需要单实例锁空闲）
+ * 81. scripts/verify-clipboard-link.js（剪贴板链接：整段就是链接才认、带文字的、超长、内网地址一律不认，托盘打开与粘贴即开共用同一套判定，32 项；纯 Node）
+ * 82. scripts/verify-shortcuts.js（快捷键可绑：格式校验、系统保留组合不让抢、改完真重注册、界面把"实际生效的键"说出来，26 项；纯 Node）
+ * 83. scripts/verify-protocol-open.js（nyx:// 协议：只认 open，目标只许 http/https，坏参数一律拒并给中文原因，18 项；纯 Node）
+ * 84. scripts/verify-idle-close.js（隐私闲置自动关闭：到点才关、下载中不关、放声音不关、有人操作就续命，19 项；纯 Node）
+ * 85. scripts/verify-open-on-demand-e2e.js（按需打开真机：改快捷键真的重注册、剪贴板里是链接才开新标签、页面拿不到原生入口，19 项；自起 Electron）
+ * 86. scripts/verify-accept-e2e.js（验收级真机：冷启动与二次实例递 nyx://、隐私闲置到点关闭且有人操作不关、关窗留托盘 / 关窗即退出、真按一次恐慌清场键看进程退出，24 项；自起 Electron，需单实例锁空闲）
  *
  * 行为约定：
  *   - 每个脚本跑在独立子进程里，stdio 直通（输出不捕获、不吞），一个失败不影响后续；
@@ -684,6 +690,15 @@ const STEPS = [
     script: 'verify-open-on-demand-e2e.js',
     items: '19 项',
     timeoutMs: 180000,
+  },
+  // 2026-12-07（1.22.0 验收加固）：把手工验收里"看起来只能人手/打包版"的 C–F 变成自动断言——
+  // 冷启动与二次实例递 nyx://、隐私闲置到点关闭 + 有人操作不关、关窗留托盘 / 关窗即退出、
+  // 真按一次恐慌清场键看进程退出。协议**注册**与托盘菜单**点击**仍只能人工，见脚本头部边界。
+  {
+    label: '验收级真机（协议 / 隐私闲置 / 关窗行为 / 按一次清场键）',
+    script: 'verify-accept-e2e.js',
+    items: '24 项',
+    timeoutMs: 300000,
   },
 ];
 
