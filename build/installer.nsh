@@ -821,6 +821,11 @@ FunctionEnd
 !macro customUnInstall
   SetShellVarContext current
 
+  ; 1.22.1（P-03）：卸载时清掉 per-user 的 nyx:// 协议注册。
+  ; 不清的话，卸载或换目录后会留下一条指向已删除 exe 的失效协议，
+  ; 用户点链接只会得到"找不到程序"。
+  DeleteRegKey HKCU "Software\Classes\nyx"
+
   ; 兜底：再关一次进程（卸载器复制自身后可能有残留）
   Call un.nyxKillApp
 

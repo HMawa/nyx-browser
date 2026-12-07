@@ -328,7 +328,7 @@ const elevated = isElevated();
 const canRun = fs.existsSync(currentInstaller) && legacy.length > 0 && elevated;
 
 // 默认策略下第 13 项是「本次没真跑」，那是**按策略跳过**、不是通过：
-// 汇总行必须把它单独说出来，否则「14 项」与「13/13」两个数字会互相打脸（2026-12-01 复核点名）。
+// 汇总行必须把它单独说出来，否则「16 项」与「15/16」两个数字会互相打脸（2026-12-01 复核点名；1.22.1 加了两项协议注册检查）。
 let policySkips = 0;
 if (!wantRun) {
   policySkips += 1;
@@ -364,6 +364,24 @@ check('14. 门禁本身被文档承认（CHANGELOG 写明这一条是日常门�
   // CHANGELOG 里写的是 `verify-installer-gate`（不带 .js），别因为后缀差异误红。
   const wired = /verify-installer-gate(\.js)?/.test(body) || body.includes('日常门禁');
   return { ok: mentioned && wired, detail: { mentioned, wired } };
+});
+
+// 1.22.1（P-03）：协议注册的两头都要有人管——装完能用，卸完不留垃圾。
+check('15. 卸载脚本会清掉 nyx:// 的 per-user 注册（HKCU\\Software\\Classes\\nyx）', () => {
+  const nsh = read(path.join(ROOT, 'build', 'installer.nsh'));
+  const un = nsh.slice(nsh.indexOf('!macro customUnInstall'));
+  const body = un.slice(0, un.indexOf('!macroend'));
+  const del = /DeleteRegKey\s+HKCU\s+"Software\\Classes\\nyx"/i.test(body);
+  return { ok: del, detail: { hasCustomUnInstall: un.startsWith('!macro customUnInstall'), deleteRegKey: del } };
+});
+
+check('16. 解包版不覆盖 nyx:// 注册（win-unpacked 短路，且注释写明原因）', () => {
+  const mainSrc = read(path.join(ROOT, 'src', 'main.js'));
+  const fn = mainSrc.slice(mainSrc.indexOf('function registerProtocolClient()'));
+  const body = fn.slice(0, fn.indexOf('\n}\n'));
+  const guard = /if\s*\(\s*\/\[\\\\\/\]win-unpacked\[\\\\\/\]\/i\.test\(process\.execPath\)\s*\)\s*\{/.test(body);
+  const explained = body.includes('解包') && body.includes('win-unpacked');
+  return { ok: guard && explained, detail: { guard, explained } };
 });
 
 const passed = results.filter((row) => row.ok).length;

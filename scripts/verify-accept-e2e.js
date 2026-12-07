@@ -9,8 +9,9 @@
  *
  *   D. `nyx://open?url=…`：冷启动读 argv、二次实例把地址递给已在跑的进程；
  *   E. 隐私闲置自动关闭：用「真实 IP」链路进隐私模式（隔离环境没有代理节点），
- *      把阈值旋到 5 秒，验证「到点会关」与「有人操作就不关」；
- *   F. 关闭到托盘：closeToTray 开着时关窗只是隐藏、进程还在；关掉后关窗真退出；
+ *      把阈值旋到 5 秒，验证「到点会关」与「有人操作就不关」（1.22.1 起含真实滚轮）；
+ *   F. 关闭到托盘：closeToTray 开着时窗口销毁、进程还在；关掉后关窗真退出；
+ *   P-01（1.22.1）：隐私模式下关窗是**真退出**，不是把隐私会话留在托盘；
  *   C. 全局快捷键：真的合成一次按键——恐慌清场的真实行为是**清完就退出进程**，
  *      所以它必须放在最后一轮，单独起一次应用再按。
  *
@@ -25,6 +26,7 @@
 
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -190,6 +192,35 @@ async function readState(cdp) {
   return { count: tabs.length, urls: tabs.map((t) => String(t.url || '')), mode: state && state.mode };
 }
 
+/** 诊断里「因为闲置被关」出现过的次数：用来证明滚动期间没有触发过它。 */
+async function idleCloseCount(cdp) {
+  const diag = await cdp.eval('window.nyx.listDiagnostics(200)');
+  const items = (diag && diag.items) || [];
+  return items.filter((e) => String((e && e.code) || '') === 'PRIVACY_IDLE_CLOSED').length;
+}
+
+/**
+ * 一条本机长页面，专门给"真实滚轮"用。
+ *
+ * 不用 example.com：那个域在网络不通/很慢时会一直处于加载中，CDP 的输入事件要等渲染器
+ * 出帧才应答，实测会卡到超时。本机页面毫秒级就绪，且不依赖外网。
+ */
+function startScrollPage() {
+  const html = '<!doctype html><meta charset="utf-8"><title>滚动测试页</title>'
+    + '<style>body{margin:0;height:6000px;background:#111;color:#eee;font:16px/1.6 sans-serif}h1{padding:24px}</style>'
+    + '<h1>给闲置关闭用的长页面：滚它就对了</h1>';
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      resolve({ server, url: `http://127.0.0.1:${server.address().port}/scroll` });
+    });
+  });
+}
+
 async function waitTabs(cdp, predicate, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let last = null;
@@ -308,19 +339,74 @@ async function runOnDemandPhase() {
       const hasIdle = Array.isArray(items) && items.some((e) => String((e && e.code) || '') === 'PRIVACY_IDLE_CLOSED');
       check('诊断里留下了 PRIVACY_IDLE_CLOSED', hasIdle === true, Array.isArray(items) ? `${items.length} 条诊断` : String(diag));
 
-      // 有人操作就不该关：再进一次，持续发活动心跳，超过阈值后仍应停在隐私模式。
+      // 有人操作就不该关：再进一次，这次先滚页面、再试外壳心跳。
+      //
+      // 顺序很重要：阈值只有 5 秒，上一版把"起本地页面 / 找 target / navigate"放在了
+      // 心跳之后，光准备就花了 8 秒以上，等滚轮发出时早就被关掉了——那不是产品的问题，
+      // 是脚本自己制造了空档。现在页面在切模式之前就起好，进隐私后立刻开标签开滚。
+      const scrollPage = await startScrollPage();
       await shell.eval('window.nyx.screenWatchAck()');
       const again = await shell.eval(`window.nyx.switchMode('private')`);
       if (again && again.ok === true) {
-        for (let i = 0; i < 12; i += 1) {
-          await shell.eval('window.nyx.activityPing()');
-          await sleep(2000);
+        // 1.22.1（P-02）：真实滚动也算活动。这里不走 activityPing，直接对网页标签发
+        // CDP 的 mouseWheel——输入真的进页面，页面 preload 的 wheel 监听才会响。
+        const opened = await shell.eval(`window.nyx.createTab(${JSON.stringify(scrollPage.url)})`);
+        // 必须切到这条标签再发输入：后台标签的渲染器不出帧，CDP 的输入事件会一直等。
+        if (opened && opened.id) await shell.eval(`window.nyx.activateTab(${JSON.stringify(opened.id)})`);
+        await sleep(600);
+        const tabTarget = await waitTarget(
+          (t) => String(t.url || '') === scrollPage.url && t.webSocketDebuggerUrl,
+          10000,
+        );
+        if (!tabTarget) {
+          scrollPage.server.close();
+          skip('真实滚轮持续操作时不会被闲置关闭', `没找到滚动页 target（createTab=${JSON.stringify(opened && opened.ok)}）`);
+          skip('持续有操作时不会被闲置关闭', '前提不成立');
+        } else {
+          const idleBefore = await idleCloseCount(shell);
+          const page = new Cdp(tabTarget.webSocketDebuggerUrl);
+          let wheelDispatched = 0;
+          try {
+            await page.connect();
+            // 页内也挂一个计数器：证明滚轮确实进了页面，而不是"没关"另有原因。
+            await page.eval("window.__nyxWheelSeen = 0; window.addEventListener('wheel', () => { window.__nyxWheelSeen += 1; });");
+            for (let i = 0; i < 10; i += 1) {
+              await page.send('Input.dispatchMouseEvent', {
+                type: 'mouseWheel',
+                x: 200,
+                y: 200,
+                deltaX: 0,
+                deltaY: 120,
+              });
+              wheelDispatched += 1;
+              await sleep(2000);
+            }
+            const seen = await page.eval('window.__nyxWheelSeen || 0');
+            const afterWheel = await readState(shell);
+            const idleAfter = await idleCloseCount(shell);
+            check(
+              '真实滚轮持续操作时不会被闲置关闭',
+              afterWheel.mode === 'private' && idleAfter === idleBefore && Number(seen) > 0,
+              `mode=${afterWheel.mode}｜滚轮 ${wheelDispatched} 次、页面收到 ${seen} 次｜闲置关闭记录 ${idleBefore}→${idleAfter}`,
+            );
+          } finally {
+            page.close();
+          }
+
+          // 再证明外壳心跳同样算活动：阈值 5 秒、持续 12 秒仍应停在隐私模式。
+          for (let i = 0; i < 6; i += 1) {
+            await shell.eval('window.nyx.activityPing()');
+            await sleep(2000);
+          }
+          const stillPrivate = await readState(shell);
+          check('持续有操作时不会被闲置关闭', stillPrivate.mode === 'private', `mode=${stillPrivate.mode}｜持续 12 秒`);
         }
-        const stillPrivate = await readState(shell);
-        check('持续有操作时不会被闲置关闭', stillPrivate.mode === 'private', `mode=${stillPrivate.mode}｜持续 24 秒`);
+        scrollPage.server.close();
         await shell.eval(`window.nyx.switchMode('normal')`);
       } else {
-        skip('持续有操作时不会被闲置关闭', `第二次进隐私模式失败：${JSON.stringify(again && (again.code || again.error))}`);
+        scrollPage.server.close();
+        skip('真实滚轮持续操作时不会被闲置关闭', `第二次进隐私模式失败：${JSON.stringify(again && (again.code || again.error))}`);
+        skip('持续有操作时不会被闲置关闭', '前提不成立');
       }
     } else {
       // 本机若正被录屏/远控，隐私模式会被拒绝——这是产品行为，不是脚本失败。
@@ -391,6 +477,77 @@ async function runCloseQuitPhase() {
   }
 }
 
+/**
+ * 1.22.1（P-01）：隐私模式关窗 = 直接退出，不把会话留在托盘。
+ *
+ * 光看"窗口销毁了"不算数：普通模式也是窗口销毁、进程常驻。这里必须看两件事——
+ * 进程退出码，以及重启之后模式是不是回到了普通模式（隐私分区有没有跟着留下）。
+ */
+async function runPrivacyClosePhase() {
+  // 前置：closeToTray 必须是开，否则关窗本来就会退出，测不到隐私分支。
+  const prefsFile = path.join(userData, 'ui-preferences.json');
+  fs.writeFileSync(prefsFile, JSON.stringify({ closeToTray: true }, null, 2), 'utf8');
+
+  const child = bootApp([]);
+  let shell = null;
+  try {
+    shell = await openShell(child);
+    const prefs = await shell.eval('window.nyx.getUiPrefs()');
+    const closeToTray = prefs && prefs.ui ? prefs.ui.closeToTray : undefined;
+    check('隐私关窗前置：closeToTray 是开（否则测不到隐私分支）', !!prefs && prefs.ok === true && closeToTray !== false, JSON.stringify(closeToTray));
+
+    await shell.eval('window.nyx.screenWatchAck()');
+    await shell.eval(`window.nyx.privacyLinkSet({ link: 'direct', ack: true })`);
+    const entered = await shell.eval(`window.nyx.switchMode('private')`);
+    const enterOk = !!(entered && entered.ok === true);
+    check('隐私模式已进入（关窗分支的前提）', enterOk, JSON.stringify(entered && (entered.code || entered.ok)));
+    if (!enterOk) {
+      skip('隐私模式关窗是直接退出，不是留在托盘', `进不去隐私模式：${JSON.stringify(entered && (entered.code || entered.error))}`);
+    } else {
+      closeMainWindow(child.pid);
+      let exited = false;
+      for (let i = 0; i < 20; i += 1) {
+        if (child.exitCode !== null) {
+          exited = true;
+          break;
+        }
+        await sleep(500);
+      }
+      check('隐私模式关窗是直接退出，不是留在托盘', exited === true && child.exitCode === 0, `exitCode=${child.exitCode}`);
+    }
+  } finally {
+    if (shell) shell.close();
+    try {
+      if (child.exitCode === null) child.kill();
+    } catch {
+      /* 已经退出 */
+    }
+    killOurElectron();
+    await sleep(500);
+  }
+
+  // 重启同一个隔离目录：必须回到普通模式，且没有隐私分区目录残留。
+  const reboot = bootApp([]);
+  let shell2 = null;
+  try {
+    shell2 = await openShell(reboot);
+    const state = await readState(shell2);
+    check('重启后回到普通模式（隐私会话没留下）', state.mode === 'normal', `mode=${state.mode}`);
+    const privatePartition = path.join(userData, 'Partitions', 'nyx-private');
+    const exists = fs.existsSync(privatePartition);
+    check('隔离目录里没有 nyx-private 分区残留', !exists, exists ? privatePartition : '不存在');
+  } finally {
+    if (shell2) shell2.close();
+    try {
+      if (reboot.exitCode === null) reboot.kill();
+    } catch {
+      /* 已经退出 */
+    }
+    killOurElectron();
+    await sleep(500);
+  }
+}
+
 async function runPanicPhase() {
   // 恐慌清场的真实行为是"清完就退出进程"，所以它单独起一次应用，放在最后。
   const child = bootApp([]);
@@ -452,6 +609,7 @@ async function main() {
   try {
     await runOnDemandPhase();
     await runCloseQuitPhase();
+    await runPrivacyClosePhase();
     await runPanicPhase();
   } catch (err) {
     check('脚本跑完没有抛错', false, err && err.message);

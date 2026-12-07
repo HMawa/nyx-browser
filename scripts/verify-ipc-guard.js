@@ -85,12 +85,12 @@ check(
 );
 
 const pageChannels = /const PAGE_CONTEXT_CHANNELS = new Set\(\[/.test(mainSrc);
-const pageChannelList = ['nyx:tab:config', 'nyx:vault:has', 'nyx:vault:fill', 'nyx:forms:save', 'nyx:forms:load'].every((channel) =>
+const pageChannelList = ['nyx:tab:config', 'nyx:tab:activity', 'nyx:vault:has', 'nyx:vault:fill', 'nyx:forms:save', 'nyx:forms:load'].every((channel) =>
   mainSrc.includes(`'${channel}'`),
 );
 const deniesLogged = /IPC_SENDER_BLOCKED/.test(mainSrc) && /sendSync 必须回填 returnValue/.test(mainSrc);
 check(
-  '8. 页面上下文通道（标签配置 / 密码库 / 表单）单独列出，且仍然只收最外层；拦下有日志、sendSync 会回填 returnValue',
+  '8. 页面上下文通道（标签配置 / 页面活动 / 密码库 / 表单）单独列出，且仍然只收最外层；拦下有日志、sendSync 会回填 returnValue',
   pageChannels && pageChannelList && deniesLogged,
   JSON.stringify({ pageChannels, pageChannelList, deniesLogged }),
 );

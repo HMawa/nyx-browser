@@ -19,6 +19,31 @@
 
 const { ipcRenderer, contextBridge } = require('electron');
 
+/**
+ * 页面里的"有人在用"信号（1.22.1 P-02）。
+ *
+ * 之前只有主进程的 `before-input-event`（键盘）算活动，页面里滚动、触控、点击都不算，
+ * 隐私模式读长文只滚动会被 15 分钟闲置关闭误杀。这里把鼠标滚轮 / 按下 / 触控开始
+ * 报给主进程；主进程只认真正的网页标签（外壳与浮层不走这条路）。
+ *
+ * 1 秒最多报一次：滚动是高频事件，不节流会把 IPC 打爆。
+ */
+let lastActivityPing = 0;
+function pingTabActivity() {
+  const now = Date.now();
+  if (now - lastActivityPing < 1000) return;
+  lastActivityPing = now;
+  try {
+    ipcRenderer.send('nyx:tab:activity');
+  } catch {
+    /* 页面被销毁时忽略 */
+  }
+}
+// capture + passive：只旁听，不改变页面自己的事件行为
+for (const type of ['wheel', 'pointerdown', 'touchstart']) {
+  window.addEventListener(type, pingTabActivity, { capture: true, passive: true });
+}
+
 /** 解析主进程经 additionalArguments 传入的配置 */
 function parseArgs(argv) {
   const config = { mode: 'normal', seed: '0', tz: '', tzOffset: null, languages: [], ua: '', platform: 'Windows', chrome: '', platformVersion: '' };

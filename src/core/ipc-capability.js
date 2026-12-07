@@ -38,9 +38,11 @@ const ROLES = Object.freeze([
   'unknown',
 ]);
 
-/** 页面上下文通道：调用方是网页标签里的 preload（密码库 / 表单记忆 / 标签配置）。 */
+/** 页面上下文通道：调用方是网页标签里的 preload（标签配置 / 密码库 / 表单记忆 / 页面活动）。 */
 const PAGE_CHANNELS = Object.freeze([
   'nyx:tab:config',
+  // 页面活动心跳（滚轮 / 触控 / 按下）：主进程靠它判断"有人在用"，别在这条路上放宽权限。
+  'nyx:tab:activity',
   'nyx:vault:has',
   'nyx:vault:fill',
   // 保存密码提示：网页里发现密码框之后由 preload 上报（`src/preload-tab.js`）。

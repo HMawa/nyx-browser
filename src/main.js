@@ -4928,9 +4928,22 @@ function createMainWindow() {
   win.on('close', (event) => {
     if (runtime.quitting || runtime.panicking) return;
     const stay = !runtime.uiStore || runtime.uiStore.get().closeToTray !== false;
-    if (stay) return;
-    event.preventDefault();
-    app.quit();
+    if (!stay) {
+      event.preventDefault();
+      app.quit();
+      return;
+    }
+    // 1.22.1（P-01）：隐私模式不把会话留在托盘。
+    // 「留在托盘」只对普通模式成立：隐私模式下关窗 = 真正退出，走 before-quit 里的
+    // purgePrivateSession + 代理收尾；否则进程还在、托盘还在、隐私分区也还活着，
+    // 用户以为关了、其实点一下托盘就回到原会话——这是隐私边界，不是观感问题。
+    if (sessions.getMode() === 'private') {
+      event.preventDefault();
+      diagnostics.info('PRIVACY_CLOSE_QUIT', '隐私模式关窗，直接退出而不是留在托盘');
+      app.quit();
+      return;
+    }
+    // 普通模式保持原行为：窗口销毁，进程与托盘常驻。
   });
 
   // 外壳页面就绪：从此提示可以直接推送，同时把加载期间攒下的提示一次补发
@@ -5229,9 +5242,10 @@ async function checkPrivacyIdleClose() {
 const IDLE_CLOSE_TICK_MS = 20 * 1000;
 
 /**
- * 页面里的按键也算"有人在用"。
- * 外壳的点击有自己的心跳，但用户可能一直待在页面里打字/滚动——那种情况外壳
- * 收不到事件，只有 webContents 的 before-input-event 能看到。
+ * 页面里的键盘 / 滚轮 / 触控也算"有人在用"（1.22.1 P-02 补了后两种）。
+ * 外壳的点击有自己的心跳，但用户可能一直待在页面里打字、滚长文——那种情况外壳
+ * 收不到事件：键盘靠 webContents 的 before-input-event，滚轮与触控由 preload-tab
+ * 上报 nyx:tab:activity（见 src/preload-tab.js）。
  */
 function watchTabActivity() {
   app.on('web-contents-created', (_event, contents) => {
@@ -6174,12 +6188,13 @@ function openOnboardingWindow() {
 const RENDERER_FILE_PREFIX = pathToFileURL(`${path.join(__dirname, 'renderer')}${path.sep}`).href;
 
 /**
- * 这几个通道的调用方本来就是"网页里的 preload"（密码库、表单记忆、标签配置），
+ * 这几个通道的调用方本来就是"网页里的 preload"（密码库、表单记忆、标签配置、页面活动），
  * 所以不能按"只认 renderer/ 下的 file:// 页面"去卡；但它们仍然只接受最外层文档，
  * 且 vault/forms 自己还会按 origin 隔离（那是第二层）。
  */
 const PAGE_CONTEXT_CHANNELS = new Set([
   'nyx:tab:config',
+  'nyx:tab:activity',
   'nyx:vault:has',
   'nyx:vault:fill',
   // 保存密码提示：网页里的 preload 发现密码框后上报。
@@ -7365,6 +7380,20 @@ function registerPrivacyIpc() {
     } catch (err) {
       event.returnValue = { ok: false, mode, error: err.message };
     }
+  });
+
+  /**
+   * 页面活动上报（1.22.1 P-02）：滚轮 / 触控 / 按下。
+   * 只认真正的网页标签——外壳和浮层有自己的活动心跳，别让它们借这条路刷活动时间。
+   */
+  ipcMain.on('nyx:tab:activity', (event) => {
+    const sender = event.sender;
+    if (!sender || sender.isDestroyed()) return;
+    const isTab = runtime.tabManager
+      && Array.isArray(runtime.tabManager.tabs)
+      && runtime.tabManager.tabs.some((tab) => tab.view && tab.view.webContents === sender);
+    if (!isTab) return;
+    markActivity();
   });
 
   /* ---------------- 状态与审计（只读） ---------------- */
@@ -13278,6 +13307,14 @@ async function handleProtocolUrl(raw) {
 function registerProtocolClient() {
   if (!app.isPackaged) {
     console.log('[Nyx] 开发态跳过 nyx:// 协议注册（判定与执行仍可用命令行验证）');
+    return;
+  }
+  // 1.22.1（P-03）：解包目录（开发 / 便携自测）不注册。
+  // 否则跑一次 dist\win-unpacked\Nyx.exe 就会把系统协议改成解包路径，
+  // 换目录或清理 dist 之后留下一条指向不存在 exe 的失效注册。
+  // 正常安装路径（%LOCALAPPDATA%\Programs\Nyx）不含 win-unpacked，不受影响。
+  if (/[\\/]win-unpacked[\\/]/i.test(process.execPath)) {
+    console.log('[Nyx] 解包版跳过 nyx:// 协议注册（保留已安装版的注册）');
     return;
   }
   try {

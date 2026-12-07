@@ -98,9 +98,9 @@ check('网页（含 chrome-extension）算标签页，空串与认不出的本�
 
 /* --------------------------- 网页标签 --------------------------- */
 
-check('网页标签只能调页面上下文那 6 个通道', () => {
+check('网页标签只能调页面上下文那 7 个通道', () => {
   for (const channel of PAGE) assert.ok(allowed(channel, 'tab'), `标签页应该能调 ${channel}`);
-  assert.strictEqual(PAGE.length, 6);
+  assert.strictEqual(PAGE.length, 7);
 });
 
 check('网页标签调 agent / 更新 / 工具箱 / 代理一律拒，且给出中文原因', () => {
@@ -218,10 +218,10 @@ check('认不出的角色与不是 nyx: 的通道名一律拒', () => {
   assert.strictEqual(cap.decideIpcCapability({ channel: 'nyx:agent:status' }).role, 'unknown');
 });
 
-check('摘要里有 13 个出处类别、页面通道 6 条、只有外壳与设置页是全放行', () => {
+check('摘要里有 13 个出处类别、页面通道 7 条、只有外壳与设置页是全放行', () => {
   const summary = cap.describeCapability();
   assert.strictEqual(summary.roles.length, 13);
-  assert.strictEqual(summary.pageChannels.length, 6);
+  assert.strictEqual(summary.pageChannels.length, 7);
   const wide = summary.roles.filter((item) => item.all).map((item) => item.role).sort();
   assert.deepStrictEqual(wide, ['app', 'shell']);
   assert.ok(summary.roles.every((item) => item.label && /[\u4e00-\u9fff]/.test(item.label)));
@@ -231,7 +231,7 @@ check('摘要里有 13 个出处类别、页面通道 6 条、只有外壳与设
 
 const PRELOAD_MAP = [
   { file: 'src/preload.js', roles: ['shell', 'app'], min: 200 },
-  { file: 'src/preload-tab.js', roles: ['tab'], exact: 6 },
+  { file: 'src/preload-tab.js', roles: ['tab'], exact: 7 },
   { file: 'src/preload-downloads.js', roles: ['downloads'] },
   { file: 'src/renderer/addr-suggest-preload.js', roles: ['addr-suggest'] },
   { file: 'src/renderer/bm-folder-preload.js', roles: ['bm-folder'] },
